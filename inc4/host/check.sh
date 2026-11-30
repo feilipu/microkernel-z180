@@ -1,0 +1,281 @@
+#!/bin/sh
+# Assemble the increment-4 entry proof and run it under z88dk-ticks -mz180.
+# The Z180 memory model is the -mz180 bank map. The Lua file is the
+# PRT and ASCI devices ticks does not time.
+set -eu
+
+HERE=$(dirname "$(readlink -f "$0")")
+ROOT=$(dirname "$HERE")
+BUILD="$ROOT/build"
+PROOF=/home/phillip/firstmate/data/mk-inc4
+TICKS=z88dk-ticks
+
+mkdir -p "$BUILD" "$PROOF"
+rm -f "$PROOF/banner.txt" "$PROOF/ticks.err" "$PROOF/host-io.txt" "$BUILD/asm.err"
+
+( cd "$ROOT" && z88dk-z80asm -mz180 -b -m -s -I. -Obuild proof.asm ) 2>"$BUILD/asm.err"
+if [ -s "$BUILD/asm.err" ]; then
+    echo "assembler warnings or errors:" >&2
+    cat "$BUILD/asm.err" >&2
+    exit 1
+fi
+
+BIN="$BUILD/proof.bin"
+MAP="$BUILD/proof.map"
+if [ ! -f "$BIN" ]; then
+    echo "missing $BIN" >&2
+    exit 1
+fi
+
+set +e
+MK_INC4_PROOF="$PROOF/host-io.txt" \
+    "$TICKS" -mz180 -x "$MAP" -end proof_done -int 1 -lua "$HERE/model.lua" \
+    -counter 200000000 "$BIN" >"$PROOF/banner.txt" 2>"$PROOF/ticks.err"
+rc=$?
+set -e
+echo "ticks_exit=$rc" >>"$PROOF/ticks.err"
+
+python3 - "$BIN" "$MAP" "$ROOT" "$PROOF/banner.txt" "$PROOF/ticks.err" "$PROOF/host-io.txt" << 'PY'
+import ast, pathlib, re, sys
+bin_path, map_path, root, banner_path, err_path, io_path = map(pathlib.Path, sys.argv[1:7])
+blob = bin_path.read_bytes()
+banner = banner_path.read_text(errors="replace")
+err = err_path.read_text(errors="replace")
+io_text = io_path.read_text(errors="replace") if io_path.exists() else ""
+fail = []
+
+def need(cond, msg):
+    if not cond:
+        fail.append(msg)
+
+inc = (root / "z180.inc").read_text()
+env = {}
+
+def eval_expr(expr):
+    rewritten = re.sub(
+        r"[A-Za-z_][A-Za-z0-9_]*",
+        lambda m: str(env[m.group(0)]) if m.group(0) in env else m.group(0),
+        expr,
+    )
+    tree = ast.parse(rewritten, mode="eval")
+    allowed = (ast.Expression, ast.BinOp, ast.UnaryOp, ast.Constant,
+               ast.Add, ast.Sub, ast.BitOr, ast.BitAnd, ast.Mult,
+               ast.FloorDiv, ast.Div, ast.Mod, ast.USub, ast.Load)
+    if not all(isinstance(node, allowed) for node in ast.walk(tree)):
+        raise ValueError(expr)
+    return int(eval(compile(tree, "<defc>", "eval")))
+
+for match in re.finditer(r"^defc\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([^;\n]+)", inc, re.M):
+    try:
+        env[match.group(1)] = eval_expr(match.group(2).strip())
+    except (ValueError, KeyError, SyntaxError, TypeError, NameError):
+        pass
+
+def const(name):
+    need(name in env, f"{name} missing")
+    return env.get(name, 0)
+
+a_n = const("A_N")
+b_n = const("B_N")
+wake_n = const("WAKE_N")
+stress_n = const("STRESS_TICKS")
+saved_sp = const("SAVED_SP")
+need(wake_n == 1000, f"WAKE_N {wake_n}")
+need(stress_n >= 64, f"STRESS_TICKS {stress_n} is not a sustained run")
+
+sources = []
+for name in ("entry.asm", "proof.asm"):
+    sources.append((root / name).read_text())
+text = "\n".join(sources)
+ei_lines = re.findall(r"(?m)^[ \t]*(?:[A-Za-z_][A-Za-z0-9_]*:)?[ \t]*ei[ \t]*(?:;.*)?$", text)
+phrase = text.count("Flag-plus-stack before enable (N1).")
+need(len(ei_lines) == phrase and phrase > 0,
+     f"enable sites {len(ei_lines)} comments {phrase}")
+
+syms = {}
+for line in map_path.read_text().splitlines():
+    parts = line.split()
+    if len(parts) >= 3 and parts[1] == "=" and parts[2].startswith("$"):
+        try:
+            syms[parts[0]] = int(parts[2][1:], 16)
+        except ValueError:
+            pass
+
+def at(name):
+    need(name in syms, f"missing {name}")
+    return syms.get(name)
+
+order = ["task_entry_sp", "task_entry_flag", "tick_enable", "kmode_ei", "kmode_ei2",
+         "task_resume_ei", "startup_ei"]
+addrs = {n: at(n) for n in order}
+if all(addrs[n] is not None for n in ("task_entry_sp", "task_entry_flag", "tick_enable")):
+    need(addrs["task_entry_sp"] < addrs["task_entry_flag"] < addrs["tick_enable"],
+         "flag-plus-stack order " +
+         " ".join(f"{n}={addrs[n]:#06x}" for n in ("task_entry_sp", "task_entry_flag", "tick_enable")))
+
+for name in ("tick_enable", "kmode_ei", "kmode_ei2", "task_resume_ei", "startup_ei"):
+    addr = addrs.get(name)
+    if addr is not None:
+        need(blob[addr] == 0xFB, f"{name} is {blob[addr]:#04x}, not ei")
+
+sp = addrs.get("task_entry_sp")
+flag = addrs.get("task_entry_flag")
+if sp is not None:
+    need(blob[sp:sp + 3] == bytes([0x31, 0xDE, 0xFF]),
+         "kernel sp " + blob[sp:sp + 3].hex())
+if flag is not None:
+    need(blob[flag] == 0x32, f"flag store {blob[flag]:#04x}")
+if sp is not None and flag is not None:
+    window = blob[sp:flag]
+    need(0xFB not in window, f"ei between stack load and flag ({window.count(0xFB)})")
+
+k_lo = at("kmode_entry")
+k_hi = at("kmode_ret")
+if k_lo is not None and k_hi is not None and k_hi > k_lo:
+    body = blob[k_lo:k_hi]
+    sites = []
+    start = 0
+    pat = bytes([0xED, 0x39, 0xF9])
+    while True:
+        i = body.find(pat, start)
+        if i < 0:
+            break
+        sites.append(k_lo + i)
+        start = i + 1
+    need(len(sites) == 0, "kernel-mode BBR writes " + " ".join(f"{s:#06x}" for s in sites))
+
+e_lo = at("entry_start")
+e_hi = at("entry_end")
+if e_lo is not None and e_hi is not None and e_hi > e_lo:
+    body = blob[e_lo:e_hi]
+    sites = []
+    start = 0
+    pat = bytes([0xED, 0x39, 0xF9])
+    while True:
+        i = body.find(pat, start)
+        if i < 0:
+            break
+        sites.append(e_lo + i)
+        start = i + 1
+    need(len(sites) == 2, f"entry BBR writes {len(sites)}: " +
+         " ".join(f"{s:#06x}" for s in sites))
+
+for name, pat in (
+    ("task_bbr_system", bytes([0x3E, 0x80, 0xED, 0x39, 0xF9])),
+    ("task_bbr_task", bytes([0x79, 0xED, 0x39, 0xF9, 0xF9])),
+):
+    addr = at(name)
+    if addr is not None:
+        need(blob[addr:addr + len(pat)] == pat, f"{name} " + blob[addr:addr + len(pat)].hex())
+
+tcb = at("pxCurrentTCB")
+end = at("common_code_end")
+done = at("proof_done")
+if tcb is not None:
+    need(tcb >= 0xF000, f"pxCurrentTCB {tcb:#06x} outside common")
+if end is not None:
+    need(end < 0xFF5D, f"common_code_end {end:#06x} meets the canary")
+need(len(blob) == 65536, f"image {len(blob)} bytes")
+need(blob[0xFF5D] == 0x5A, f"kernel canary {blob[0xFF5D]:#04x}")
+need(bytes([0x3E, 0xF0, 0xED, 0x39, 0xFA]) in blob, "CBAR 0xF0 write missing")
+need(bytes([0x3E, 0xF0, 0xED, 0x39, 0xF8]) in blob, "CBR 0xF0 write missing")
+need(done is not None, "proof_done missing")
+
+need("counter limit" not in err.lower(), "ticks hit the cycle counter")
+need("ticks_exit=0" in err, "ticks stderr:\n" + err)
+
+io = {}
+for line in io_text.splitlines():
+    if "=" in line:
+        k, v = line.split("=", 1)
+        io[k] = v
+need(io.get("RLDR") == "719", f"RLDR {io.get('RLDR')}")
+need(io.get("TCR") == "11", f"TCR {io.get('TCR')}")
+need(io.get("STAT0") == "08" and io.get("STAT1") == "08",
+     f"STAT {io.get('STAT0')} {io.get('STAT1')}")
+need(io.get("HOST_OVRN0") == "0" and io.get("HOST_OVRN1") == "0",
+     f"host overrun {io.get('HOST_OVRN0')} {io.get('HOST_OVRN1')}")
+need(io.get("STRESS") == "1", "stress never armed")
+try:
+    delivered0 = int(io.get("DELIVERED0", "-1"))
+    delivered1 = int(io.get("DELIVERED1", "-1"))
+except ValueError:
+    delivered0 = delivered1 = -1
+    need(False, "delivered counts")
+
+lines = [ln for ln in banner.splitlines() if ln != ""]
+ticks = None
+if lines:
+    try:
+        ticks = int(lines[-1])
+    except ValueError:
+        need(False, "tick count is not an integer: " + lines[-1])
+body = lines[:-1] if ticks is not None else lines
+need(len(body) == 5, f"lines: {body!r}")
+
+def grab(pattern, label):
+    if not body:
+        need(False, label + " missing")
+        return None
+    m = re.fullmatch(pattern, body[0] if False else "")
+    return m
+
+a_re = re.compile(
+    r"A PASS COUNT=([0-9A-F]{8}) SP=([0-9A-F]{4}) KMODE=([0-9A-F]{8})")
+b_re = re.compile(
+    r"B PASS COUNT=([0-9A-F]{8}) SP=([0-9A-F]{4}) "
+    r"GAP_KMODE=([0-9A-F]{8}) GAP_TASK=([0-9A-F]{8})")
+w_re = re.compile(r"WAKE PASS COUNT=([0-9A-F]{8}) SP=([0-9A-F]{4})")
+c_re = re.compile(
+    r"C PASS TICKS=([0-9A-F]{8}) RX0=([0-9A-F]{8}) RX1=([0-9A-F]{8}) "
+    r"OVRN=([0-9A-F]{8}) CORRUPT=([0-9A-F]{8}) NEST=([0-9A-F]{2}) "
+    r"KMODE=([0-9A-F]{8})")
+
+a = a_re.fullmatch(body[0]) if len(body) > 0 else None
+b = b_re.fullmatch(body[1]) if len(body) > 1 else None
+w = w_re.fullmatch(body[2]) if len(body) > 2 else None
+c = c_re.fullmatch(body[3]) if len(body) > 3 else None
+need(a is not None, "A line: " + (body[0] if body else ""))
+need(b is not None, "B line: " + (body[1] if len(body) > 1 else ""))
+need(w is not None, "WAKE line: " + (body[2] if len(body) > 2 else ""))
+need(c is not None, "C line: " + (body[3] if len(body) > 3 else ""))
+need(len(body) > 4 and body[4] == "PASS", "PASS line: " + (body[4] if len(body) > 4 else ""))
+
+if a and b and w and c:
+    ac, asp, ak = int(a.group(1), 16), int(a.group(2), 16), int(a.group(3), 16)
+    bc, bsp, bgk, bgt = (int(b.group(1), 16), int(b.group(2), 16),
+                         int(b.group(3), 16), int(b.group(4), 16))
+    wc, wsp = int(w.group(1), 16), int(w.group(2), 16)
+    ct, rx0, rx1, ov, cor, nest, km = (int(c.group(i), 16) for i in range(1, 8))
+    need(ac == a_n, f"A count {ac} != {a_n}")
+    need(bc == b_n, f"B count {bc} != {b_n}")
+    need(wc == wake_n, f"WAKE count {wc} != {wake_n}")
+    need(ct == stress_n, f"stress ticks {ct} != {stress_n}")
+    need(asp == saved_sp and bsp == saved_sp and wsp == saved_sp,
+         f"SP A={asp:#06x} B={bsp:#06x} W={wsp:#06x} saved={saved_sp:#06x}")
+    need(0xEE80 <= asp < 0xEF00, f"SP {asp:#06x} not in the task stack")
+    need(ak == ac * 2, f"A kmode {ak} != {ac * 2}")
+    need(bgk == bc and bgt == 0, f"gap kmode {bgk} task {bgt}")
+    need(ov == 0 and cor == 0, f"ovrn {ov} corrupt {cor}")
+    need(2 <= nest <= 4, f"nest max {nest}")
+    need(km >= ak + bc + wake_n, f"final kmode {km} below the planted entries")
+    need(rx0 == delivered0, f"RX0 {rx0} != delivered {delivered0}")
+    need(rx1 == delivered1, f"RX1 {rx1} != delivered {delivered1}")
+    need(rx0 >= wake_n + stress_n, f"RX0 {rx0} below flood")
+    need(rx1 >= stress_n, f"RX1 {rx1} below flood")
+
+need(ticks is not None and ticks > 0, f"ticks {ticks}")
+print(f"MEMORY_MODEL=z180")
+print(f"A_N={a_n} B_N={b_n} WAKE_N={wake_n} STRESS_TICKS={stress_n}")
+print(f"TICKS={ticks}")
+print(f"DELIVERED0={io.get('DELIVERED0')} DELIVERED1={io.get('DELIVERED1')}")
+print(f"HOST_OVRN0={io.get('HOST_OVRN0')} HOST_OVRN1={io.get('HOST_OVRN1')}")
+print(f"COMMON_END={end:#06x}" if end is not None else "COMMON_END=?")
+print(f"IMAGE_BYTES={len(blob)}")
+if fail:
+    print("FAIL")
+    for item in fail:
+        print(item)
+    sys.exit(1)
+print("PASS")
+PY
