@@ -1,0 +1,93 @@
+# First burn — increment 1 smoke image
+
+Burn this only after `docs/bench-inventory.md` says **GO** and the oscillator can says 18.432 MHz. The image writes the doubler (`inc1/smoke.asm:45–50`). A 20 MHz part does not get that image (`microkernel-z180-design.md:375`).
+
+The image is a custom startup. It writes `CBAR = 0xF0` once and leaves `BBR` at `0x00` so execution stays in flash (`inc1/smoke.asm:1–9`, `inc1/smoke.asm:52–56`). The stock `+scz180` block is not in the binary (`inc1/host/check.sh:73–77`).
+
+## Build the image
+
+From the repository root, with `z88dk-z80asm` on `PATH`:
+
+```
+make -C inc1
+```
+
+That writes `inc1/build/smoke.bin` (`inc1/Makefile:9–13`). The origin is 0 (`inc1/smoke.asm:27`). The image is 65536 bytes because the vector table is padded through `0xFFFF` (`inc1/smoke.asm:644–646`).
+
+`make -C inc1 check` is the host proof of that same file (`inc1/Makefile:15–16`). It does not talk to a programmer. Run it before you erase anything. Its last line is `PASS` (`inc1/host/check.sh:121`).
+
+## Known-good image
+
+The flash is a socketed DIL `SST39SF040`. A session image is pulled, programmed out of circuit, and put back. A second device, or a file copy of the last good image, stays on the bench so a bad burn is a socket change. The stock image is RomWBW (`microkernel-z180-design.md:366–367`, `microkernel-z180-design.md:567`).
+
+Do this with the board powered off.
+
+1. If you have two `SST39SF040` devices, leave the one that already boots RomWBW in a labeled bag. Program the other one. That bag is the rollback.
+2. If you have one device, read all 512 KB out to a file named `known-good-romwbw.bin` before you erase it. Keep that file. The chip you are about to erase is the only rollback until the read succeeds.
+3. Program `inc1/build/smoke.bin` at address 0 of the device you chose in step 1 or step 2. The file is the first 64 KB. Leave the rest of the 512 KB part erased (`0xFF`).
+4. Seat that device in U1, pin 1 to pin 1 of the socket. The known-good RomWBW device stays out of the socket.
+5. A failed burn, a silent port, or a garbage banner you do not want to chase: power off, and put the known-good device back in U1. If the known-good copy is a file, program that file back onto a device and seat that device. Recovery is the swap (`microkernel-z180-design.md:366–367`).
+
+The design does not name a programmer model. Use the programmer you already use for an `SST39SF040`, as a raw binary at offset 0.
+
+## What the terminal shows
+
+Port A, the ASCI0 FTDI connector. 115200 baud, 8 data bits, no parity, 1 stop bit (`microkernel-z180-design.md:379`). The divisor is `36864000 / 10 / 2 / 16` with `CNTLB` set to divide by 2 (`inc1/z180.inc:53–54`, `inc1/smoke.asm:96–97`).
+
+Lines end in LF (`0x0A`). The image does not send CR (`inc1/smoke.asm:271–272`, `inc1/smoke.asm:289–290`).
+
+Power on. Two lines, then the CPU disables interrupts and halts (`inc1/smoke.asm:194–196`, `inc1/smoke.asm:570–572`). A quiet terminal after those two lines is the halt, which is the end of the image.
+
+The fixed text is:
+
+```
+CBAR=F0 CBR=F0 BBR=00 I=FF IL=E0 HZ=256 FREE=3885 LED=1 ITER=00030547
+OVRN=0 RX=64 SUM=2016
+```
+
+`ITER=00030547` is the loop count from a `z88dk-ticks` run whose pass length is the emulator constant `LOOP_T = 93` (`inc1/z180.inc:67–70`). The host checker requires `HZ=256`, `FREE=3885`, `LED=1`, and `OVRN=0 RX=64 SUM=2016`. It does not pin `ITER` (`inc1/host/check.sh:80–85`). On the board, `HZ` is computed from the measured loops (`inc1/smoke.asm:156–181`). A banner with `HZ=256` and the other fixed fields is the silicon pass for this image. `FREE` is 3885 for this source: `0xFFDE - 128 - 0xF031` (`inc1/z180.inc:64–65`, `inc1/smoke.asm:632`, `inc1/smoke.asm:648`).
+
+`LED=1` is one toggle of port `0x0E` bit 2 before the banner (`inc1/z180.inc:59–60`, `inc1/smoke.asm:508–519`). The toggle happens every 128 ticks while the timer interrupt is still enabled, which is 0.5 s at 256 Hz. This image halts after the flood line, so the LED changes once and then holds.
+
+A line that is only `MATH` is the divider self-check (`100 / 3` must be 33). That path prints `MATH` and stops before the banner (`inc1/smoke.asm:198–224`). That is a software failure of this image, not a wait-state miss.
+
+## Garbage banner
+
+The terminal is already at 115200 8N1, and the two lines above are not readable: the bytes are noise, or the line is not `CBAR=F0 ...`. The design's meaning is a mis-fetch from the 70 ns flash at the doubled clock with one memory wait. The next image keeps the doubler and uses two memory waits. It does not drop back to 18.432 MHz (`microkernel-z180-design.md:375`, `microkernel-z180-design.md:594`, `microkernel-z180-design.md:562`).
+
+The shipped wait value is one memory wait and three I/O waits: `DCNTL_SMOKE = DCNTL_MWI0 | DCNTL_IWI1`, which is `0x40 | 0x20 = 0x60` (`inc1/z180.inc:43–51`). The z88dk SC131 preamble writes that same pair and comments it as 1 memory wait and 3 I/O waits (`crt_preamble.asm` in the z88dk tree, the `DCNTL_MWI0|DCNTL_IWI1` write). The other memory-wait bit in that header is `DCNTL_MWI1 = 0x80`. Two memory waits, with the three I/O waits kept, is `DCNTL_MWI1 | DCNTL_IWI1` = `0xA0`.
+
+## Fallback rebuild
+
+This edit is for the socket. It is not a commit, and it is not the image `make check` accepts. The host proof requires the log line `DCNTL=60` (`inc1/host/check.sh:95`).
+
+1. Power off. Put the known-good device back if the board is your only way to reach a terminal you still trust. You are about to assemble on the host, not on the board.
+2. In `inc1/z180.inc`, add the bit the local header does not define, and point the smoke value at two waits:
+
+```
+defc DCNTL_MWI1         = 0x80
+defc DCNTL_SMOKE        = DCNTL_MWI1 | DCNTL_IWI1
+```
+
+   `0x80` is `DCNTL_MWI1` from the z88dk SC131 header. `DCNTL_IWI1` stays `0x20` (`inc1/z180.inc:44`). Leave the comment trail honest: this value is two memory waits and three I/O waits.
+
+3. Leave the doubler writes in place. `inc1/smoke.asm:47–50` still stores `CMR_X2` and `CCR_XTAL_X2`. Do not clear those registers.
+4. Rebuild the binary only:
+
+```
+make -C inc1 all
+```
+
+   Use `all`, not `check`. `check` fails on purpose while `DCNTL` is `0xA0`, because it still expects `60`.
+
+5. Program the new `inc1/build/smoke.bin` onto a device that is not your known-good RomWBW, same offset 0 as the first burn. Seat it, power on, same 115200 8N1 terminal.
+6. The banner you want is the same two lines as above, still with `HZ=256` and `BBR=00`. The doubler stayed on, so the baud and the 256 Hz figure do not move. What changed is the memory-wait bit.
+7. Restore `inc1/z180.inc` to the shipped one-wait value before you run `make check` again:
+
+```
+defc DCNTL_SMOKE        = DCNTL_MWI0 | DCNTL_IWI1
+```
+
+   (`inc1/z180.inc:50–51`). The host line is one memory wait (`microkernel-z180-design.md:200`). The two-wait binary is the part in the socket when the first image mis-fetched.
+
+If the two-wait image is also garbage, stop. Put the known-good device back. The next question is the bench sheet (part marking, oscillator, port A wiring), not a third wait value and not a return to 18.432 MHz (`microkernel-z180-design.md:675`).
