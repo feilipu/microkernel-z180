@@ -1,0 +1,126 @@
+; BANK_0 disk thread. The only caller of mini-FAT.
+; A client enqueues a named read or the card-ready wait. This thread
+; runs at priority 2, above the client, and blocks when the queue is
+; empty. Sector bytes come from the RAM disk. The card wait uses the
+; PRT tick and does not touch the volume.
+
+disk_thread:
+        call disk_clear
+        call fat_mount
+        ld a, l
+        ld (mount_rc), a
+        jr nc, disk_mount_bad
+        ld a, (_cpm_fat_vol)
+        ld (vol_type), a
+disk_loop:
+        xor a
+        ld (cur_kind), a
+        ld c, FN_ACCEPT
+        call syscall
+        or a
+        jr z, disk_loop
+        ld a, (cur_kind)
+        cp REQ_READ
+        jr z, disk_do_read
+        cp REQ_TIMEOUT
+        jr z, disk_do_time
+        ld e, 'K'
+        jp nu_fail
+
+disk_do_read:
+        call disk_read_named
+        ld e, a
+        ld c, FN_DONE
+        call syscall
+        jr disk_loop
+
+disk_do_time:
+        ld a, 1
+        out (PORT_MARK), a
+        ld hl, (prt_ticks)
+        ld (wait_base), hl
+        call wait_ready
+        ld hl, (prt_ticks)
+        ld de, (wait_base)
+        or a
+        sbc hl, de
+        ld (wait_delta), hl
+        ld a, 2
+        out (PORT_MARK), a
+        ld a, (sd_stat)
+        ld e, a
+        ld c, FN_DONE
+        call syscall
+        jr disk_loop
+
+disk_mount_bad:
+        ld e, 'M'
+        jp nu_fail
+
+; Zero the mini-FAT RAM before the first mount.
+disk_clear:
+        ld hl, _cpm_dir_sclust
+        ld de, _cpm_dir_sclust+1
+        ld bc, fat_bss_end - _cpm_dir_sclust - 1
+        ld (hl), 0
+        ldir
+        ret
+
+; OUT: A = 0 and the file bytes are in file_buf. A nonzero is the
+; mini-FAT miss (L) or 1 when the sector did not read.
+disk_read_named:
+        ld a, 3
+        out (PORT_MARK), a
+        ld hl, root_zero
+        call _fat_dir_open
+        jr nc, disk_read_bad
+        ld hl, cur_name
+        call dir_find
+        jr nc, disk_read_miss
+        ld hl, (fat_found_size+2)
+        ld a, h
+        or l
+        jr nz, disk_read_bad
+        ld hl, (fat_found_size)
+        ld a, h
+        or a
+        jr nz, disk_read_bad
+        ld a, l
+        cp FILE_BYTES
+        jr nz, disk_read_bad
+        ld (file_n), a
+        ld de, (fat_found_sclust)
+        ld bc, (fat_found_sclust+2)
+        call clst2sect
+        jr nc, disk_read_bad
+        ld hl, sector_buf
+        call ide_read_sector
+        jr nc, disk_read_bad
+        ld hl, sector_buf
+        ld de, file_buf
+        ld bc, FILE_BYTES
+        ldir
+        ld a, 4
+        out (PORT_MARK), a
+        xor a
+        ret
+
+disk_read_miss:
+        ld a, l
+        ld (file_n), a
+        ld a, 4
+        out (PORT_MARK), a
+        ld a, l
+        or a
+        ret nz
+        ld a, 1
+        ret
+
+disk_read_bad:
+        ld a, 4
+        out (PORT_MARK), a
+        ld a, 1
+        ret
+
+root_zero:      defb 0, 0, 0, 0
+sector_buf:     defs 512, 0
