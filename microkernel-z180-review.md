@@ -56,3 +56,21 @@ Prove first, in order: (1) doubled clock at chosen waits, (2) serial survival ba
 - One reorder: proven disk backend before the filesystem port (fix 10).
 - One deletion: the "chain stuck" framing of the APU/serial endings (fix 6).
 - Five paper fixes before code: timeout rescale + bounded wait (1), watchdog honesty (2), bank map (3), shared-stub design + bank map drawing (4), table-register invariant + wakeup flag (5), plus the open extent-field check (14).
+
+## Verification against the updated design (2026-11-30)
+
+A third pass checked this review's 14 items against the updated design (742 lines, working tree). Verdict: 13 addressed in substance, 1 deliberately half-open, plus 5 new findings below. Detail: verifier's per-item table (private working paper).
+
+Addressed: 1 (timeouts rescaled, ready-wait bounded — error constant still unnamed, Increment 8 detail), 2 (no on-chip watchdog; reset button stated), 4 (611-byte working set itemised, per-bank copy chosen, bank map drawn), 5 (table values explicit, wake flags named, thousand-iteration test — consumer is protocol, not a symbol), 6 (universal rule withdrawn, existing endings kept), 7 (stock values recorded, custom block, stock block out of scope), 8 (design right — see N1), 9 (loader increment with checksum + power-cycle test), 10 (proven backend first, port conditional), 11 (part-marking gate, no doubler on 20 MHz parts), 12 (both counts cited; YAZ180 half points at an absent tree), 13 (wording confirmed, no change), 14 (extent field closed via the local secondary source; rulebook table not quoted directly).
+
+Half-open: 3 — prototype board fully numbered; later board's numbers explicitly deferred (accepted deferral unless the GAL decode is written).
+
+New findings from the update (design-doc fixes, not review changes):
+
+- **N1 (critical): enable-interrupts before the kernel flag is set.** Three places describe clear-timer → enable → set-flag → decide. A serial byte in the gap takes the task-entry path and corrupts the task pointer — the exact hazard item 8 closed. Fix: load kernel stack + set flag before enabling; add a test firing the interrupt between timer-clear and enable.
+- **N2 (high): system bank register set in the flash smoke image.** The first image is said to run from flash, but programs the RAM bank value mid-image — the next fetch leaves flash. Fix: keep the reset value through the smoke image; set the system value in the loader step after the checksum, before the jump.
+- **N3 (medium): later-board wait-state claim regressed.** Now states 1 memory / 2 I/O waits for the boot preamble; prior draft and available source say 1/3. Reconcile against the cited board-tree file or restore.
+- **N4 (low): wrong review filename** in the design front matter (one word off — breaks the cross-reference).
+- **N5 (low): "consumed" overstates the wakeup recheck** — the flag persists and the next decision wakes; a delay, not a loss.
+
+Status: the design update is a genuine response, not cosmetic — but not final until N1 and N2 are corrected. No redesign implied.
