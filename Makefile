@@ -8,6 +8,8 @@
 # `make check` is the whole build plus every proof.
 
 HERE := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
+PROOF_ROOT ?= /home/phillip/firstmate/data/mk-restructure
+export PROOF_ROOT
 
 .PHONY: all check clean \
 	check-startup check-bank-loader check-kernel-switch \

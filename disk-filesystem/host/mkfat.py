@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """FAT16 image for the increment-8 RAM disk.
 
+z88dk classic minifat does not ship a host mkfs. Gap:
+docs/z88dk-additions.md minifat-no-mkfs.
+
 nclst is 4086, one past ChaN's FAT12 ceiling (MAX_FAT12 = 0x0FF5).
 Cluster 2 is HELLO.TXT, 64 bytes, byte i = (0x5A + i) & 0xFF.
 The layout matches CPM-IDE test/fatfs/mkfat.py fat16_real, with that

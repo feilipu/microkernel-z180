@@ -6,8 +6,9 @@ set -eu
 
 HERE=$(dirname "$(readlink -f "$0")")
 ROOT=$(dirname "$HERE")
+PROOF_ROOT="${PROOF_ROOT:-/home/phillip/firstmate/data/mk-restructure}"
 BUILD="$ROOT/build"
-PROOF=/home/phillip/firstmate/data/mk-restructure/interrupt-entry
+PROOF="$PROOF_ROOT/interrupt-entry"
 TICKS=z88dk-ticks
 
 mkdir -p "$BUILD" "$PROOF"

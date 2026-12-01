@@ -3,7 +3,10 @@
 ; The increment-1 smoke image is a separate binary and is not modified.
 ; Page zero is the z88dk Z180 template. The startup block is the SC131
 ; preamble (crt_preamble.asm) with CBAR = 0xF0 and BBR left at 0x00 until
-; the checksums match (N2). Console output is asm_asci0_init / asm_asci0_putc.
+; the checksums match (N2). The stock blocks are not linked. Gaps:
+; docs/z88dk-additions.md preamble-mmu, preamble-timer,
+; preamble-device-init, and page0-reset-push.
+; Console output is asm_asci0_init / asm_asci0_putc.
 ; The CSI/O SD driver is not linked: this increment does not talk to the card.
 ;
 ; Flash (physical 0x00000) and the system bank (physical 0x80000) are never

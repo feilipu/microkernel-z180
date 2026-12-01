@@ -11,6 +11,10 @@
 ; disk_ctx is the per-task DMA, user, drive, search, and open file.
 ; The copy uses DMA. It does not include the BDOS stack.
 
+EXTERN fat_mount
+EXTERN _cpm_fat_vol
+EXTERN _cpm_dir_sclust
+
 ; C is the function. The handler returns to the caller of rom_go.
 rom_go:
         ld hl, romfns
@@ -68,7 +72,9 @@ disk_mount_bad:
 disk_clear:
         ld hl, _cpm_dir_sclust
         ld de, _cpm_dir_sclust+1
-        ld bc, fat_bss_end - _cpm_dir_sclust - 1
+        ; FAT_BSS_BYTES is __bss_compiler_size - 1 from the link map.
+        ; The block is z88dk libsrc/classic/minifat/fat_bss.asm.
+        ld bc, FAT_BSS_BYTES
         ld (hl), 0
         ldir
         ret

@@ -1,0 +1,167 @@
+# Additions for +scz180 and +yaz180
+
+The microkernel links published z88dk sources and does not patch that tree. Each item below is a gap a current target cannot fill. Every proposed symbol is opt-in. Leaving it undefined keeps the bytes an existing +scz180 or +yaz180 program links today.
+
+The running proofs stay on the SC131. They use the +scz180 CSI/O driver. +yaz180 has no CSI/O SD card; this list does not ask for one. The link pattern is the one +yaz180 already uses for its own devices and for classic minifat (`libsrc/classic/minifat/minifat.lst`).
+
+## What this tree links
+
+`mk/z88dk_link.py` passes these files to `z88dk-z80asm -mz180`. Paths are under `/home/phillip/src/z88dk`.
+
+disk-filesystem:
+
+- `libsrc/classic/minifat/fat_bss.asm`
+- `libsrc/classic/minifat/z80/fatfs.asm`
+- `libsrc/classic/minifat/z80/fat_mount.asm`
+- `libsrc/classic/minifat/z80/dir_find.asm`
+- `libsrc/classic/minifat/z80/fat_dir_open.asm`
+- `libsrc/target/scz180/device/csio/z180/csio_sd_read_byte.asm`
+- `libsrc/target/scz180/device/csio/z180/csio_sd_write_byte.asm`
+- `libsrc/target/scz180/device/csio/z180/csio_sd_read_block.asm`
+- `libsrc/target/scz180/device/csio/z180/csio_sd_write_block.asm`
+- `libsrc/target/scz180/device/csio/z180/csio_sd_clock.asm`
+- `libsrc/target/scz180/device/csio/z180/csio_sd_cs_lower.asm`
+- `libsrc/target/scz180/device/csio/z180/csio_sd_cs_raise.asm`
+- `libsrc/l/util/8-8080/l_mirror.asm`
+
+drives-consoles links the minifat subset the BDOS calls, and not the CSI/O files:
+
+- `libsrc/classic/minifat/fat_bss.asm`
+- `libsrc/classic/minifat/z80/fatfs.asm`
+- `libsrc/classic/minifat/z80/fat_mount.asm`
+- `libsrc/classic/minifat/z80/dir_create.asm`
+- `libsrc/classic/minifat/z80/dir_zap.asm`
+- `libsrc/classic/minifat/z80/fat_getfree.asm`
+
+`z80asm -b` writes one binary per contiguous section run. `mk/z88dk_link.py` stitches those runs into the 64 KB image. That is the published output of `-b`, not a gap.
+
+The ASCI bodies are still copied by each component's `host/z88dk_adapt.py`, because of `asci-rx-wake`, `asci-isr-return`, and `asci-buffer-org`. The page-zero template is still copied because of `page0-reset-push`. The startup blocks in `startup/smoke.asm` and `bank-loader/loader.asm` are still written out because of `preamble-mmu`, `preamble-timer`, and `preamble-device-init`.
+
+These two preambles are the files those three gaps name. They are not linked:
+
+- `libsrc/target/scz180/crt_preamble.asm`
+- `libsrc/target/yaz180/crt_preamble.asm`
+
+The page-zero file that is copied, not linked, is `lib/crt/newlib/crt_page_zero_z180.inc`.
+
+The CPM-IDE disk ROM (`common/cpm22bdos.asm`) is a personality source. z88dk minifat is what that ROM calls. Keeping the ROM extract is not a z88dk omission.
+
+`fat_bss.asm` publishes `_fat_bss_tail` only when `FAT_BSS_ORG` is set. This image does not set it. The link reads `__bss_compiler_size` from the map and passes `FAT_BSS_BYTES` as that size minus one. That is the linker's own section size.
+
+## preamble-mmu
+
+Files:
+
+- `libsrc/target/scz180/crt_preamble.asm` (`ld a,$E0` / `out0 (CBAR),a`, then `ld a,$F0` / `out0 (CBR),a`, then `ld a,$00` / `out0 (BBR),a`)
+- `libsrc/target/yaz180/crt_preamble.asm` (`ld a,$F0` / `out0 (CBAR),a`, then `ld a,$00` / `out0 (CBR),a`, then `ld a,$00` / `out0 (BBR),a`)
+
+Both files are wrapped in `IF !(__page_zero_present)` and `SECTION code_crt_init`, so a flat `ORG` image cannot `INCLUDE` them.
+
+Current behavior. +scz180 writes `CBAR = $E0` (common from `$E000`), `CBR = $F0`, `BBR = $00`. +yaz180 writes `CBAR = $F0` (common from `$F000`), `CBR = $00`, `BBR = $00`, and the `BBR` write is in the same block as `CBAR` with no way to skip it. The SC131 kernel needs `CBAR = $F0`, `CBR = $F0` (common at physical `$FF000`), and `BBR` left at the reset value until the loader's `bbr_commit`.
+
+Needed behavior. Three opt-in constants, each `IFNDEF`, defaulting to the literal that file writes today:
+
+- `__CRT_CBAR` default `$E0` on +scz180 and `$F0` on +yaz180
+- `__CRT_CBR` default `$F0` on +scz180 and `$00` on +yaz180
+- `__CRT_BBR` default `$00` on both
+- `__CRT_SKIP_BBR_INIT` default 0. When it is 1, the preamble does not write `BBR`.
+
+The `out0` instructions stay. Only the loaded immediate changes, and only when the program defines the symbol.
+
+Safe for existing users. A program that does not define the symbols still assembles the same three `ld a,imm` bytes. `__CRT_SKIP_BBR_INIT` defaults off, so `BBR` is still written.
+
+## preamble-timer
+
+Files: the same two preambles. The reload is:
+
+```
+ld hl,__CPU_CLOCK/__CPU_TIMER_SCALE/__CLOCKS_PER_SECOND-1
+```
+
+`__CLOCKS_PER_SECOND` is a `defc` in the generated public header, not an `IFNDEF`. On +scz180 (`config_scz180_public.inc`) `__CPU_CLOCK` is 18432000 and `__CLOCKS_PER_SECOND` is 50, so the reload is 18431. On +yaz180 (`config_yaz180_public.inc`) `__CPU_CLOCK` is 36864000 and `__CLOCKS_PER_SECOND` is 256, so the reload is 7199. A `-D__CLOCKS_PER_SECOND=256` on the +scz180 command line does not override the later `defc`. The preamble then always enables the PRT (`TCR_TIE0|TCR_TDE0`).
+
+Needed behavior. An opt-in `__CRT_TIMER_RELOAD`. When it is undefined, `defc` it to the formula above. The `ld hl` uses that symbol. Default output is the reload each target computes today. The SC131 kernel passes 7199 (PHI 36.864 MHz, divide 20, 256 Hz).
+
+Safe for existing users. Undefined, the expression is the one already in the file. Defined, only that program's reload changes.
+
+## preamble-device-init
+
+Files: the same two preambles. After the timer they always enable PRT0 and call both `asm_asci0_init` and `asm_asci1_init`, still inside `IF !(__page_zero_present)`.
+
+Needed behavior. `__CRT_INIT_PRT` and `__CRT_INIT_ASCI`, each defaulting to 1. When a symbol is 0, that preamble skips the matching instructions. The kernel's own images bring the timer and the ports up after the common area is in place.
+
+Safe for existing users. Both default to 1, so the calls and the `TCR` write stay in every program that does not define them.
+
+## page0-reset-push
+
+File: `lib/crt/newlib/crt_page_zero_z180.inc`. The reset handler begins with `push af`.
+
+Current behavior. That push stores through logical `$FFFE`. On the SC131, `CBR` is still 0 at reset, so logical `$FFFE` is flash.
+
+Needed behavior. `__PAGE0_SKIP_RESET_PUSH`, default 0. When it is 1, the template omits that one `push af`. The rest of the page, including the trap path, stays.
+
+Safe for existing users. Default 0 keeps the push. Only a program that defines the symbol loses that store. `bank-loader/host/z88dk_adapt.py` is the workaround and cites this id.
+
+## asci-rx-wake
+
+Files:
+
+- `libsrc/target/scz180/device/asci/z180/asm_asci0_interrupt.asm`
+- `libsrc/target/scz180/device/asci/z180/asm_asci1_interrupt.asm`
+
+Current behavior. After `inc (hl)` on the Rx count (`atomically increment Rx buffer count`) the handler continues with the full-threshold check. There is no hook a nucleus can use to see that a byte landed.
+
+Needed behavior. Under `IFNDEF __ASCI_RX_WAKE`, assemble nothing extra. When `__ASCI_RX_WAKE` is 1, store a 1 to `asci0_rx_wake` or `asci1_rx_wake` at that point. The symbols are the program's. The driver does not define them.
+
+Safe for existing users. The default adds no instruction, so the interrupt timing of a program that does not define the symbol is unchanged.
+
+## asci-isr-return
+
+Files: the same two interrupt sources. The epilogue is `ei` / `ret`.
+
+Current behavior. The handler returns with interrupts enabled. This nucleus owns the IM2 return and needs the body to end in `ret` so the entry that called the top half can `reti`.
+
+Needed behavior. `__ASCI_ISR_NAKED_RET`, default 0. When it is 1, the epilogue is `ret` only. Default remains `ei` / `ret`.
+
+Safe for existing users. Default 0 keeps both instructions. A program that sets the symbol is asking for the shorter epilogue.
+
+## asci-buffer-org
+
+Files:
+
+- `libsrc/target/scz180/device/asci/z180/__asci0_data_Rx.asm`
+- `libsrc/target/scz180/device/asci/z180/__asci0_data_Tx.asm`
+- `libsrc/target/scz180/device/asci/z180/__asci1_data_Rx.asm`
+- `libsrc/target/scz180/device/asci/z180/__asci1_data_Tx.asm`
+
+Current behavior. The rings are `defs` in `SECTION data_align_256` (or a smaller align section). There is no origin hook. This image needs `asci0RxBuffer` at `$F000`, `asci0TxBuffer` at `$F100`, `asci1RxBuffer` at `$F200`, and `asci1TxBuffer` at `$F300`.
+
+Needed behavior. Optional `__ASCI0_RX_ORG`, `__ASCI0_TX_ORG`, `__ASCI1_RX_ORG`, and `__ASCI1_TX_ORG`. When a symbol is undefined, the ring stays in its align section. When it is defined, that ring is a `SECTION` with `ORG` at the given address. The control bytes (`asci0RxCount` and the rest) stay in `data_driver`.
+
+Safe for existing users. Undefined, placement is the align section those programs already link. Defined, only that program's rings move.
+
+The remaining ASCI copy in `console-io`, `cpm-personality`, `disk-filesystem`, and `drives-consoles` cites `asci-rx-wake`, `asci-isr-return`, and `asci-buffer-org` together. Separate modules would also remove the ASCI1 putc label prefix, which exists only because both ports are concatenated into one module.
+
+## diskio-bounded-wait
+
+File: `/home/phillip/src/z88dk-libraries/diskio_sd/source/diskio_sd.c`. It is not in the z88dk tree. `wait_ready` is `while(true)`, and the deadlines are `endTime += 200` (4 seconds at a 20 ms HBIOS tick) and `endTime += 50` (1 second).
+
+Current behavior. A missing card spins. The tick source is HBIOS. This nucleus counts a 256 Hz PRT, and a miss must return `STA_NODISK` (`0x02`).
+
+Needed behavior. An opt-in deadline. Default stays the current loop and the current `endTime` adds, so HBIOS callers do not change. When the program defines a tick source and the two limits, `wait_ready` returns after that many ticks with `STA_NODISK`. An assembly entry with the same contract is enough; this image does not compile the C file.
+
+Safe for existing users. The new arguments are off unless the program asks. The HBIOS loop and the 200/50 adds remain the default.
+
+Workaround: `disk-filesystem/sdtime.asm` and `disk-filesystem/sdconst.inc` (1024 and 256 PRT ticks, `ERR_CARD_REMOVED = 0x02`). The build does not write a patched `diskio_sd.c`.
+
+## minifat-no-mkfs
+
+File: `libsrc/classic/minifat/mini-fat.md`. It says `f_mkfs`, `f_fdisk`, and `f_setcp` stay outside the library. There is no host tool that writes a FAT image.
+
+Current behavior. A program can mount and walk a volume. Nothing in the library builds the volume image the host proof mounts.
+
+Needed behavior. An additive host tool, or an `f_mkfs` that is not linked unless the program names it. The existing `f_*` objects and `fatfs.asm` stay as they are.
+
+Safe for existing users. A new tool or a new file does not change a program that does not link it. No current `f_*` contract changes.
+
+Workaround: `disk-filesystem/host/mkfat.py` and `drives-consoles/host/mkfat.py` write the FAT16 image the proofs mount.

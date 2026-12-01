@@ -6,7 +6,8 @@ under the build directory:
 
 - page0.inc: crt_page_zero_z180.inc without the reset `push af`. On the
   SC131 that push stores through logical 0xFFFE while CBR is still 0, which
-  is flash. The trap test does not use the stack.
+  is flash. The trap test does not use the stack. The omission is
+  page0-reset-push in docs/z88dk-additions.md.
 - asci_ca1.inc: the ASCI0 init/putc path and its buffers, with SECTION and
   INCLUDE removed so the bytes land in Common Area 1 of this one module.
 """
@@ -75,7 +76,8 @@ def main():
     page = adapt_page0(PAGE0.read_text())
     header = (
         "; Generated from z88dk crt_page_zero_z180.inc. Do not edit.\n"
-        "; The reset push af is omitted; see bank-loader/host/z88dk_adapt.py.\n"
+        "; The reset push af is omitted. Gap: docs/z88dk-additions.md\n"
+        "; page0-reset-push. See bank-loader/host/z88dk_adapt.py.\n"
     )
     (build / "page0.inc").write_text(header + page)
     parts = [

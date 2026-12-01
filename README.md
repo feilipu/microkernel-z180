@@ -8,7 +8,7 @@ How the pieces call each other, and which bytes sit in common memory, in `BANK_0
 
 ![Component map](docs/components.svg)
 
-The procedure — boot, task life cycle, syscall, interrupt, disk — is `docs/method-of-operation.md`. What each image reuses from z88dk and CPM-IDE is `docs/reuse.md`.
+The procedure — boot, task life cycle, syscall, interrupt, disk — is `docs/method-of-operation.md`. What each image reuses from z88dk and CPM-IDE is `docs/reuse.md`. Where a z88dk target cannot serve the image, the gap is `docs/z88dk-additions.md`.
 
 ## Former directory names
 
@@ -49,7 +49,7 @@ The machine described by the diagram is `drives-consoles/`. When an earlier dire
 | Where the 611-byte stub is placed | `cpm-personality/host/bank_org.py` |
 | Named-read client | `disk-filesystem/client.asm` |
 | Card-ready wait, 1024 ticks | `disk-filesystem/sdtime.asm` |
-| CSI/O SD bytes, generated | `disk-filesystem/host/z88dk_adapt.py` writes `sdio.inc` |
+| CSI/O SD bytes, linked from +scz180 | `mk/z88dk_link.py` |
 | Host RAM-disk sector loop | `disk-filesystem/ramdisk.asm` and `drives-consoles/ramdisk.asm` |
 | Full nucleus: disk waiter, two console waiters | `drives-consoles/nucleus.asm` |
 | BDOS stub that sends disk calls to the server | `drives-consoles/bdos.asm` |
@@ -61,7 +61,7 @@ The machine described by the diagram is `drives-consoles/`. When an earlier dire
 | CPM-IDE line ranges that are copied | `drives-consoles/host/z88dk_adapt.py` `BDOS_RANGES` and the disk ranges under it |
 | FAT image the proof mounts | `drives-consoles/host/mkfat.py` |
 
-Common memory in the full image starts at `0xF000`: the rings, then `asci.inc`, then `drives-consoles/nucleus.asm` (`drives-consoles/proof.asm:51–60`). `BANK_0` below the stub is `ramdisk.asm`, `fatfs.inc`, `bdos_disk.inc`, `disk.asm`, `spawn.asm`, `tasks.asm` (`drives-consoles/proof.asm:37–43`). The per-bank stub is `drives-consoles/bdos.asm`, included so that it ends at `0xF000`.
+Common memory in the full image starts at `0xF000`: the rings, then `asci.inc`, then `drives-consoles/nucleus.asm` (`drives-consoles/proof.asm:61–69`). `BANK_0` below the stub includes `ramdisk.asm`, `bdos_disk.inc`, `disk.asm`, `spawn.asm`, and `tasks.asm` (`drives-consoles/proof.asm:45–49`). `mk/z88dk_link.py` places the z88dk classic minifat objects after that bank code and below the stub. The per-bank stub is `drives-consoles/bdos.asm`, included so that it ends at `0xF000`.
 
 ## Layers
 
@@ -84,23 +84,24 @@ Common Area 1 is the top 4 KB, `CBAR = 0xF0`, logical `0xF000`–`0xFFFF` (`micr
 
 The stock `+scz180` startup writes `CBAR = 0xE0`. This tree links a custom block that writes `CBAR = 0xF0` (`microkernel-z180-design.md:19`, `microkernel-z180-design.md:196`).
 
-The host proof of the card is `disk-filesystem`: `sdtime.asm` plus generated `sdio.inc`. The `drives-consoles` image generates those fragments and links `ramdisk.asm` as the sector backend (`drives-consoles/proof.asm:37–40`).
+The host proof of the card is `disk-filesystem`: `sdtime.asm` plus the linked +scz180 CSI/O sources (`disk-filesystem/proof.asm:52–54`, `mk/z88dk_link.py:43–50`). The `drives-consoles` image links `ramdisk.asm` as the sector backend (`drives-consoles/proof.asm:45`) and links the minifat subset the BDOS calls (`mk/z88dk_link.py:53–60`).
 
 ## Tools
 
 The proofs call these programs by name:
 
 - `z88dk-z80asm` (`startup/Makefile:3`, and the same variable in each later Makefile)
-- `z88dk-ticks` (`startup/host/check.sh:9`)
-- `python3` (`bank-loader/host/check.sh:19`, and the later adapt scripts)
+- `z88dk-ticks` (`startup/host/check.sh:10`)
+- `python3` (`bank-loader/host/check.sh:20`, the later adapt scripts, and `mk/z88dk_link.py`)
 
-These trees are absolute paths inside the adapt scripts and the bank-loader Makefile:
+The build reads two trees, both by absolute path:
 
-- `/home/phillip/src/z88dk` (`bank-loader/Makefile:7`, `bank-loader/host/z88dk_adapt.py:17`)
-- `/home/phillip/src/CPM-IDE` (`cpm-personality/host/z88dk_adapt.py:190`)
-- `/home/phillip/src/z88dk-libraries` (`disk-filesystem/host/z88dk_adapt.py:27`)
+- `/home/phillip/src/z88dk` (`bank-loader/Makefile:7`, `bank-loader/host/z88dk_adapt.py:18`, `mk/z88dk_link.py:21`)
+- `/home/phillip/src/CPM-IDE` (`cpm-personality/host/z88dk_adapt.py:193`, `drives-consoles/host/z88dk_adapt.py:224`)
 
-`startup`, `bank-loader`, `kernel-switch`, and `interrupt-entry` assemble into `<component>/build/` (`startup/Makefile:5`). `tick-scheduler` through `drives-consoles` assemble into `/home/phillip/firstmate/data/mk-restructure/<component>/build` (`tick-scheduler/Makefile:6`, `console-io/Makefile:6`, `cpm-personality/Makefile:8`, `disk-filesystem/Makefile:7`, `drives-consoles/Makefile:6`). Each `host/check.sh` writes its banner and ticks log under `/home/phillip/firstmate/data/mk-restructure/<component>/` (`startup/host/check.sh:8`, and the `PROOF=` line at the top of each later `check.sh`).
+Card-wait constants are `disk-filesystem/sdconst.inc`. The file list `mk/z88dk_link.py` passes to the assembler is also the list in `docs/z88dk-additions.md`.
+
+`startup`, `bank-loader`, `kernel-switch`, and `interrupt-entry` assemble into `<component>/build/` (`startup/Makefile:5`). `tick-scheduler` through `drives-consoles` assemble into `/home/phillip/firstmate/data/mk-restructure/<component>/build` (`tick-scheduler/Makefile:8`, `console-io/Makefile:8`, `cpm-personality/Makefile:10`, `disk-filesystem/Makefile:9`, `drives-consoles/Makefile:9`). `PROOF_ROOT` overrides that directory (`Makefile:11–12`). Each `host/check.sh` writes its banner and ticks log under the same root (`startup/host/check.sh:9`, and the `PROOF=` line at the top of each later `check.sh`).
 
 ## Build everything and run every proof
 
@@ -110,7 +111,7 @@ From the repository root:
 make
 ```
 
-`all` depends on `check`, and `check` depends on `check-drives-consoles` (`Makefile:17–19`). Each proof depends on the previous one (`Makefile:21–46`), so the proofs run as startup, bank-loader, kernel-switch, interrupt-entry, tick-scheduler, console-io, cpm-personality, disk-filesystem, drives-consoles. A failing recipe is not followed by the next image (`Makefile:2–3`).
+`all` depends on `check`, and `check` depends on `check-drives-consoles` (`Makefile:19–21`). Each proof depends on the previous one (`Makefile:23–48`), so the proofs run as startup, bank-loader, kernel-switch, interrupt-entry, tick-scheduler, console-io, cpm-personality, disk-filesystem, drives-consoles. A failing recipe is not followed by the next image (`Makefile:2–3`).
 
 One image, by itself:
 
@@ -120,42 +121,42 @@ make -C drives-consoles check
 
 That target builds the image and runs `host/check.sh` (`startup/Makefile:15–16`, and the same `check: all` rule in each later Makefile). `host/check.sh` assembles again, so the proof is the build.
 
-`make clean` removes each image's build directory (`Makefile:48–57`). For tick-scheduler through drives-consoles that directory is under `/home/phillip/firstmate/data/mk-restructure/`.
+`make clean` removes each image's build directory (`Makefile:50–59`). For tick-scheduler through drives-consoles that directory is under `/home/phillip/firstmate/data/mk-restructure/`.
 
 ## What PASS looks like
 
-A proof has passed when `host/check.sh` exits 0. The script prints `FAIL` and exits 1 when any check misses (`startup/host/check.sh:116–121`). Later scripts do the same with their own `print("FAIL")` / `print("PASS")` pair, except disk-filesystem, whose success line is `MINIFAT_READ_OK` (`disk-filesystem/host/check.sh:204`), and drives-consoles, whose success line is `INC9_OK` (`drives-consoles/host/check.sh:198`).
+A proof has passed when `host/check.sh` exits 0. The script prints `FAIL` and exits 1 when any check misses (`startup/host/check.sh:117–122`). Later scripts do the same with their own `print("FAIL")` / `print("PASS")` pair, except disk-filesystem, whose success line is `MINIFAT_READ_OK` (`disk-filesystem/host/check.sh:208`), and drives-consoles, whose success line is `INC9_OK` (`drives-consoles/host/check.sh:207`).
 
-`z88dk-ticks` appends a cycle count as the last stdout line unless the command passes `-no-cycles`. startup and bank-loader pass `-no-cycles` (`startup/host/check.sh:32`, `bank-loader/host/check.sh:90`). The later images keep the count. The checker treats that last line as an integer and checks the program lines above it (`kernel-switch/host/check.sh:145–153`).
+`z88dk-ticks` appends a cycle count as the last stdout line unless the command passes `-no-cycles`. startup and bank-loader pass `-no-cycles` (`startup/host/check.sh:33–34`, `bank-loader/host/check.sh:91–92`). The later images keep the count. The checker treats that last line as an integer and checks the program lines above it (`kernel-switch/host/check.sh:146–153`).
 
 The banners below are the text the checker requires. Hex fields the checker parses are shown as they must match.
 
 ### startup
 
-The program prints two LF-terminated lines. The checker requires these substrings (`startup/host/check.sh:80–85`):
+The program prints two LF-terminated lines. The checker requires these substrings (`startup/host/check.sh:81–86`):
 
 ```
 CBAR=F0 CBR=F0 BBR=00 I=FF IL=E0 HZ=256 FREE=3885 LED=1 ITER=<8 hex digits>
 OVRN=0 RX=64 SUM=2016
 ```
 
-`FREE` is `0xFFDE - 128 - ca1_data_end`. With `ca1_data_end` at `0xF031` that is 3885 (`startup/z180.inc:64–65`, `startup/smoke.asm:632`, `startup/smoke.asm:648`, `startup/host/check.sh:70`). The checker also requires the host log `ICR=C0`, `DCNTL=60`, `CMR=80`, `CCR=80`, `RLDR=7199`, `CNTLB=01`, `HOST_OVRN=0`, `FLOOD_SENT=64`, `LED0=04` (`startup/host/check.sh:93–106`).
+`FREE` is `0xFFDE - 128 - ca1_data_end`. With `ca1_data_end` at `0xF031` that is 3885 (`startup/z180.inc:64–65`, `startup/smoke.asm:635`, `startup/smoke.asm:651`, `startup/host/check.sh:71`). The checker also requires the host log `ICR=C0`, `DCNTL=60`, `CMR=80`, `CCR=80`, `RLDR=7199`, `CNTLB=01`, `HOST_OVRN=0`, `FLOOD_SENT=64`, `LED0=04` (`startup/host/check.sh:94–107`).
 
 The checker's own last line is `PASS`.
 
 ### bank-loader
 
-Two ticks runs, native MMU and the Lua memory model, must print the same one-line banner (`bank-loader/host/check.sh:204`, `bank-loader/host/check.sh:185–198`):
+Two ticks runs, native MMU and the Lua memory model, must print the same one-line banner (`bank-loader/host/check.sh:205`, `bank-loader/host/check.sh:186–199`):
 
 ```
 COPY SYS=<4 hex>/<same> APP=<4 hex>/<same> CHUNKS=<2 hex> BBR=80 AT=<bbr_commit> SUM=<KEY_SUM> MARK=<MARK_SYS> AMARK=<MARK_APP> ARET=<APP_RET_VAL> PROBE=<ram>/<flash>/<ram> APROBE=<ram>/<flash>/<ram> BACK=80
 ```
 
-Flash and RAM checksums of each image match, and both backends agree (`bank-loader/host/check.sh:219–220`, `bank-loader/host/check.sh:269`). The checker's last line is `PASS`.
+Flash and RAM checksums of each image match, and both backends agree (`bank-loader/host/check.sh:220–221`, `bank-loader/host/check.sh:270`). The checker's last line is `PASS`.
 
 ### kernel-switch
 
-Program lines, then the ticks cycle count (`kernel-switch/host/check.sh:154–161`):
+Program lines, then the ticks cycle count (`kernel-switch/host/check.sh:155–162`):
 
 ```
 90 000001
@@ -166,11 +167,11 @@ PASS YIELDS=<8 hex> TAIL=<8 hex> TASK=00000000 CANARY=OK REGS=OK IFF=OK
 <cycle count, at least 2211840000>
 ```
 
-`YIELDS` is `2 * CHECKS_EACH + 1` and `TAIL` is one more than `YIELDS` (`kernel-switch/host/check.sh:167–168`). `CHECKS_EACH` is 230000 (`kernel-switch/proof.asm:20`). The minute floor is 2211840000 T-states (`kernel-switch/host/check.sh:11`, `kernel-switch/host/check.sh:170`). The checker's last line is `PASS`.
+`YIELDS` is `2 * CHECKS_EACH + 1` and `TAIL` is one more than `YIELDS` (`kernel-switch/host/check.sh:168–169`). `CHECKS_EACH` is 230000 (`kernel-switch/proof.asm:22`). The minute floor is 2211840000 T-states (`kernel-switch/host/check.sh:12`, `kernel-switch/host/check.sh:171`). The checker's last line is `PASS`.
 
 ### interrupt-entry
 
-Five program lines (`interrupt-entry/host/check.sh:223–242`):
+Five program lines (`interrupt-entry/host/check.sh:224–243`):
 
 ```
 A PASS COUNT=00000020 SP=<task SP> KMODE=<8 hex>
@@ -180,33 +181,33 @@ C PASS TICKS=00000100 RX0=<8 hex> RX1=<8 hex> OVRN=00000000 CORRUPT=00000000 NES
 PASS
 ```
 
-`000003E8` is 1000. The task SP is in `0xEE80`–`0xEEFF` and is the same on A, B, and WAKE (`interrupt-entry/host/check.sh:254–255`). `OVRN` and `CORRUPT` are zero (`interrupt-entry/host/check.sh:259`). The checker's last line is `PASS`.
+`000003E8` is 1000. The task SP is in `0xEE80`–`0xEEFF` and is the same on A, B, and WAKE (`interrupt-entry/host/check.sh:255–256`). `OVRN` and `CORRUPT` are zero (`interrupt-entry/host/check.sh:260`). The checker's last line is `PASS`.
 
 ### tick-scheduler
 
-Six program lines. The sixth is exactly `PASS` (`tick-scheduler/host/check.sh:229–240`). The fifth is `FALLBACK=unused` (`tick-scheduler/proof.asm:551`, `tick-scheduler/host/check.sh:267`). `TICKS=00025800` is 153600, ten minutes at 256 Hz (`tick-scheduler/host/check.sh:83`, `tick-scheduler/host/check.sh:271`). `RUNA` and `RUNB` are each half of that (`tick-scheduler/host/check.sh:273`). `OV0` and `OV1` are zero (`tick-scheduler/host/check.sh:270`). `LISTS=04` (`tick-scheduler/host/check.sh:277`). The checker's last line is `PASS`.
+Six program lines. The sixth is exactly `PASS` (`tick-scheduler/host/check.sh:230–241`). The fifth is `FALLBACK=unused` (`tick-scheduler/proof.asm:553`, `tick-scheduler/host/check.sh:268`). `TICKS=00025800` is 153600, ten minutes at 256 Hz (`tick-scheduler/host/check.sh:84`, `tick-scheduler/host/check.sh:272`). `RUNA` and `RUNB` are each half of that (`tick-scheduler/host/check.sh:274`). `OV0` and `OV1` are zero (`tick-scheduler/host/check.sh:271`). `LISTS=04` (`tick-scheduler/host/check.sh:278`). The checker's last line is `PASS`.
 
 ### console-io
 
-The banner ends with a line that is exactly `PASS` (`console-io/host/check.sh:189`). The fields above it include `WAKE=03E8` (1000), `SPIN=00`, `OV0=0000`, `OV1=0000`, `ECHO=043A` (1082) (`console-io/host/check.sh:213–221`). The echo file is 1000 planted bytes, then `Hello from ASCI0.\n`, then 64 flood bytes (`console-io/host/check.sh:176–179`). The checker's last line is `PASS`.
+The banner ends with a line that is exactly `PASS` (`console-io/host/check.sh:190`). The fields above it include `WAKE=03E8` (1000), `SPIN=00`, `OV0=0000`, `OV1=0000`, `ECHO=043A` (1082) (`console-io/host/check.sh:214–222`). The echo file is 1000 planted bytes, then `Hello from ASCI0.\n`, then 64 flood bytes (`console-io/host/check.sh:177–180`). The checker's last line is `PASS`.
 
 ### cpm-personality
 
-The banner ends with a line that is exactly `PASS` (`cpm-personality/host/check.sh:171`). Required fields include `VER=0022`, `DSK=FF`, `F14=FF`, `END=F000`, and task B's own `BDRV=05`, `BUSR=07`, `BDMA=2222` (`cpm-personality/host/check.sh:193–203`). The echo file is eight spaces, `OKZ`, a tab byte, `Hi`, CR, `Q` (`cpm-personality/host/check.sh:160–161`). The checker's last line is `PASS`.
+The banner ends with a line that is exactly `PASS` (`cpm-personality/host/check.sh:172`). Required fields include `VER=0022`, `DSK=FF`, `F14=FF`, `END=F000`, and task B's own `BDRV=05`, `BUSR=07`, `BDMA=2222` (`cpm-personality/host/check.sh:194–211`). The echo file is eight spaces, `OKZ`, a tab byte, `Hi`, CR, `Q` (`cpm-personality/host/check.sh:161–162`). The checker's last line is `PASS`.
 
 ### disk-filesystem
 
-The program banner contains a line that is exactly `PASS`, and the line `T4=1024 T1=256 WAIT=1024 SEC=4 ERR=02 WR=0 FS=02 N=64 MATCH=1` (`disk-filesystem/host/check.sh:174`, `disk-filesystem/host/check.sh:187–195`). `ERR=02` is the card-removed code (`disk-filesystem/host/z88dk_adapt.py:400–403`). The checker's success line is `MINIFAT_READ_OK` (`disk-filesystem/host/check.sh:204`).
+The program banner contains a line that is exactly `PASS`, and the line `T4=1024 T1=256 WAIT=1024 SEC=4 ERR=02 WR=0 FS=02 N=64 MATCH=1` (`disk-filesystem/host/check.sh:178`, `disk-filesystem/host/check.sh:191–199`). `ERR=02` is the card-removed code (`disk-filesystem/sdconst.inc:6–10`). The gap behind that constant is `diskio-bounded-wait` in `docs/z88dk-additions.md`. The checker's success line is `MINIFAT_READ_OK` (`disk-filesystem/host/check.sh:208`).
 
 ### drives-consoles
 
-The program banner contains a line that is exactly `PASS` (`drives-consoles/host/check.sh:164`). Required fields (`drives-consoles/host/check.sh:173–191`):
+The program banner contains a line that is exactly `PASS` (`drives-consoles/host/check.sh:173`). Required fields (`drives-consoles/host/check.sh:182–200`):
 
 ```
 SPAWN=FF FIT=00 CAN=C3 HELLO=1 OTH=0 N=<at least 40> COPY=1 S1=0001 S2=0001 CS=1 SRCH=1 BD=1 CD=1 BONLY=1
 ```
 
-`SPAWN=FF` is the refusal (`drives-consoles/spawn.asm:5–6`). The checker's success line is `INC9_OK` (`drives-consoles/host/check.sh:198`).
+`SPAWN=FF` is the refusal (`drives-consoles/spawn.asm:5–6`). The checker's success line is `INC9_OK` (`drives-consoles/host/check.sh:207`).
 
 ## Bench, then the first socket
 

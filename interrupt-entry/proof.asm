@@ -9,6 +9,8 @@
 ;        Zero overruns, zero corruption, canary intact.
 ;
 ; The stock +scz180 preamble is not linked. This image writes CBAR = 0xF0.
+; Gaps: docs/z88dk-additions.md preamble-mmu, preamble-timer,
+; preamble-device-init.
 ; Clock and baud init beyond the interrupt sources belong to increment 1.
 
         INCLUDE "z180.inc"

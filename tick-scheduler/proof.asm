@@ -6,6 +6,8 @@
 ; interrupts. The decision runs with interrupts on and returns with RETI.
 ;
 ; The stock +scz180 preamble is not linked. This image writes CBAR = 0xF0.
+; Gaps: docs/z88dk-additions.md preamble-mmu, preamble-timer,
+; preamble-device-init.
 ; Fallback (fewer ready lists, same List_t) is documented in z180.inc and
 ; is not used: READY_LISTS stays 4.
 

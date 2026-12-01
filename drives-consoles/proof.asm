@@ -12,6 +12,11 @@
         INCLUDE "z180.inc"
         INCLUDE "bank.inc"
 
+        ; The stock preambles are not linked. docs/z88dk-additions.md
+        ; preamble-mmu, preamble-timer, preamble-device-init.
+        ; mk/z88dk_link.py keeps this bank code at or below CCP_ORG-0x800.
+
+        SECTION code_reset
         ORG 0
 
 start:
@@ -34,25 +39,29 @@ start:
 
         defs CODE_ORIGIN - $, 0
 
+        SECTION code_lib
+        ORG CODE_ORIGIN
+
         INCLUDE "ramdisk.asm"
-        INCLUDE "fatfs.inc"
-        INCLUDE "fatbss.inc"
         INCLUDE "bdos_disk.inc"
         INCLUDE "disk.asm"
         INCLUDE "spawn.asm"
         INCLUDE "tasks.asm"
 
 bank_code_end:
-        defs (CCP_ORG - 0x800) - $, 0
-        defs CCP_ORG - $, 0
+
+        SECTION code_bdos
+        ORG CCP_ORG
 
         INCLUDE "bdos.asm"
 
-        defs CA1_ORIGIN - $, 0
+        SECTION code_common
+        ORG CA1_ORIGIN
 
 asci0RxBuffer:  defs 0x100, 0
 asci0TxBuffer:  defs 0x080, 0
-        defs 0xF200 - $, 0
+        ; $ is the offset in this section. The ORG is applied at link time.
+        defs (0xF200 - CA1_ORIGIN) - $, 0
 asci1RxBuffer:  defs 0x100, 0
 asci1TxBuffer:  defs 0x080, 0
 
@@ -367,10 +376,10 @@ wait_mask:      defb 0
 
 common_code_end:
 
-        defs KERNEL_CANARY - $, 0
+        defs (KERNEL_CANARY - CA1_ORIGIN) - $, 0
         defb CANARY_KERNEL
 
-        defs VEC_BASE - $, 0
+        defs (VEC_BASE - CA1_ORIGIN) - $, 0
         defw spur_isr
         defw spur_isr
         defw prt0_isr
@@ -387,4 +396,4 @@ common_code_end:
         defw spur_isr
         defw spur_isr
         defw spur_isr
-        defs 0x10000 - $, 0
+        defs (0x10000 - CA1_ORIGIN) - $, 0

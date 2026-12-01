@@ -2,8 +2,10 @@
 ;
 ; The stock +scz180 preamble, page-zero CRT, and buffered ASCI driver are
 ; not linked. That preamble writes CBAR = 0xE0, and asm_asci0_putc executes
-; ei around the transmit. This image writes CBAR = 0xF0 and a direct TDR0
-; byte so the console path does not change IFF. Clock, PRT, and ASCI init
+; ei around the transmit. Gaps: docs/z88dk-additions.md preamble-mmu,
+; preamble-timer, preamble-device-init. This image writes CBAR = 0xF0
+; and a direct TDR0 byte so the console path does not change IFF.
+; Clock, PRT, and ASCI init
 ; belong to increment 1. The new code is the register switch.
 ;
 ; Two banks (BBR 0x90 and 0xA0) share this common-area code. Each dirties

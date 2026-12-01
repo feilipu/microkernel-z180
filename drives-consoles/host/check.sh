@@ -6,8 +6,10 @@ set -eu
 
 HERE=$(dirname "$(readlink -f "$0")")
 ROOT=$(dirname "$HERE")
-BUILD=/home/phillip/firstmate/data/mk-restructure/drives-consoles/build
-PROOF=/home/phillip/firstmate/data/mk-restructure/drives-consoles
+REPO=$(dirname "$ROOT")
+PROOF_ROOT="${PROOF_ROOT:-/home/phillip/firstmate/data/mk-restructure}"
+BUILD="$PROOF_ROOT/drives-consoles/build"
+PROOF="$PROOF_ROOT/drives-consoles"
 TICKS=z88dk-ticks
 
 mkdir -p "$BUILD" "$PROOF"
@@ -16,6 +18,12 @@ rm -f "$PROOF/banner.txt" "$PROOF/ticks.err" "$PROOF/host-io.txt" \
 
 python3 "$HERE/mkfat.py" "$PROOF/fat16.bin"
 python3 "$HERE/z88dk_adapt.py" "$BUILD"
+if [ -e "$BUILD/fatfs.inc" ] || [ -e "$BUILD/fatbss.inc" ] || \
+   [ -e "$BUILD/sdio.inc" ] || [ -e "$BUILD/diskio_sd.c" ] || \
+   [ -e "$BUILD/sdconst.inc" ]; then
+    echo "adapt wrote a copied fat or sd fragment" >&2
+    exit 1
+fi
 ( cd "$ROOT" && z88dk-z80asm -mz180 -b -m -s -I. -I"$BUILD" -O"$BUILD" size.asm ) 2>"$BUILD/size.err"
 if [ -s "$BUILD/size.err" ]; then
     echo "size assembler warnings or errors:" >&2
@@ -23,7 +31,8 @@ if [ -s "$BUILD/size.err" ]; then
     exit 1
 fi
 python3 "$HERE/bank_org.py" "$BUILD/size.map" "$BUILD/bank.inc"
-( cd "$ROOT" && z88dk-z80asm -mz180 -b -m -s -I. -I"$BUILD" -O"$BUILD" proof.asm ) 2>"$BUILD/asm.err"
+python3 "$REPO/mk/z88dk_link.py" --set drives --here "$ROOT" --build "$BUILD" \
+    --ceiling-file "$BUILD/bank.inc" --ceiling-minus 0x800 2>"$BUILD/asm.err"
 if [ -s "$BUILD/asm.err" ]; then
     echo "assembler warnings or errors:" >&2
     cat "$BUILD/asm.err" >&2

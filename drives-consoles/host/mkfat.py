@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """FAT16 image for increment 9.
 
+z88dk classic minifat does not ship a host mkfs. Gap:
+docs/z88dk-additions.md minifat-no-mkfs.
+
 nclst is 4086, one past ChaN's FAT12 ceiling. Cluster 2 is drive A:'s
 directory (HELLO.TXT plus fillers). Cluster 6 is drive B:'s directory
 (ONLYB.TXT only). The root directory is empty. Letter clusters are

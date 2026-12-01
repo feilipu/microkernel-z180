@@ -43,13 +43,13 @@ Three images cover boot. They are not linked into one binary. Each one starts at
 
 ### 2.2 Copy into RAM, then commit BBR
 
-`bank-loader/loader.asm` is the flash-to-RAM loader. Page zero is the z88dk Z180 template. Console output is `asm_asci0_init` / `asm_asci0_putc`. Flash at physical 0 and the system bank at physical `0x80000` are never in the logical window together, so the copier lives in Common Area 1. Each chunk is read into a bounce buffer there, then written to the destination bank (`bank-loader/loader.asm:9–16`). After both checksum pairs match, `bbr_commit` writes `BBR = 0x80` and jumps to the RAM copy.
+`bank-loader/loader.asm` is the flash-to-RAM loader. Page zero is the z88dk Z180 template. Console output is `asm_asci0_init` / `asm_asci0_putc`. Flash at physical 0 and the system bank at physical `0x80000` are never in the logical window together, so the copier lives in Common Area 1. Each chunk is read into a bounce buffer there, then written to the destination bank (`bank-loader/loader.asm:12–17`). After both checksum pairs match, `bbr_commit` writes `BBR = 0x80` and jumps to the RAM copy.
 
 `bank-loader` includes `startup/z180.inc`. That is the one cross-directory include in the tree (`bank-loader/Makefile:17`).
 
 ### 2.3 Install banks and enter the scheduler
 
-Once `drives-consoles` is the loaded image, its reset stub is the boot of that image (`drives-consoles/proof.asm:17–33`):
+Once `drives-consoles` is the loaded image, its reset stub is the boot of that image (`drives-consoles/proof.asm:22–38`):
 
 1. Disable interrupts.
 2. Relocate internal I/O to `0xC0`.
@@ -57,13 +57,13 @@ Once `drives-consoles` is the loaded image, its reset stub is the boot of that i
 4. Load the kernel stack, set `I = 0xFF`, `IL = 0xE0`, and select interrupt mode 2.
 5. Jump to `proof_main`.
 
-`proof_main` (`drives-consoles/proof.asm:62–184`) then:
+`proof_main` (`drives-consoles/proof.asm:71–193`) then:
 
 1. Stores the kernel canary, maps the system bank, and sets `in_kernel`.
 2. Initialises ASCI0 and ASCI1 and starts PRT0 at reload 7199.
 3. Enables interrupts. The comment at that `ei` is the rule used everywhere: the kernel stack is loaded and `in_kernel` is set before the enable.
-4. `install_bank` cycle-steal DMA-copies logical `0x0000`–`0xEFFF` into the system bank and into `0x90`, `0xA0`, `0xB0`, and `0xC0`. Source bank base is 0, which is the image just loaded (`drives-consoles/proof.asm:186–196`).
-5. `spawn_prove` checks the refusal rules, then `plant_page0` writes the CP/M jumps into each user bank (`drives-consoles/proof.asm:198–215`).
+4. `install_bank` cycle-steal DMA-copies logical `0x0000`–`0xEFFF` into the system bank and into `0x90`, `0xA0`, `0xB0`, and `0xC0`. Source bank base is 0, which is the image just loaded (`drives-consoles/proof.asm:196–205`).
+5. `spawn_prove` checks the refusal rules, then `plant_page0` writes the CP/M jumps into each user bank (`drives-consoles/proof.asm:101`, `drives-consoles/proof.asm:207–224`).
 6. Four ready lists are initialised. Five threads are given a stacked register image and inserted: the disk thread at priority 2, tasks A, B, and C at priority 1, and the idle thread at priority 0.
 7. `jp nu_decision` runs the first thread. That decision is the end of boot.
 
@@ -75,7 +75,7 @@ A thread is a TCB plus a register image on a stack in its bank. The TCB fields a
 
 ### 3.1 Create
 
-`build_frame` (`drives-consoles/proof.asm:217`) maps the thread's bank, plants the task canary, and pushes a FreeRTOS Z180 register image: PC, AF, a synthesised IFF word, then the remaining registers. The IFF word is `ld a, 0x7F` / `inc a`, which sets the overflow flag. The restore treats overflow as "interrupts were enabled" (`drives-consoles/nucleus.asm:6–9`). The list item is inserted at the tail of that priority's ready list.
+`build_frame` (`drives-consoles/proof.asm:227`) maps the thread's bank, plants the task canary, and pushes a FreeRTOS Z180 register image: PC, AF, a synthesised IFF word, then the remaining registers. The IFF word is `ld a, 0x7F` / `inc a`, which sets the overflow flag. The restore treats overflow as "interrupts were enabled" (`drives-consoles/nucleus.asm:6–9`). The list item is inserted at the tail of that priority's ready list.
 
 Spawn of a COM image is a separate operation. `spawn_image` (`drives-consoles/spawn.asm:10–48`) accepts a user bank or the spare bank, refuses a zero length, a length past `CCP_ORG - 0x0100`, and the system bank, and DMA-copies the bytes to `0x0100` of the destination. Refusal returns `A = 0xFF` and writes nothing.
 
@@ -101,7 +101,7 @@ This image has no thread-delete call. A proof ends by writing `PORT_STOP` and ju
 
 ## 4. Syscall path
 
-Page zero of a user bank is `JP` at address 0 to `wboot`, and `JP` at address 5 to `_cpm_bdos_fbase` (`drives-consoles/proof.asm:198–215`). A task reaches BDOS with `call 0x0005` (`drives-consoles/tasks.asm:429–431`).
+Page zero of a user bank is `JP` at address 0 to `wboot`, and `JP` at address 5 to `_cpm_bdos_fbase` (`drives-consoles/proof.asm:207–224`). A task reaches BDOS with `call 0x0005` (`drives-consoles/tasks.asm:429–431`).
 
 `_cpm_bdos_fbase` is the CPM-IDE fragment `cpm22bdos.asm` lines 170–217, copied unchanged into `bdos_fbase.inc`. It indexes `functns` in the stub (`drives-consoles/bdos.asm:37–43`).
 
@@ -166,21 +166,21 @@ One disk thread owns the filesystem. Its body is `disk_thread` in `drives-consol
 
 ### 6.2 On the disk thread
 
-The thread clears the FAT bss, calls `fat_mount`, and stores the directory clusters: drive A is cluster 2, drive B is cluster 6 (`drives-consoles/disk.asm:26–33`, `drives-consoles/disk.asm:76–96`). `fat_mount` does not write that table. A later function 13 sees the volume already mounted, so the letters stay.
+The thread clears the FAT bss, calls `fat_mount`, and stores the directory clusters: drive A is cluster 2, drive B is cluster 6 (`drives-consoles/disk.asm:30–37`, `drives-consoles/disk.asm:83–102`). `fat_mount` does not write that table. A later function 13 sees the volume already mounted, so the letters stay. The clear length is `__bss_compiler_size - 1` from the link map (`drives-consoles/disk.asm:75–77`).
 
-The loop is `FN_ACCEPT`. On a request, `ctx_pull` DMA-copies `disk_ctx` from the user bank into the system bank at the same logical address (`drives-consoles/disk.asm:98–127`). `rom_go` indexes `romfns` with the function number and jumps to the CPM-IDE disk ROM (`drives-consoles/disk.asm:14–24`). `ctx_push` copies the context back. `FN_DONE` wakes the user with result 0 from the disk thread's point of view. The user's BDOS status is the HL the ROM returned, stored in `disk_ctx` before the copy back.
+The loop is `FN_ACCEPT`. On a request, `ctx_pull` DMA-copies `disk_ctx` from the user bank into the system bank at the same logical address (`drives-consoles/disk.asm:104–133`). `rom_go` indexes `romfns` with the function number and jumps to the CPM-IDE disk ROM (`drives-consoles/disk.asm:19–28`). `ctx_push` copies the context back. `FN_DONE` wakes the user with result 0 from the disk thread's point of view. The user's BDOS status is the HL the ROM returned, stored in `disk_ctx` before the copy back.
 
 After `FN_DISK` returns, the stub copies an opened FCB or a read record back to the caller's addresses (`drives-consoles/bdos.asm:146–210`).
 
 ### 6.3 Sectors, and the card
 
-In this image `ide_read_sector` is `drives-consoles/ramdisk.asm`. It writes the LBA to host ports. The ticks model supplies the bytes from a FAT16 image built by `drives-consoles/host/mkfat.py`. `ide_write_sector` returns carry clear. Writes stay deferred. A call is counted so a mount cannot hide one.
+In this image `ide_read_sector` and `ide_write_sector` are `drives-consoles/ramdisk.asm`. A write increments `write_hits` and then both calls write the LBA and a command byte to host ports. Command 1 reads. Command 2 writes. Carry is set when the model accepts the command (`drives-consoles/ramdisk.asm:15–47`). The ticks model supplies the bytes from a FAT16 image built by `drives-consoles/host/mkfat.py`.
 
-Mini-FAT is CPM-IDE `common/fatfs.asm` and `common/fat_bss.asm`, with section directives removed, generated as `fatfs.inc` and `fatbss.inc`.
+Mini-FAT is the z88dk classic sources linked by `mk/z88dk_link.py`. This image links `libsrc/classic/minifat/fat_bss.asm`, `z80/fatfs.asm`, `z80/fat_mount.asm`, `z80/dir_create.asm`, `z80/dir_zap.asm`, and `z80/fat_getfree.asm`.
 
-The SD card path is linked in `disk-filesystem`, which is the image that proves it. `disk-filesystem/proof.asm` includes `sdtime.asm` and the generated `sdio.inc`. `wait_ready` polls `asm_sd_read_byte` until the byte is `0xFF` or 1024 ticks have passed (`disk-filesystem/sdtime.asm:11–30`). 1024 ticks at 256 Hz is 4 seconds. 256 ticks is 1 second. A miss stores `ERR_CARD_REMOVED` (`0x02`), which is `STA_NODISK` from the z88dk `diskio_sd` header. `asm_sd_read_byte` and the rest of `asm_sd_*` are the z88dk `csio_sd_*.asm` sources plus `l_mirror`.
+The SD card path is linked in `disk-filesystem`, which is the image that proves it. `disk-filesystem/proof.asm` includes `sdtime.asm` (`disk-filesystem/proof.asm:54`). `wait_ready` polls `asm_sd_read_byte` until the byte is `0xFF` or 1024 ticks have passed (`disk-filesystem/sdtime.asm:13–33`). 1024 ticks at 256 Hz is 4 seconds. 256 ticks is 1 second. A miss stores `ERR_CARD_REMOVED` (`0x02`), which is `STA_NODISK`, from `disk-filesystem/sdconst.inc`. `asm_sd_read_byte` and the rest of `asm_sd_*` are the z88dk files `libsrc/target/scz180/device/csio/z180/csio_sd_*.asm` plus `libsrc/l/util/8-8080/l_mirror.asm`, linked as their own modules. The published `diskio_sd.c` wait is the gap `diskio-bounded-wait` in `docs/z88dk-additions.md`.
 
-`drives-consoles/host/z88dk_adapt.py` still generates `sdio.inc`, `sdconst.inc`, and the patched C file. `drives-consoles/proof.asm` does not include them. The sector backend that image links is `ramdisk.asm`.
+The sector backend `drives-consoles` links is `ramdisk.asm` (`drives-consoles/proof.asm:45`). That image does not link the CSI/O modules.
 
 ## 7. Where a shipped file is included
 
@@ -191,11 +191,11 @@ The SD card path is linked in `disk-filesystem`, which is the image that proves 
 | z88dk SCZ180 ASCI interrupt, getc, putc, init, both ports | `asci.inc` | `console-io` and every later image |
 | CPM-IDE `cpm22bdos.asm` lines 170–217, 411–597, 2278–2459 | `bdos_fbase.inc`, `bdos_char.inc`, `bdos_edit.inc` | `cpm-personality` and `drives-consoles`, in the user-bank stub |
 | CPM-IDE `cpm22bdos.asm` lines 731–2271 and 2461–4024 | `bdos_disk.inc` | `drives-consoles`, in `BANK_0` |
-| CPM-IDE `fatfs.asm`, `fat_bss.asm` | `fatfs.inc`, `fatbss.inc` | `disk-filesystem` and `drives-consoles`, in `BANK_0` |
-| z88dk `csio_sd_*.asm`, `l_mirror` | `sdio.inc` | `disk-filesystem` |
-| z88dk `diskio_sd.c` constants only | `sdconst.inc` | `disk-filesystem` (`sdtime.asm` reads the constants) |
+| z88dk classic minifat, the file list in `docs/z88dk-additions.md` | linked objects | `disk-filesystem`, and the BDOS subset in `drives-consoles`, in `BANK_0` |
+| z88dk `libsrc/target/scz180/device/csio/z180/csio_sd_*.asm` and `libsrc/l/util/8-8080/l_mirror.asm` | linked objects | `disk-filesystem` |
+| `disk-filesystem/sdconst.inc` | source file (`diskio-bounded-wait`) | `disk-filesystem` (`sdtime.asm` reads the constants) |
 
-The generator is `host/z88dk_adapt.py` in the component that links the fragment. The z88dk tree is `/home/phillip/src/z88dk`. The CPM-IDE tree is `/home/phillip/src/CPM-IDE`. The C constants also come from `/home/phillip/src/z88dk-libraries`. `docs/reuse.md` is the line-by-line account.
+ASCI and page zero are still generated by `host/z88dk_adapt.py` in the component that includes the fragment. Minifat and CSI/O are linked by `mk/z88dk_link.py`. The z88dk tree is `/home/phillip/src/z88dk`. The CPM-IDE tree is `/home/phillip/src/CPM-IDE`. `docs/reuse.md` is the line-by-line account. `docs/z88dk-additions.md` is the list of gaps.
 
 ## 8. Finding the line
 

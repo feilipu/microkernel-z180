@@ -5,7 +5,9 @@
 
 Z80ASM := z88dk-z80asm
 HERE := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
-BUILD := /home/phillip/firstmate/data/mk-restructure/cpm-personality/build
+PROOF_ROOT ?= /home/phillip/firstmate/data/mk-restructure
+export PROOF_ROOT
+BUILD := $(PROOF_ROOT)/cpm-personality/build
 
 .PHONY: all clean check
 

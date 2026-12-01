@@ -7,8 +7,10 @@ set -eu
 
 HERE=$(dirname "$(readlink -f "$0")")
 ROOT=$(dirname "$HERE")
-BUILD=/home/phillip/firstmate/data/mk-restructure/disk-filesystem/build
-PROOF=/home/phillip/firstmate/data/mk-restructure/disk-filesystem
+REPO=$(dirname "$ROOT")
+PROOF_ROOT="${PROOF_ROOT:-/home/phillip/firstmate/data/mk-restructure}"
+BUILD="$PROOF_ROOT/disk-filesystem/build"
+PROOF="$PROOF_ROOT/disk-filesystem"
 TICKS=z88dk-ticks
 
 mkdir -p "$BUILD" "$PROOF"
@@ -17,7 +19,7 @@ rm -f "$PROOF/banner.txt" "$PROOF/ticks.err" "$PROOF/host-io.txt" \
 
 python3 "$HERE/mkfat.py" "$PROOF/fat16.bin"
 python3 "$HERE/z88dk_adapt.py" "$BUILD"
-( cd "$ROOT" && z88dk-z80asm -mz180 -b -m -s -I. -I"$BUILD" -O"$BUILD" proof.asm ) 2>"$BUILD/asm.err"
+python3 "$REPO/mk/z88dk_link.py" --set disk --here "$ROOT" --build "$BUILD" --ceiling 0xF000 2>"$BUILD/asm.err"
 if [ -s "$BUILD/asm.err" ]; then
     echo "assembler warnings or errors:" >&2
     cat "$BUILD/asm.err" >&2
@@ -67,17 +69,19 @@ need(len(ei_lines) == phrase and phrase > 0,
 need(text.count("out0 (BBR), a") >= 2, "scheduler BBR writes missing")
 need("task_bbr_system" in text and "task_bbr_task" in text, "BBR sites unnamed")
 
-patched = (build / "diskio_sd.c").read_text()
-need("hbios" not in patched, "patched diskio still mentions hbios")
-need("while(true)" not in patched and "while (true)" not in patched,
-     "patched wait_ready is still unbounded")
-need("+ 1024" in patched or "+= 1024" in patched, "4 second scale missing")
-need("+= 256" in patched, "1 second scale missing")
-need("prt_ticks" in patched and "STA_NODISK" in patched, "card-removed path missing")
-sdconst = (build / "sdconst.inc").read_text()
+sdconst = (root / "sdconst.inc").read_text()
+sdtime = (root / "sdtime.asm").read_text()
+catalog = (root.parent / "docs" / "z88dk-additions.md").read_text()
 need("SD_TICKS_4S" in sdconst and "1024" in sdconst, "sdconst 1024 missing")
 need("SD_TICKS_1S" in sdconst and "256" in sdconst, "sdconst 256 missing")
 need("ERR_CARD_REMOVED" in sdconst and "0x02" in sdconst, "sdconst error missing")
+need("diskio-bounded-wait" in sdconst and "diskio-bounded-wait" in sdtime,
+     "sdtime does not cite diskio-bounded-wait")
+need("diskio-bounded-wait" in catalog, "catalog missing diskio-bounded-wait")
+need(not (build / "diskio_sd.c").exists(), "patched diskio_sd.c was written")
+need(not (build / "sdio.inc").exists(), "sdio.inc was generated")
+need(not (build / "fatfs.inc").exists(), "fatfs.inc was generated")
+need(not (build / "fatbss.inc").exists(), "fatbss.inc was generated")
 
 syms = {}
 for line in map_path.read_text().splitlines():

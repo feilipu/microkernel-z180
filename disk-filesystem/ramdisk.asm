@@ -5,6 +5,10 @@
 ; ide_write_sector returns carry clear. Writes stay deferred until
 ; reads are stable, and a call is counted so a mount cannot hide one.
 
+PUBLIC asm_disk_initialize
+PUBLIC ide_read_sector
+PUBLIC ide_write_sector
+
 asm_disk_initialize:
         ld hl, 0
         scf

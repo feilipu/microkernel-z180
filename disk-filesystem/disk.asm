@@ -4,6 +4,15 @@
 ; empty. Sector bytes come from the RAM disk. The card wait uses the
 ; PRT tick and does not touch the volume.
 
+EXTERN fat_mount
+EXTERN _fat_dir_open
+EXTERN dir_find
+EXTERN clst2sect
+EXTERN _cpm_fat_vol
+EXTERN _cpm_dir_sclust
+EXTERN fat_found_sclust
+EXTERN fat_found_size
+
 disk_thread:
         call disk_clear
         call fat_mount
@@ -61,7 +70,9 @@ disk_mount_bad:
 disk_clear:
         ld hl, _cpm_dir_sclust
         ld de, _cpm_dir_sclust+1
-        ld bc, fat_bss_end - _cpm_dir_sclust - 1
+        ; FAT_BSS_BYTES is __bss_compiler_size - 1 from the link map.
+        ; The block is z88dk libsrc/classic/minifat/fat_bss.asm.
+        ld bc, FAT_BSS_BYTES
         ld (hl), 0
         ldir
         ret

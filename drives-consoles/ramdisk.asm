@@ -3,6 +3,10 @@
 ; (E is the low byte). Carry set and HL advanced by 512 on success.
 ; The model holds the FAT16 image and a sparse write overlay.
 
+PUBLIC asm_disk_initialize
+PUBLIC ide_read_sector
+PUBLIC ide_write_sector
+
 asm_disk_initialize:
         ld hl, 0
         scf

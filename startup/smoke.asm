@@ -1,7 +1,10 @@
 ; Increment 1 smoke image for the SC131.
 ;
 ; Custom startup. The stock +scz180 block is not linked: that block writes
-; CBAR = 0xE0 (8 KB common). This image writes CBAR = 0xF0 once.
+; CBAR = 0xE0 (8 KB common). The +yaz180 block writes CBAR = 0xF0 and
+; then CBR = 0. Neither is linked. Gaps: docs/z88dk-additions.md
+; preamble-mmu, preamble-timer, preamble-device-init.
+; This image writes CBAR = 0xF0 once.
 ;
 ; The smoke image runs from flash. BBR stays 0x00, the reset value.
 ; Writing the system-bank value 0x80 here would fetch the next instruction

@@ -10,6 +10,9 @@ required because the nucleus owns the vector:
 - the interrupt epilogue is ret, not ei/ret; the entry that called the
   top half returns from the interrupt
 
+Those edits are the gaps asci-rx-wake, asci-isr-return, and
+asci-buffer-org in docs/z88dk-additions.md.
+
 ASCI1 putc's local labels are prefixed so both ports can live in one module.
 """
 
@@ -229,7 +232,8 @@ def main():
     parts = [
         "; Generated from the z88dk SCZ180 ASCI driver. Do not edit.\n",
         "; Source of the adaptation: cpm-personality/host/z88dk_adapt.py\n",
-        "; Wake flags are the one store the design adds after a ring write.\n",
+        "; Gaps: docs/z88dk-additions.md asci-rx-wake, asci-isr-return,\n",
+        "; asci-buffer-org. Wake flags are the store added after a ring write.\n",
         "\n",
     ]
     parts.append("\n".join(extract_defc(CONFIG.read_text())))

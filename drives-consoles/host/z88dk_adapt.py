@@ -1,15 +1,11 @@
 #!/usr/bin/env python3
-"""Adapt the shipped drivers into includable fragments.
+"""Adapt the shipped ASCI driver and copy the CPM-IDE disk ROM.
 
-ASCI comes from the z88dk SCZ180 driver, the same way increment 7
-does: wake flag after a received byte, interrupt epilogue is ret.
-CSI/O comes from z88dk csio_sd_*.asm plus l_mirror. Mini-FAT comes
-from CPM-IDE common/fatfs.asm and fat_bss.asm with the section
-directives removed so one image can include them.
-
-diskio_sd.c is patched, not compiled. The running card wait is
-sdtime.asm. The C file records the same constants: 1024 and 256 PRT
-ticks, and a bounded wait_ready that returns STA_NODISK.
+ASCI comes from the z88dk SCZ180 driver: wake flag after a received
+byte, interrupt epilogue is ret. Those edits are asci-rx-wake,
+asci-isr-return, and asci-buffer-org in docs/z88dk-additions.md.
+mini-FAT is linked from the z88dk tree by mk/z88dk_link.py. This
+script does not copy it. The disk ROM is CPM-IDE common/cpm22bdos.asm.
 """
 
 import pathlib
@@ -19,12 +15,7 @@ import sys
 Z88DK = pathlib.Path("/home/phillip/src/z88dk")
 ASCI = Z88DK / "libsrc/target/scz180/device/asci/z180"
 Z180 = Z88DK / "libsrc/arch/z180/z180"
-CSIO = Z88DK / "libsrc/target/scz180/device/csio/z180"
 CONFIG = Z88DK / "libsrc/target/scz180/config_scz180_public.inc"
-MIRROR = Z88DK / "libsrc/l/util/8-8080/l_mirror.asm"
-FATFS = pathlib.Path("/home/phillip/src/CPM-IDE/common/fatfs.asm")
-FATBSS = pathlib.Path("/home/phillip/src/CPM-IDE/common/fat_bss.asm")
-DISKIO = pathlib.Path("/home/phillip/src/z88dk-libraries/diskio_sd/source/diskio_sd.c")
 
 CONSTS = {
     "__ASCI0_RX_SIZE": 0x100,
@@ -51,12 +42,6 @@ ASCI_NEEDED = {
     "__ASCI1_RX_SIZE", "__ASCI1_TX_SIZE",
 }
 
-SD_NEEDED = {
-    "CNTR", "TRDR", "__IO_SYSTEM",
-    "CNTR_EF", "CNTR_EIE", "CNTR_RE", "CNTR_TE",
-    "CNTR_SS_MASK", "CNTR_SS_DIV_160", "CNTR_SS_DIV_20",
-}
-
 CODE_FILES = [
     ("int0", ASCI / "asm_asci0_interrupt.asm"),
     ("int1", ASCI / "asm_asci1_interrupt.asm"),
@@ -77,63 +62,11 @@ DATA_FILES = [
     ASCI / "__asci1_data_Tx.asm",
 ]
 
-SD_FILES = [
-    ("rdb", CSIO / "csio_sd_read_byte.asm"),
-    ("wrb", CSIO / "csio_sd_write_byte.asm"),
-    ("rdk", CSIO / "csio_sd_read_block.asm"),
-    ("wrk", CSIO / "csio_sd_write_block.asm"),
-    ("clk", CSIO / "csio_sd_clock.asm"),
-    ("csl", CSIO / "csio_sd_cs_lower.asm"),
-    ("csr", CSIO / "csio_sd_cs_raise.asm"),
-    ("mir", MIRROR),
-]
-
 PUTC1_RENAME = {
     "put_buffer_tx_ei": "asci1_put_buffer_tx_ei",
     "put_buffer_tx": "asci1_put_buffer_tx",
     "clean_up_tx": "asci1_clean_up_tx",
 }
-
-WAIT_READY_OLD = """static
-BYTE wait_ready (uint8_t want_ff)
-{
-    uint8_t b;
-
-    while(true){
-        b = sd_read_byte();
-        if(want_ff){
-            if(b == 0xFF) break;
-        }else{
-            if(b != 0xFF) break;
-        }
-    }
-    return b;
-}"""
-
-WAIT_READY_NEW = """static
-BYTE wait_ready (uint8_t want_ff)
-{
-    uint8_t b;
-    uint16_t deadline;
-
-    /* 4 seconds at the 256 Hz nucleus tick. A pulled card returns
-       STA_NODISK instead of spinning on 0x00 forever. */
-    deadline = prt_ticks + 1024;
-    for (;;) {
-        b = sd_read_byte();
-        if (want_ff) {
-            if (b == 0xFF) break;
-        } else {
-            if (b != 0xFF) break;
-        }
-        if ((uint16_t)(prt_ticks - deadline) < 0x8000u) {
-            Stat |= STA_NODISK;
-            return 0;
-        }
-    }
-    return b;
-}"""
-
 
 def extract_defc(text, needed):
     out = []
@@ -212,29 +145,6 @@ def preprocess(text):
     return kept
 
 
-def scope_sd_file(lines, tag):
-    """asm_sd_* becomes a global entry. Other dotted names are local to
-    the whole image, so prefix them or read_byte and read_block both
-    define sd_read_wait."""
-    names = []
-    for line in lines:
-        match = re.fullmatch(r"\.([A-Za-z_][A-Za-z0-9_]*)", line.strip())
-        if match and not match.group(1).startswith("asm_sd_"):
-            names.append(match.group(1))
-    names.sort(key=len, reverse=True)
-    out = []
-    for line in lines:
-        stripped = line.strip()
-        match = re.fullmatch(r"\.asm_sd_[A-Za-z0-9_]+", stripped)
-        if match:
-            out.append(stripped[1:] + ":")
-            continue
-        for name in names:
-            line = re.sub(rf"\b{name}\b", f"{tag}_{name}", line)
-        out.append(line)
-    return out
-
-
 def adapt_code(kind, path):
     lines = preprocess(path.read_text())
     if kind == "putc1":
@@ -288,7 +198,8 @@ def adapt_data(path):
 def write_asci(build, config_text):
     parts = [
         "; Generated from the z88dk SCZ180 ASCI driver. Do not edit.\n",
-        "; Wake flags are the one store added after a ring write.\n",
+        "; Gaps: docs/z88dk-additions.md asci-rx-wake, asci-isr-return,\n",
+        "; asci-buffer-org. Wake flags are the store added after a ring write.\n",
         "\n",
         "\n".join(extract_defc(config_text, ASCI_NEEDED)),
         "\n\n",
@@ -308,102 +219,6 @@ def write_asci(build, config_text):
         raise SystemExit("ASCI interrupt epilogue was not retargeted")
     (build / "asci.inc").write_text(text)
     print(f"wrote {build / 'asci.inc'} ({len(text.splitlines())} lines)")
-
-
-def write_sdio(build, config_text):
-    parts = [
-        "; Generated from z88dk csio_sd and l_mirror. Do not edit.\n",
-        "; asm_sd_* is the shipped CSI/O. The card wait is sdtime.asm.\n",
-        "\n",
-        "\n".join(extract_defc(config_text, SD_NEEDED)),
-        "\n\n",
-    ]
-    for tag, path in SD_FILES:
-        lines = scope_sd_file(preprocess(path.read_text()), tag)
-        parts.append(f"; ----- {path} -----\n")
-        parts.append("\n".join(lines).rstrip() + "\n\n")
-    text = "".join(parts)
-    for name in (
-        "asm_sd_read_byte:",
-        "asm_sd_write_byte:",
-        "asm_sd_read_block:",
-        "asm_sd_write_block:",
-        "l_mirror:",
-    ):
-        if name not in text:
-            raise SystemExit(f"sdio missing {name}")
-    (build / "sdio.inc").write_text(text)
-    print(f"wrote {build / 'sdio.inc'} ({len(text.splitlines())} lines)")
-
-
-def write_fat(build):
-    fat_lines = preprocess(FATFS.read_text())
-    fat = (
-        "; Generated from CPM-IDE common/fatfs.asm. Do not edit.\n"
-        "; Section directives are removed so the bank image can include it.\n\n"
-        + "\n".join(fat_lines).rstrip()
-        + "\n"
-    )
-    if "fat_mount:" not in fat or "dir_find:" not in fat or "clst2sect:" not in fat:
-        raise SystemExit("fatfs fragment is missing mount, dir_find, or clst2sect")
-    if "\nSECTION " in fat or "\nPUBLIC " in fat or "\nEXTERN " in fat:
-        raise SystemExit("fatfs fragment still has a section directive")
-    (build / "fatfs.inc").write_text(fat)
-    print(f"wrote {build / 'fatfs.inc'} ({len(fat.splitlines())} lines)")
-
-    bss_lines = preprocess(FATBSS.read_text())
-    if not any("_cpm_dir_sclust" in line for line in bss_lines):
-        raise SystemExit("fat bss is missing _cpm_dir_sclust")
-    bss = (
-        "; Generated from CPM-IDE common/fat_bss.asm. Do not edit.\n"
-        "; fat_bss_end is the byte after the block so disk_clear can zero it.\n\n"
-        + "\n".join(bss_lines).rstrip()
-        + "\n\nfat_bss_end:\n"
-    )
-    (build / "fatbss.inc").write_text(bss)
-    print(f"wrote {build / 'fatbss.inc'} ({len(bss.splitlines())} lines)")
-
-
-def write_diskio(build):
-    src = DISKIO.read_text()
-    if "endTime += 200" not in src:
-        raise SystemExit("upstream diskio_sd.c lost the 4 second HBIOS add")
-    if src.count("endTime += 50") != 3:
-        raise SystemExit("upstream diskio_sd.c lost an endTime += 50")
-    if WAIT_READY_OLD not in src:
-        raise SystemExit("upstream wait_ready is no longer while(true)")
-    if src.count("hbios( BF_SYSGET<<8|BF_SYSGET_TIMER )") != 8:
-        raise SystemExit("upstream hbios timer call count changed")
-    text = src.replace(
-        "#include <arch/hbios.h>         /* HBIOS I/O functions for timers */\n",
-        "/* Timer reads below use prt_ticks, the 256 Hz nucleus tick. */\n"
-        "extern volatile uint16_t prt_ticks;\n",
-    )
-    text = text.replace(WAIT_READY_OLD, WAIT_READY_NEW)
-    text = text.replace("hbios( BF_SYSGET<<8|BF_SYSGET_TIMER )", "prt_ticks")
-    text = text.replace("endTime += 200;", "endTime += 1024;")
-    text = text.replace("endTime += 50;", "endTime += 256;")
-    if "hbios" in text or "while(true)" in text or "while (true)" in text:
-        raise SystemExit("patched diskio_sd.c still has hbios or while(true)")
-    if text.count("+= 1024") != 1 or text.count("+= 256") != 3:
-        raise SystemExit("patched diskio_sd.c timeout counts are wrong")
-    if "prt_ticks" not in text or "STA_NODISK" not in text:
-        raise SystemExit("patched diskio_sd.c lost the tick or the card error")
-    (build / "diskio_sd.c").write_text(text)
-    print(f"wrote {build / 'diskio_sd.c'}")
-
-
-def write_sdconst(build):
-    text = (
-        "; Generated tick scale. 256 Hz nucleus tick.\n"
-        "; 4 seconds is 1024 ticks. 1 second is 256 ticks.\n"
-        "; ERR_CARD_REMOVED is STA_NODISK from diskio_sd.h.\n"
-        "defc SD_TICKS_4S       = 1024\n"
-        "defc SD_TICKS_1S        = 256\n"
-        "defc ERR_CARD_REMOVED   = 0x02\n"
-    )
-    (build / "sdconst.inc").write_text(text)
-    print(f"wrote {build / 'sdconst.inc'}")
 
 
 CPM_BDOS = pathlib.Path("/home/phillip/src/CPM-IDE/common/cpm22bdos.asm")
@@ -445,9 +260,36 @@ def extract_bdos(build):
 
     disk_head = extract_range(lines, 731, 2271, "romfns:", 'defm    "Select$"', "bdos_disk.inc")
     disk_tail = extract_range(lines, 2461, 4024, "ed_mesg:", "bit7:", "bdos_disk.inc")
+    externs = (
+        "; The ROM calls z88dk classic minifat. Those names are not in the\n"
+        "; copied line ranges; the declarations above the ROM are.\n"
+        "EXTERN dir_sdi\n"
+        "EXTERN dir_next\n"
+        "EXTERN dir_create\n"
+        "EXTERN dir_zap\n"
+        "EXTERN remove_chain\n"
+        "EXTERN fat_sync_window\n"
+        "EXTERN clst_from_off\n"
+        "EXTERN create_chain\n"
+        "EXTERN get_fat\n"
+        "EXTERN clst2sect\n"
+        "EXTERN fat_move_window\n"
+        "EXTERN fatwin\n"
+        "EXTERN clst_cache_sclust\n"
+        "EXTERN dir_ptr\n"
+        "EXTERN dir_ofs\n"
+        "EXTERN fat_wflag\n"
+        "EXTERN fat_winsect\n"
+        "EXTERN fat_work\n"
+        "EXTERN _cpm_fat_vol\n"
+        "EXTERN fat_mount\n"
+        "EXTERN _cpm_dir_sclust\n"
+        "EXTERN _fat_getfree\n"
+    )
     disk = (
         "; Copied from CPM-IDE common/cpm22bdos.asm lines 731-2271 and 2461-4024.\n"
         "; Do not edit. ed_line is the stub's copy, not a second one.\n"
+        + externs
         + disk_head
         + "\n"
         + disk_tail
@@ -466,11 +308,7 @@ def main():
     build = pathlib.Path(sys.argv[1])
     build.mkdir(parents=True, exist_ok=True)
     config_text = CONFIG.read_text()
-    write_sdconst(build)
     write_asci(build, config_text)
-    write_sdio(build, config_text)
-    write_fat(build)
-    write_diskio(build)
     extract_bdos(build)
 
 
