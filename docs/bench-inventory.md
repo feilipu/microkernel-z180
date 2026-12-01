@@ -10,14 +10,14 @@ The board the design names is the SC131 (`microkernel-z180-design.md:3`, `microk
 
 ## Clock go / no-go
 
-Read the CPU line first. The smoke image turns the doubler on (`inc1/smoke.asm:45–50`). The doubled clock is a go only when the fitted CPU is not a 20 MHz part (`microkernel-z180-design.md:586`, `microkernel-z180-design.md:200`).
+Read the CPU line first. The smoke image turns the doubler on (`startup/smoke.asm:45–50`). The doubled clock is a go only when the fitted CPU is not a 20 MHz part (`microkernel-z180-design.md:586`, `microkernel-z180-design.md:200`).
 
 1. Power off. Lift the PLCC only if the marking is hidden; otherwise read it in the socket. The speed grade is the number after `Z8S180` on the top line.
-2. If that number is **20** (`Z8S18020VSC` or `Z8S18020VSG`): write **NO-GO**. Stop. Do not burn `inc1/build/smoke.bin`. A 20 MHz part stays at the crystal (`microkernel-z180-design.md:375`, `microkernel-z180-design.md:562`). This tree has no image with the doubler left off.
+2. If that number is **20** (`Z8S18020VSC` or `Z8S18020VSG`): write **NO-GO**. Stop. Do not burn `startup/build/smoke.bin`. A 20 MHz part stays at the crystal (`microkernel-z180-design.md:375`, `microkernel-z180-design.md:562`). This tree has no image with the doubler left off.
 3. If that number is **33** (`Z8S18033VSC` or `Z8S18033VSG`): write **GO**. 36.864 MHz is above the 33 MHz catalogue rating, and the design keeps that target (`microkernel-z180-design.md:200`, `microkernel-z180-design.md:362`).
 4. If you cannot read a 20 or a 33: write **NO-GO**. The rule is "go only if the CPU is not a 20 MHz part", and an unread grade does not show that (`microkernel-z180-design.md:586`).
 
-The oscillator is a separate reading. The image's baud and PRT reload assume 18.432 MHz (`inc1/z180.inc:53–56`, `microkernel-z180-design.md:348`). If the can does not say 18.432, write the number you see and do not burn this image.
+The oscillator is a separate reading. The image's baud and PRT reload assume 18.432 MHz (`startup/z180.inc:53–56`, `microkernel-z180-design.md:348`). If the can does not say 18.432, write the number you see and do not burn this image.
 
 ## Cable: `/RTS0` on port A
 
@@ -44,7 +44,7 @@ Either answer is a completed inventory. The smoke image still prints its banner 
 
 ## Card
 
-Record the card that is in the socket, or write **empty**. Increment 0 asks which card is on the bench (`microkernel-z180-design.md:586`). Increment 1 does not talk to it. The SD chip select is port `0x0C` when a later increment does (`microkernel-z180-design.md:380`).
+Record the card that is in the socket, or write **empty**. Increment 0 asks which card is on the bench (`microkernel-z180-design.md:586`). The startup image does not talk to it. The SD chip select is port `0x0C` when a later image does (`microkernel-z180-design.md:380`).
 
 Read the label on the card: brand, and the capacity printed on it. If the card is unmarked, write "unmarked, in the socket".
 

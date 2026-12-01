@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 900" width="1280" height="900" role="img" aria-labelledby="title desc">
+  <title id="title">SC131 microkernel component map</title>
+  <desc id="desc">Memory map of the drives-consoles image. Common Area 1 holds the nucleus and the z88dk ASCI driver. BANK_0 holds scheduler data, the disk thread, the CPM-IDE disk ROM and mini-FAT, and the RAM-disk backend. Each user bank holds page zero, a task, and a CP/M BDOS stub.</desc>
+  <rect width="1280" height="900" fill="#f6f3ee"/>
+  <text x="28" y="36" font-family="sans-serif" font-size="22" font-weight="700" fill="#1c2833">drives-consoles — where the bytes live, and who calls whom</text>
+  <text x="28" y="60" font-family="sans-serif" font-size="15" fill="#34495e">CBAR = 0xF0. Common Area 1 is 0xF000–0xFFFF, one physical copy (CBR = 0xF0). BBR selects the bank window 0x0000–0xEFFF.</text>
+
+  <rect x="24" y="80" width="900" height="210" rx="12" fill="#e7f0f8" stroke="#1f4e79" stroke-width="2"/>
+  <text x="40" y="106" font-family="sans-serif" font-size="16" font-weight="700" fill="#1f4e79">COMMON · 0xF000–0xFFFF · one copy · interrupts and syscalls enter here</text>
+  <rect x="40" y="122" width="160" height="148" rx="8" fill="#1f4e79"/>
+  <text x="54" y="150" font-family="sans-serif" font-size="16" font-weight="700" fill="#ffffff">Vectors</text>
+  <text x="54" y="174" font-family="sans-serif" font-size="14" fill="#ffffff">0xFFE0</text>
+  <text x="54" y="194" font-family="sans-serif" font-size="14" fill="#ffffff">I = FF, IL = E0</text>
+  <text x="54" y="214" font-family="sans-serif" font-size="14" fill="#ffffff">IM 2</text>
+  <text x="54" y="234" font-family="sans-serif" font-size="14" fill="#ffffff">PRT0, ASCI0, ASCI1</text>
+  <rect x="216" y="122" width="170" height="148" rx="8" fill="#1f4e79"/>
+  <text x="230" y="150" font-family="sans-serif" font-size="16" font-weight="700" fill="#ffffff">Kernel stack</text>
+  <text x="230" y="174" font-family="sans-serif" font-size="14" fill="#ffffff">grows down from</text>
+  <text x="230" y="194" font-family="sans-serif" font-size="14" fill="#ffffff">0xFFDE</text>
+  <text x="230" y="214" font-family="sans-serif" font-size="14" fill="#ffffff">128 bytes</text>
+  <text x="230" y="234" font-family="sans-serif" font-size="14" fill="#ffffff">canary underneath</text>
+  <rect x="402" y="122" width="280" height="148" rx="8" fill="#1f4e79"/>
+  <text x="416" y="150" font-family="sans-serif" font-size="16" font-weight="700" fill="#ffffff">Nucleus</text>
+  <text x="416" y="174" font-family="sans-serif" font-size="14" fill="#ffffff">drives-consoles/nucleus.asm</text>
+  <text x="416" y="194" font-family="sans-serif" font-size="14" fill="#ffffff">ISR entry, syscall</text>
+  <text x="416" y="214" font-family="sans-serif" font-size="14" fill="#ffffff">ready-list decision</text>
+  <text x="416" y="234" font-family="sans-serif" font-size="14" fill="#ffffff">both BBR writes</text>
+  <rect x="698" y="122" width="206" height="148" rx="8" fill="#fffaf3" stroke="#b9770e" stroke-width="2" stroke-dasharray="7 4"/>
+  <text x="712" y="150" font-family="sans-serif" font-size="16" font-weight="700" fill="#1c2833">ASCI driver</text>
+  <text x="712" y="174" font-family="sans-serif" font-size="14" fill="#1c2833">z88dk, generated</text>
+  <text x="712" y="194" font-family="sans-serif" font-size="14" fill="#1c2833">asci.inc</text>
+  <text x="712" y="214" font-family="sans-serif" font-size="14" fill="#1c2833">rings at 0xF000</text>
+  <text x="712" y="234" font-family="sans-serif" font-size="14" fill="#1c2833">and 0xF200</text>
+
+  <rect x="24" y="308" width="900" height="230" rx="12" fill="#e7f6f1" stroke="#0f6e56" stroke-width="2"/>
+  <text x="40" y="334" font-family="sans-serif" font-size="16" font-weight="700" fill="#0f6e56">BANK_0 · system bank · BBR = 0x80 · scheduler data and the filesystem</text>
+  <rect x="40" y="350" width="156" height="140" rx="8" fill="#0f6e56"/>
+  <text x="52" y="376" font-family="sans-serif" font-size="16" font-weight="700" fill="#ffffff">Ready lists</text>
+  <text x="52" y="400" font-family="sans-serif" font-size="14" fill="#ffffff">TCBs at 0x0200</text>
+  <text x="52" y="420" font-family="sans-serif" font-size="14" fill="#ffffff">disk priority 2</text>
+  <text x="52" y="440" font-family="sans-serif" font-size="14" fill="#ffffff">user priority 1</text>
+  <text x="52" y="460" font-family="sans-serif" font-size="14" fill="#ffffff">idle priority 0</text>
+  <rect x="212" y="350" width="160" height="140" rx="8" fill="#0f6e56"/>
+  <text x="224" y="376" font-family="sans-serif" font-size="16" font-weight="700" fill="#ffffff">Disk thread</text>
+  <text x="224" y="400" font-family="sans-serif" font-size="14" fill="#ffffff">disk.asm</text>
+  <text x="224" y="420" font-family="sans-serif" font-size="14" fill="#ffffff">FN_ACCEPT loop</text>
+  <text x="224" y="440" font-family="sans-serif" font-size="14" fill="#ffffff">DMA of disk_ctx</text>
+  <text x="224" y="460" font-family="sans-serif" font-size="14" fill="#ffffff">then rom_go</text>
+  <rect x="388" y="350" width="168" height="140" rx="8" fill="#fffaf3" stroke="#1a5276" stroke-width="2" stroke-dasharray="7 4"/>
+  <text x="400" y="376" font-family="sans-serif" font-size="16" font-weight="700" fill="#1c2833">Disk ROM</text>
+  <text x="400" y="400" font-family="sans-serif" font-size="14" fill="#1c2833">CPM-IDE</text>
+  <text x="400" y="420" font-family="sans-serif" font-size="14" fill="#1c2833">bdos_disk.inc</text>
+  <text x="400" y="440" font-family="sans-serif" font-size="14" fill="#1c2833">romfns table</text>
+  <text x="400" y="460" font-family="sans-serif" font-size="14" fill="#1c2833">fns 13–24, 33–35</text>
+  <rect x="572" y="350" width="156" height="140" rx="8" fill="#fffaf3" stroke="#1a5276" stroke-width="2" stroke-dasharray="7 4"/>
+  <text x="584" y="376" font-family="sans-serif" font-size="16" font-weight="700" fill="#1c2833">mini-FAT</text>
+  <text x="584" y="400" font-family="sans-serif" font-size="14" fill="#1c2833">CPM-IDE</text>
+  <text x="584" y="420" font-family="sans-serif" font-size="14" fill="#1c2833">fatfs.inc</text>
+  <text x="584" y="440" font-family="sans-serif" font-size="14" fill="#1c2833">A: cluster 2</text>
+  <text x="584" y="460" font-family="sans-serif" font-size="14" fill="#1c2833">B: cluster 6</text>
+  <rect x="744" y="350" width="160" height="140" rx="8" fill="#0f6e56"/>
+  <text x="756" y="376" font-family="sans-serif" font-size="16" font-weight="700" fill="#ffffff">Sectors</text>
+  <text x="756" y="400" font-family="sans-serif" font-size="14" fill="#ffffff">ramdisk.asm</text>
+  <text x="756" y="420" font-family="sans-serif" font-size="14" fill="#ffffff">host Lua FAT</text>
+  <text x="756" y="440" font-family="sans-serif" font-size="14" fill="#ffffff">spawn.asm</text>
+  <text x="756" y="460" font-family="sans-serif" font-size="14" fill="#ffffff">image at 0x0100</text>
+  <text x="40" y="516" font-family="sans-serif" font-size="14" font-weight="700" fill="#0f6e56">disk thread → rom_go → mini-FAT → sector read</text>
+
+  <rect x="24" y="556" width="900" height="220" rx="12" fill="#f5eef8" stroke="#6c3483" stroke-width="2"/>
+  <text x="40" y="582" font-family="sans-serif" font-size="16" font-weight="700" fill="#6c3483">USER BANK · BBR 0x90 console A, 0xA0 console B (ASCI1), 0xB0 task C · spare 0xC0</text>
+  <rect x="40" y="598" width="190" height="132" rx="8" fill="#6c3483"/>
+  <text x="54" y="624" font-family="sans-serif" font-size="16" font-weight="700" fill="#ffffff">Page zero</text>
+  <text x="54" y="648" font-family="sans-serif" font-size="14" fill="#ffffff">JP wboot at 0</text>
+  <text x="54" y="668" font-family="sans-serif" font-size="14" fill="#ffffff">JP BDOS at 5</text>
+  <text x="54" y="688" font-family="sans-serif" font-size="14" fill="#ffffff">plant_page0</text>
+  <text x="54" y="708" font-family="sans-serif" font-size="14" fill="#ffffff">proof.asm</text>
+  <rect x="246" y="598" width="210" height="132" rx="8" fill="#6c3483"/>
+  <text x="260" y="624" font-family="sans-serif" font-size="16" font-weight="700" fill="#ffffff">Task</text>
+  <text x="260" y="648" font-family="sans-serif" font-size="14" fill="#ffffff">tasks.asm</text>
+  <text x="260" y="668" font-family="sans-serif" font-size="14" fill="#ffffff">TPA from 0x0100</text>
+  <text x="260" y="688" font-family="sans-serif" font-size="14" fill="#ffffff">bdos_call is CALL 5</text>
+  <text x="260" y="708" font-family="sans-serif" font-size="14" fill="#ffffff">stack below 0xF000</text>
+  <rect x="472" y="598" width="250" height="132" rx="8" fill="#fffaf3" stroke="#6c3483" stroke-width="2" stroke-dasharray="7 4"/>
+  <text x="486" y="624" font-family="sans-serif" font-size="16" font-weight="700" fill="#1c2833">BDOS stub</text>
+  <text x="486" y="648" font-family="sans-serif" font-size="14" fill="#1c2833">bdos.asm, CCP–0xF000</text>
+  <text x="486" y="668" font-family="sans-serif" font-size="14" fill="#1c2833">CPM-IDE char + editor</text>
+  <text x="486" y="688" font-family="sans-serif" font-size="14" fill="#1c2833">fns 25, 26, 32 stay here</text>
+  <text x="486" y="708" font-family="sans-serif" font-size="14" fill="#1c2833">disk calls stage disk_ctx</text>
+  <rect x="738" y="598" width="166" height="132" rx="8" fill="#6c3483"/>
+  <text x="752" y="624" font-family="sans-serif" font-size="16" font-weight="700" fill="#ffffff">Per bank</text>
+  <text x="752" y="648" font-family="sans-serif" font-size="14" fill="#ffffff">DMA copy of</text>
+  <text x="752" y="668" font-family="sans-serif" font-size="14" fill="#ffffff">0x0000–0xEFFF</text>
+  <text x="752" y="688" font-family="sans-serif" font-size="14" fill="#ffffff">install_bank</text>
+  <text x="752" y="708" font-family="sans-serif" font-size="14" fill="#ffffff">proof.asm</text>
+  <text x="40" y="754" font-family="sans-serif" font-size="14" font-weight="700" fill="#6c3483">task → CALL 5 → BDOS stub → syscall in the nucleus</text>
+
+  <rect x="940" y="80" width="316" height="696" rx="12" fill="#ffffff" stroke="#d5d0c8" stroke-width="1.5"/>
+  <text x="958" y="108" font-family="sans-serif" font-size="16" font-weight="700" fill="#1c2833">Call order</text>
+
+  <text x="958" y="142" font-family="sans-serif" font-size="15" font-weight="700" fill="#1c2833">1  Boot this image</text>
+  <text x="974" y="164" font-family="sans-serif" font-size="14" fill="#1c2833">proof.asm sets CBAR,</text>
+  <text x="974" y="184" font-family="sans-serif" font-size="14" fill="#1c2833">install_bank copies five</text>
+  <text x="974" y="204" font-family="sans-serif" font-size="14" fill="#1c2833">banks, nu_decision runs.</text>
+
+  <text x="958" y="240" font-family="sans-serif" font-size="15" font-weight="700" fill="#1c2833">2  Console call</text>
+  <text x="974" y="262" font-family="sans-serif" font-size="14" fill="#1c2833">task → CALL 5 → stub</text>
+  <text x="974" y="282" font-family="sans-serif" font-size="14" fill="#1c2833">→ syscall in common</text>
+  <text x="974" y="302" font-family="sans-serif" font-size="14" fill="#1c2833">→ asm_asciN_getc / putc.</text>
+
+  <text x="958" y="338" font-family="sans-serif" font-size="15" font-weight="700" fill="#1c2833">3  Disk call</text>
+  <text x="974" y="360" font-family="sans-serif" font-size="14" fill="#1c2833">disk_go stages disk_ctx</text>
+  <text x="974" y="380" font-family="sans-serif" font-size="14" fill="#1c2833">FN_DISK blocks the user</text>
+  <text x="974" y="400" font-family="sans-serif" font-size="14" fill="#1c2833">disk thread runs rom_go</text>
+  <text x="974" y="420" font-family="sans-serif" font-size="14" fill="#1c2833">mini-FAT reads a sector.</text>
+
+  <text x="958" y="456" font-family="sans-serif" font-size="15" font-weight="700" fill="#1c2833">4  Interrupt</text>
+  <text x="974" y="478" font-family="sans-serif" font-size="14" fill="#1c2833">vector → prt0 / asci ISR</text>
+  <text x="974" y="498" font-family="sans-serif" font-size="14" fill="#1c2833">map BANK_0, serve,</text>
+  <text x="974" y="518" font-family="sans-serif" font-size="14" fill="#1c2833">decide, resume the task.</text>
+  <text x="974" y="538" font-family="sans-serif" font-size="14" fill="#1c2833">Kernel mode skips the map.</text>
+
+  <text x="958" y="574" font-family="sans-serif" font-size="15" font-weight="700" fill="#1c2833">5  Earlier images</text>
+  <text x="974" y="596" font-family="sans-serif" font-size="14" fill="#1c2833">startup: flash, BBR = 0.</text>
+  <text x="974" y="616" font-family="sans-serif" font-size="14" fill="#1c2833">bank-loader: checksum,</text>
+  <text x="974" y="636" font-family="sans-serif" font-size="14" fill="#1c2833">then BBR = 0x80.</text>
+  <text x="974" y="656" font-family="sans-serif" font-size="14" fill="#1c2833">CSI/O and the card wait</text>
+  <text x="974" y="676" font-family="sans-serif" font-size="14" fill="#1c2833">are linked from</text>
+  <text x="974" y="696" font-family="sans-serif" font-size="14" fill="#1c2833">disk-filesystem.</text>
+  <text x="974" y="724" font-family="sans-serif" font-size="14" fill="#1c2833">Switch, entry, and tick</text>
+  <text x="974" y="744" font-family="sans-serif" font-size="14" fill="#1c2833">are this nucleus, earlier.</text>
+
+  <rect x="40" y="812" width="18" height="14" rx="2" fill="#1f4e79"/>
+  <text x="66" y="824" font-family="sans-serif" font-size="13" fill="#1c2833">Common, this tree</text>
+  <rect x="230" y="812" width="18" height="14" rx="2" fill="#0f6e56"/>
+  <text x="256" y="824" font-family="sans-serif" font-size="13" fill="#1c2833">BANK_0, this tree</text>
+  <rect x="420" y="812" width="18" height="14" rx="2" fill="#6c3483"/>
+  <text x="446" y="824" font-family="sans-serif" font-size="13" fill="#1c2833">User bank, this tree</text>
+  <rect x="640" y="812" width="18" height="14" rx="2" fill="#fffaf3" stroke="#b9770e" stroke-width="2" stroke-dasharray="4 3"/>
+  <text x="666" y="824" font-family="sans-serif" font-size="13" fill="#1c2833">z88dk, generated</text>
+  <rect x="860" y="812" width="18" height="14" rx="2" fill="#fffaf3" stroke="#1a5276" stroke-width="2" stroke-dasharray="4 3"/>
+  <text x="886" y="824" font-family="sans-serif" font-size="13" fill="#1c2833">CPM-IDE, generated</text>
+  <text x="28" y="858" font-family="sans-serif" font-size="13" fill="#34495e">Each directory is its own image. This picture is drives-consoles. Open that directory for the running machine. Procedure: docs/method-of-operation.md.</text>
+  <text x="28" y="880" font-family="sans-serif" font-size="13" fill="#34495e">File index: README.md. Flash boot is startup/smoke.asm. The bounce copy that commits BBR is bank-loader/loader.asm.</text>
+</svg>

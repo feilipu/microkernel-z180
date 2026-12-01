@@ -1,54 +1,57 @@
-# Assemble increments 1-9 and run each host proof, in order.
-# check-incN depends on check-inc(N-1), so the first failing proof
-# stops the line and later increments are not started.
+# Assemble the nine component images and run each host proof, in order.
+# Each proof depends on the previous one, so the first failure stops
+# the line. The order is the order the machine was brought up:
+# startup, bank-loader, kernel-switch, interrupt-entry, tick-scheduler,
+# console-io, cpm-personality, disk-filesystem, drives-consoles.
 #
-# Each incN/host/check.sh assembles that increment itself. `make check`
-# is the whole build plus every proof.
+# Each component's host/check.sh assembles that image itself.
+# `make check` is the whole build plus every proof.
 
 HERE := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 
 .PHONY: all check clean \
-	check-inc1 check-inc2 check-inc3 check-inc4 check-inc5 \
-	check-inc6 check-inc7 check-inc8 check-inc9
+	check-startup check-bank-loader check-kernel-switch \
+	check-interrupt-entry check-tick-scheduler check-console-io \
+	check-cpm-personality check-disk-filesystem check-drives-consoles
 
 all: check
 
-check: check-inc9
+check: check-drives-consoles
 
-check-inc1:
-	$(MAKE) -C $(HERE)inc1 check
+check-startup:
+	$(MAKE) -C $(HERE)startup check
 
-check-inc2: check-inc1
-	$(MAKE) -C $(HERE)inc2 check
+check-bank-loader: check-startup
+	$(MAKE) -C $(HERE)bank-loader check
 
-check-inc3: check-inc2
-	$(MAKE) -C $(HERE)inc3 check
+check-kernel-switch: check-bank-loader
+	$(MAKE) -C $(HERE)kernel-switch check
 
-check-inc4: check-inc3
-	$(MAKE) -C $(HERE)inc4 check
+check-interrupt-entry: check-kernel-switch
+	$(MAKE) -C $(HERE)interrupt-entry check
 
-check-inc5: check-inc4
-	$(MAKE) -C $(HERE)inc5 check
+check-tick-scheduler: check-interrupt-entry
+	$(MAKE) -C $(HERE)tick-scheduler check
 
-check-inc6: check-inc5
-	$(MAKE) -C $(HERE)inc6 check
+check-console-io: check-tick-scheduler
+	$(MAKE) -C $(HERE)console-io check
 
-check-inc7: check-inc6
-	$(MAKE) -C $(HERE)inc7 check
+check-cpm-personality: check-console-io
+	$(MAKE) -C $(HERE)cpm-personality check
 
-check-inc8: check-inc7
-	$(MAKE) -C $(HERE)inc8 check
+check-disk-filesystem: check-cpm-personality
+	$(MAKE) -C $(HERE)disk-filesystem check
 
-check-inc9: check-inc8
-	$(MAKE) -C $(HERE)inc9 check
+check-drives-consoles: check-disk-filesystem
+	$(MAKE) -C $(HERE)drives-consoles check
 
 clean:
-	$(MAKE) -C $(HERE)inc1 clean
-	$(MAKE) -C $(HERE)inc2 clean
-	$(MAKE) -C $(HERE)inc3 clean
-	$(MAKE) -C $(HERE)inc4 clean
-	$(MAKE) -C $(HERE)inc5 clean
-	$(MAKE) -C $(HERE)inc6 clean
-	$(MAKE) -C $(HERE)inc7 clean
-	$(MAKE) -C $(HERE)inc8 clean
-	$(MAKE) -C $(HERE)inc9 clean
+	$(MAKE) -C $(HERE)startup clean
+	$(MAKE) -C $(HERE)bank-loader clean
+	$(MAKE) -C $(HERE)kernel-switch clean
+	$(MAKE) -C $(HERE)interrupt-entry clean
+	$(MAKE) -C $(HERE)tick-scheduler clean
+	$(MAKE) -C $(HERE)console-io clean
+	$(MAKE) -C $(HERE)cpm-personality clean
+	$(MAKE) -C $(HERE)disk-filesystem clean
+	$(MAKE) -C $(HERE)drives-consoles clean
