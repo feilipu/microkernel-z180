@@ -106,14 +106,12 @@ proof_main:
         ld a, TCR_RUN
         out0 (TCR), a
 
-        ld a, BBR_SYSTEM
-        ; Flag-plus-stack before enable (N1).
-        ; UM0050 Table 47 note 7: this jr is the landing and still runs
-        ; masked. The bank byte was loaded while IFF was off.
+        ; in_kernel is set and SP is STACK_TOP. The copies run enabled
+        ; so the host poll can advance the DMA. A strike is kernel mode
+        ; and does not save a task SP.
 install_ei:
         ei
-        jr install_go
-install_go:
+        ld a, BBR_SYSTEM
         call install_bank
         ld a, BBR_A
         call install_bank
@@ -294,10 +292,10 @@ build_push:
         ret
 
 idle_task:
-        ; Flag-plus-stack before enable (N1).
-        ; UM0050 Table 47 note 7: no sample at the end of EI. halt is
-        ; the landing and is entered while the sample is still
-        ; suppressed, so the interrupt that wakes it is the one EI armed.
+        ; Entering halt is the last step of committing to idle. EI is
+        ; immediately before it, so a pending interrupt is the one that
+        ; ends this halt. An instruction between them consumes that
+        ; interrupt, and halt then waits for another.
 idle_ei:
         ei
         halt

@@ -44,13 +44,11 @@ start:
         im 2
 
         ; Real IFF image, so the initial frame's jp po sees a flag byte
-        ; this emulator actually produces from ld a,i.
-        ; No device is armed yet, so nothing can strike. UM0050 Table
-        ; 47 note 7: this jr is the landing. Table 8: ld a, i then
-        ; copies IEF1 into P/V. di closes the window.
+        ; this emulator actually produces from ld a,i. Nothing is armed.
+        ; ld a,i has to be the instruction after ei: Table 8 copies
+        ; IEF1 into P/V, and a sample before that read would clear it.
+        ; di closes the observation.
         ei
-        jr iff_snap
-iff_snap:
         ld a, i
         di
         push af
@@ -234,15 +232,15 @@ task_run:
         ld (snap_ptr), hl
         call load_pattern
         call snap_all
-        ; call pushes the return while IFF is still off (the di above).
-        ; UM0050 Table 47 note 7: the jp is the landing and still runs
-        ; masked. yield's ret unwinds to task_entry as interrupts enable.
-        ; Flag-plus-stack before enable (N1).
-        call yield_from_task
-        jp task_entry
-yield_from_task:
+        ; The counter reads above are the critical part (a torn
+        ; multi-byte count fails the proof). yield itself samples IFF
+        ; and disables for the switch. Nothing is pending: the tail
+        ; plant is armed inside yield, after that di. On the hardware
+        ; the call retires before a sample, so the return address is
+        ; on the stack when a strike can land at yield.
         ei
-        jp yield
+        call yield
+        jp task_entry
 
 ; Snapshot 20 image bytes plus I. Preserves every register, including AF.
 ; snap_ptr is the destination. Stack use is balanced.

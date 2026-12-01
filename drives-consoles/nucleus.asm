@@ -115,15 +115,17 @@ task_bbr_system:
         ld a, 1
 tick_flag:
         ld (in_kernel), a
+        ; Kernel stack and the flag are committed. The ASCI driver holds
+        ; IFF clear from its status read through its data read, then
+        ; enables. PRT's count update stays inside serve, still before
+        ; this ei. Syscall has no device byte, so it enables on the way
+        ; into dispatch.
         ld a, (entry_kind)
         cp SRC_SYSCALL
-        ; Flag-plus-stack before enable (N1).
-        ; UM0050 Table 47 note 7: this jp is the landing and still runs
-        ; masked. entry_kind is already in A. EI does not change flags.
-        ei
-        jp z, svc_dispatch
+        jp z, entry_syscall
         ld c, a
         call serve
+        ei
         jp nu_decision
 
 ; Kernel-mode. The image was pushed on the kernel stack. Do not write
@@ -195,6 +197,8 @@ serve1:
         call asm_asci1_interrupt
         ret
 
+entry_syscall:
+        ei
 svc_dispatch:
         ld a, (svc_slot)
         cp FN_ACCEPT
@@ -299,7 +303,10 @@ conin_empty:
         call unmark_ready
         jr conin_take
 conin_sleep:
-        ; Flag-plus-stack before enable (N1).
+        ; mark, arm, and the pending recheck already ran under DI.
+        ; Nothing here publishes a sleeper the model has to see first.
+        ; The jp is the transfer into the decision, which drains a byte
+        ; that arrives after this enable.
         ei
         jp nu_decision
 

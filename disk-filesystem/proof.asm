@@ -98,7 +98,6 @@ proof_main:
         ld a, BBR_SYSTEM
         out0 (BBR), a
         ; SP is already STACK_TOP from the reset stub. IFF is still off.
-        ; Dropping this 9-state reload pays the install_ei jr (8).
         ld a, 1
         ld (in_kernel), a
         call asm_asci0_init
@@ -111,15 +110,12 @@ proof_main:
         out0 (TCR), a
 
 ; Cycle-steal copies the bank window into BANK_0 and the user bank.
-; in_kernel stays set so a tick during the copy does not save a task.
-        ld a, BBR_SYSTEM
-        ; Flag-plus-stack before enable (N1).
-        ; UM0050 Table 47 note 7: this jr is the landing and still runs
-        ; masked. The bank byte was loaded while IFF was off.
+; in_kernel is set and SP is the kernel stack. The copy runs enabled
+; so the host poll can advance the DMA. A strike is kernel mode and
+; does not save a task SP.
 install_ei:
         ei
-        jr install_go
-install_go:
+        ld a, BBR_SYSTEM
         ld hl, 0
         ld bc, CA1_ORIGIN
         call dma_copy
@@ -239,10 +235,10 @@ build_push:
         ret
 
 idle_task:
-        ; Flag-plus-stack before enable (N1).
-        ; UM0050 Table 47 note 7: no sample at the end of EI. halt is
-        ; the landing and is entered while the sample is still
-        ; suppressed, so the interrupt that wakes it is the one EI armed.
+        ; Entering halt is the last step of committing to idle. EI is
+        ; immediately before it, so a pending interrupt is the one that
+        ; ends this halt. An instruction between them consumes that
+        ; interrupt, and halt then waits for another.
 idle_ei:
         ei
         halt

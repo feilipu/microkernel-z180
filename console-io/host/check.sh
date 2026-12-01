@@ -67,9 +67,9 @@ def need(cond, msg):
 
 text = "\n".join((root / name).read_text() for name in ("nucleus.asm", "proof.asm", "z180.inc"))
 ei_lines = re.findall(r"(?m)^[ \t]*(?:[A-Za-z_][A-Za-z0-9_]*:)?[ \t]*ei[ \t]*(?:;.*)?$", text)
-phrase = text.count("Flag-plus-stack before enable (N1).")
-need(len(ei_lines) == phrase and phrase > 0,
-     f"enable sites {len(ei_lines)} comments {phrase}")
+need(len(ei_lines) > 0, "no enable sites")
+need((root.parent / "docs" / "ei-landing.md").is_file(), "docs/ei-landing.md missing")
+need("install_go" not in text, "filler install_go returned")
 need("asci0_rx_wake" in text and "asci1_rx_wake" in text, "wake flags missing")
 need(text.count("out0 (BBR), a") >= 2, "scheduler BBR writes missing from source")
 

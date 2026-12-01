@@ -142,6 +142,26 @@ Safe for existing users. Undefined, placement is the align section those program
 
 The remaining ASCI copy in `console-io`, `cpm-personality`, `disk-filesystem`, and `drives-consoles` cites `asci-rx-wake`, `asci-isr-return`, and `asci-buffer-org` together. Separate modules would also remove the ASCI1 putc label prefix, which exists only because both ports are concatenated into one module.
 
+## asci-rx-pair
+
+Files: `asm_asci0_interrupt.asm` and `asm_asci1_interrupt.asm`. The receive path is `in0 STAT`, `tst RDRF`, then later `in0 RDR`, with no `di` / `ei` between them. The epilogue is the only enable.
+
+Current behavior. A nested entry between the status test and the data read consumes the byte. The whole service running with IFF clear also works, and it is what a hardware acknowledge already provides, but a `di` across that whole service is longer than the host poll. z88dk-ticks consumes a poll that lands while IFF is clear. On the cpm proof that costs about 1100 states.
+
+Needed behavior. Hold IFF clear from the status read through `in0 RDR`. Enable once the byte is in L. The branch that finds no byte lands on the transmit label, and that label enables first, so the status byte is still in A. The FIFO recheck disables again, because the byte path has enabled. `ei` stays after the committing `in0`: z88dk-ticks can strike the next instruction, and the byte has to be in a register before that. The four `host/z88dk_adapt.py` scripts insert this. `disk-filesystem` and `drives-consoles` skip the entry `di` because `serve` is called with IFF already clear. The recheck `di` stays.
+
+Safe for existing users. This is applied only by those adapt scripts. The shipped driver is unchanged.
+
+## asci-tx-publish
+
+Files: `asm_asci0_putc.asm` and `asm_asci1_putc.asm` in the same directory. The buffer path is `di` / `inc (hl)` on `TxCount` / `ld hl,(TxIn)` / `ei` / `ld (hl),a`.
+
+Current behavior. The count becomes visible before the byte is stored. A TX interrupt with TIE already set reads that slot and transmits whatever is still there.
+
+Needed behavior. Store the byte and advance `TxIn` first. Then `inc (hl)` on the count. That increment is the publish. It is one instruction, and the ISR's `dec (hl)` is one instruction, so the two do not tear each other and the pair does not need `di` / `ei`. The immediate-TX path stays `di` / status / `out` / `ei` / `ret`, and the TIE arm stays `di` / read-modify-write / `out` / `ei` / `ret`. Those are multi-instruction updates of a register the ISR also writes. `ei` stays after the `out`: z88dk-ticks can strike the instruction after `ei`, and striking before the `out` double-transmits or loses the TIE bit. That window is one `out` longer than the hardware minimum.
+
+The four `host/z88dk_adapt.py` scripts apply this reorder when they copy putc. `getc` is left as shipped. It decrements `RxCount` before reading the byte. The ISR refuses a store at `count >= SIZE-1`, so one slot stays empty and that read is not the slot the ISR writes. `RxOut` is private to the consumer. The pointer load inside the `di` is longer than a lone `dec (hl)`; it is not a stale publish.
+
 ## diskio-bounded-wait
 
 File: `/home/phillip/src/z88dk-libraries/diskio_sd/source/diskio_sd.c`. It is not in the z88dk tree. `wait_ready` is `while(true)`, and the deadlines are `endTime += 200` (4 seconds at a 20 ms HBIOS tick) and `endTime += 50` (1 second).

@@ -111,6 +111,10 @@ bind_port:
 ; does not stage DE and does not copy an FCB back. Search 17 and 18
 ; leave srch_on alone. Other calls clear it.
 disk_go:
+        ; Off from the first staged byte until syscall has entered.
+        ; A tick in that gap runs the disk thread on a torn or
+        ; unpublished disk_ctx. syscall disables again; the kernel
+        ; enables only after in_kernel is set and the request is visible.
         di
         ld (fn_save), a
         cp 18

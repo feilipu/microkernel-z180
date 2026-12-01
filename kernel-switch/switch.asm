@@ -134,11 +134,12 @@ yield_bbr_task:
         pop af
         jp po, yield_iff_off
 yield_tail_ei:
-        ; UM0050 Table 47 note 7: this jr is the landing and still runs
-        ; masked. The sample is the load, so the ISR can clear tail_arm
-        ; before the wait reads it.
+        ; The switch is done. Task stack, registers restored except the
+        ; real AF still under SP, in_kernel still 1. A strike takes the
+        ; stub: push AF/HL, clear tail_arm, ei/reti. It does not save a
+        ; TCB and it does not write BBR. The first load may still see
+        ; the old flag; the loop reads it again after the stub returns.
         ei
-        jr yield_tail_wait
 yield_tail_wait:
         ld a, (tail_arm)
         or a

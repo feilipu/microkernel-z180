@@ -76,9 +76,9 @@ for name in ("nucleus.asm", "proof.asm", "disk.asm", "ramdisk.asm",
     sources.append((root / name).read_text())
 text = "\n".join(sources)
 ei_lines = re.findall(r"(?m)^[ \t]*(?:[A-Za-z_][A-Za-z0-9_]*:)?[ \t]*ei[ \t]*(?:;.*)?$", text)
-phrase = text.count("Flag-plus-stack before enable (N1).")
-need(len(ei_lines) == phrase and phrase > 0,
-     f"enable sites {len(ei_lines)} comments {phrase}")
+need(len(ei_lines) > 0, "no enable sites")
+need((root.parent / "docs" / "ei-landing.md").is_file(), "docs/ei-landing.md missing")
+need("install_go" not in text, "filler install_go returned")
 need(text.count("out0 (BBR), a") >= 2, "scheduler BBR writes missing")
 need("task_bbr_system" in text and "task_bbr_task" in text, "BBR sites unnamed")
 rule = "The operational rule is one writer per file until an MP/M lock layer exists."

@@ -114,21 +114,23 @@ task_bbr_system:
         ld a, 1
 tick_flag:
         ld (in_kernel), a
+        ; Kernel stack and the flag are committed. The ASCI driver holds
+        ; IFF clear from its status read through its data read, then
+        ; enables. PRT's two port reads stay inside serve, still before
+        ; this ei. Syscall has no device byte. The ex af pair is eight
+        ; states on z88dk-ticks. It sits after EI, on both continuations,
+        ; so the path to the handler keeps its length. wait_ready is a
+        ; 1024-tick PRT deadline; a shorter entry starts that wait
+        ; earlier, the observation wraps, and the host total rises. A
+        ; nested service saves and restores AF'.
         ld a, (entry_kind)
-        ; 8 states, the ld c,a / ld a,c this landing no longer needs.
-        ; wait_ready is a 1024-tick PRT deadline. A shorter entry starts
-        ; that wait earlier; the observation wraps and the host total
-        ; rises. IFF is still off, so the pair cannot be split.
-        ex af, af'
-        ex af, af'
         cp SRC_SYSCALL
-        ; Flag-plus-stack before enable (N1).
-        ; UM0050 Table 47 note 7: this jp is the landing and still runs
-        ; masked. entry_kind is already in A. EI does not change flags.
-        ei
-        jp z, svc_dispatch
+        jp z, entry_syscall
         ld c, a
         call serve
+        ei
+        ex af, af'
+        ex af, af'
         jp nu_decision
 
 ; Kernel-mode. The image was pushed on the kernel stack. Do not write
@@ -200,6 +202,10 @@ serve1:
         call asm_asci1_interrupt
         ret
 
+entry_syscall:
+        ei
+        ex af, af'
+        ex af, af'
 svc_dispatch:
         ld a, (svc_slot)
         cp FN_ACCEPT

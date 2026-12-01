@@ -129,9 +129,9 @@ proof_main:
         xor a
         out (PORT_FLOOD), a
 startup_ei:
-        ; Flag-plus-stack before enable (N1).
-        ; in_kernel is clear and SP is bank A's stack. The first PRT
-        ; takes task_entry, which loads the kernel stack before EI.
+        ; in_kernel is clear and SP is bank A's stack. The jp is the
+        ; transfer to the task. The first PRT takes task_entry, which
+        ; loads the kernel stack and sets in_kernel before it enables.
         ei
         jp task_spin
 

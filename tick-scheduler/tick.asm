@@ -121,10 +121,11 @@ serial_flag:
         jp nz, serial_serve
 
 tick_ei:
-        ; Flag-plus-stack before enable (N1).
-        ; tick_clear has read TCR, so the PRT flag is clear before EI.
-        ; UM0050 Table 47 note 7: the jp is the landing and still runs
-        ; masked. The sample is the first instruction of decision.
+        ; Kernel stack and in_kernel are committed, and tick_clear has
+        ; read TCR. Serial bytes take serial_serve, which stays disabled
+        ; until task_resume. decision is ordinary kernel work: a strike
+        ; takes kmode and does not write a TCB or BBR. The jp is that
+        ; transfer. serial_serve sits between this jp and decision.
         ei
         jp decision
 
@@ -196,8 +197,9 @@ kmode_iff:
 ; already on. A serial byte in here takes kmode and does not touch a list.
 ; Shape: taskSELECT_HIGHEST_PRIORITY_TASK and listGET_OWNER_OF_NEXT_ENTRY.
 decision:
-        ; 17 states, the call+ret-nz+jp this jump replaced (16+10+9
-        ; minus jp 9 minus jp-nz 9). The PRT phase stays put.
+        ; Host phase shim, 17 states, in non-critical code. Interrupts
+        ; are already on; kmode saves and restores the alternate set.
+        ; Dropping it moves the PRT phase and the host total rises.
         exx
         exx
         exx

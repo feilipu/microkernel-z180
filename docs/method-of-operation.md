@@ -61,7 +61,7 @@ Once `drives-consoles` is the loaded image, its reset stub is the boot of that i
 
 1. Stores the kernel canary, maps the system bank, and sets `in_kernel`.
 2. Initialises ASCI0 and ASCI1 and starts PRT0 at reload 7199.
-3. Enables interrupts. The comment at that `ei` is the rule used everywhere: the kernel stack is loaded and `in_kernel` is set before the enable.
+3. Enables interrupts. The kernel stack is already `STACK_TOP` and `in_kernel` is already set, so a strike during the copy is kernel mode and does not save a task SP. The copy runs enabled so the host poll can advance the DMA.
 4. `install_bank` cycle-steal DMA-copies logical `0x0000`–`0xEFFF` into the system bank and into `0x90`, `0xA0`, `0xB0`, and `0xC0`. Source bank base is 0, which is the image just loaded (`drives-consoles/proof.asm:196–205`).
 5. `spawn_prove` checks the refusal rules, then `plant_page0` writes the CP/M jumps into each user bank (`drives-consoles/proof.asm:101`, `drives-consoles/proof.asm:207–224`).
 6. Four ready lists are initialised. Five threads are given a stacked register image and inserted: the disk thread at priority 2, tasks A, B, and C at priority 1, and the idle thread at priority 0.
@@ -75,15 +75,15 @@ A thread is a TCB plus a register image on a stack in its bank. The TCB fields a
 
 ### 3.1 Create
 
-`build_frame` (`drives-consoles/proof.asm:227`) maps the thread's bank, plants the task canary, and pushes a FreeRTOS Z180 register image: PC, AF, a synthesised IFF word, then the remaining registers. The IFF word is `ld a, 0x7F` / `inc a`, which sets the overflow flag. The restore treats overflow as "interrupts were enabled" (`drives-consoles/nucleus.asm:6–9`). The list item is inserted at the tail of that priority's ready list.
+`build_frame` (`drives-consoles/proof.asm:250`) maps the thread's bank, plants the task canary, and pushes a FreeRTOS Z180 register image: PC, AF, a synthesised IFF word, then the remaining registers. The IFF word is `ld a, 0x7F` / `inc a`, which sets the overflow flag. The restore treats overflow as "interrupts were enabled" (`drives-consoles/nucleus.asm:6–9`). The list item is inserted at the tail of that priority's ready list.
 
 Spawn of a COM image is a separate operation. `spawn_image` (`drives-consoles/spawn.asm:10–48`) accepts a user bank or the spare bank, refuses a zero length, a length past `CCP_ORG - 0x0100`, and the system bank, and DMA-copies the bytes to `0x0100` of the destination. Refusal returns `A = 0xFF` and writes nothing.
 
 ### 3.2 Run
 
-`nu_decision` wakes any console whose ring has a byte, checks the kernel canary, then walks ready lists from `READY_TOP` downward (`drives-consoles/nucleus.asm:547–581`). The first list with a non-zero count is taken. `select_next` returns that list's next owner. A TCB whose state is blocked at that point stops in `fail_spin`. A blocked thread is removed from its list when it blocks, so a healthy list contains ready threads only.
+`nu_decision` wakes any console whose ring has a byte, checks the kernel canary, then walks ready lists from `READY_TOP` downward (`drives-consoles/nucleus.asm:554–588`). The first list with a non-zero count is taken. `select_next` returns that list's next owner. A TCB whose state is blocked at that point stops in `fail_spin`. A blocked thread is removed from its list when it blocks, so a healthy list contains ready threads only.
 
-`task_resume` (`drives-consoles/nucleus.asm:662`) loads SP, BBR, and I from the TCB, writes `BBR`, switches to that stack, pops the image, clears `in_kernel`, enables interrupts, and returns. A syscall return patches A in the image and uses `ret`. An interrupt return uses `reti`.
+`task_resume` (`drives-consoles/nucleus.asm:669`) loads SP, BBR, and I from the TCB, writes `BBR`, switches to that stack, pops the image, clears `in_kernel`, enables interrupts, and returns. A syscall return patches A in the image and uses `ret`. An interrupt return uses `reti`.
 
 ### 3.3 Block and wake
 
@@ -101,7 +101,7 @@ This image has no thread-delete call. A proof ends by writing `PORT_STOP` and ju
 
 ## 4. Syscall path
 
-Page zero of a user bank is `JP` at address 0 to `wboot`, and `JP` at address 5 to `_cpm_bdos_fbase` (`drives-consoles/proof.asm:207–224`). A task reaches BDOS with `call 0x0005` (`drives-consoles/tasks.asm:429–431`).
+Page zero of a user bank is `JP` at address 0 to `wboot`, and `JP` at address 5 to `_cpm_bdos_fbase` (`drives-consoles/proof.asm:230–247`). A task reaches BDOS with `call 0x0005` (`drives-consoles/tasks.asm:429–431`).
 
 `_cpm_bdos_fbase` is the CPM-IDE fragment `cpm22bdos.asm` lines 170–217, copied unchanged into `bdos_fbase.inc`. It indexes `functns` in the stub (`drives-consoles/bdos.asm:37–43`).
 
@@ -117,14 +117,14 @@ Page zero of a user bank is `JP` at address 0 to `wboot`, and `JP` at address 5 
 
 `bind_port` selects the console. Bank `0xA0` is ASCI1. Every other bank, including console A, is ASCI0 (`drives-consoles/bdos.asm:100–107`). Register C of a console syscall is the function. Register B is the port. Register E is the small argument (`drives-consoles/z180.inc:113–121`).
 
-`syscall` (`drives-consoles/nucleus.asm:48–70`) disables interrupts, saves B and E, and pushes the same register image an interrupt pushes. `task_join` then:
+`syscall` (`drives-consoles/nucleus.asm:49–70`) disables interrupts, saves B and E, and pushes the same register image an interrupt pushes. `task_join` then:
 
-- If `in_kernel` is already set, takes `kmode_entry`. A syscall from kernel mode stops in `fail_svc` (`drives-consoles/nucleus.asm:135–137`).
-- Otherwise saves the task SP, BBR, and I, maps `BANK_0`, loads the kernel stack, sets `in_kernel`, enables interrupts, and enters `svc_dispatch` (`drives-consoles/nucleus.asm:118–124`).
+- If `in_kernel` is already set, takes `kmode_entry`. A syscall from kernel mode stops in `fail_svc` (`drives-consoles/nucleus.asm:138–139`).
+- Otherwise saves the task SP, BBR, and I, maps `BANK_0`, loads the kernel stack, sets `in_kernel`, enables interrupts, and enters `svc_dispatch` (`drives-consoles/nucleus.asm` `entry_syscall`).
 
-`svc_dispatch` (`drives-consoles/nucleus.asm:198–213`) selects one of `sys_accept`, `sys_done`, `sys_const`, `sys_conin`, `sys_conout`, `sys_disk`, `sys_yield`. Any other function stops in `fail_svc`.
+`svc_dispatch` (`drives-consoles/nucleus.asm:202–218`) selects one of `sys_accept`, `sys_done`, `sys_const`, `sys_conin`, `sys_conout`, `sys_disk`, `sys_yield`. Any other function stops in `fail_svc`.
 
-A result returns through `return_a`, which stores the byte in the TCB and resumes that same thread, or through `return_switch`, which stores the byte and calls `nu_decision` so another ready thread can run. On resume the byte is written into the stacked A (`drives-consoles/nucleus.asm:701–707`).
+A result returns through `return_a`, which stores the byte in the TCB and resumes that same thread, or through `return_switch`, which stores the byte and calls `nu_decision` so another ready thread can run. On resume the byte is written into the stacked A (`drives-consoles/nucleus.asm:708–714`).
 
 Console output calls `asm_asci0_putc` or `asm_asci1_putc`. Console input calls `asm_asci0_getc` or `asm_asci1_getc`. Those bodies are the z88dk SCZ180 driver, generated into `asci.inc` by `drives-consoles/host/z88dk_adapt.py`. The nucleus calls them and does not reimplement the ring.
 
@@ -132,21 +132,21 @@ Console output calls `asm_asci0_putc` or `asm_asci1_putc`. Console input calls `
 
 Mode 2 delivers PRT0, ASCI0, and ASCI1 through the table at `0xFFE0`. The stubs `prt0_isr`, `asci0_isr`, and `asci1_isr` push AF, record the source, and build the register image (`drives-consoles/nucleus.asm:18–46`).
 
-On the task path, a PRT source clears the timer before the bank switch: `in0 TCR`, then `in0 TMDR0L` (`drives-consoles/nucleus.asm:90–96`). That pair is the `asm_system_tick` clear, written at this site. The task stack is still the mapped stack. Then `task_bbr_system` maps `BANK_0`.
+On the task path, a PRT source clears the timer before the bank switch: `in0 TCR`, then `in0 TMDR0L` (`drives-consoles/nucleus.asm:94–96`). That pair is the `asm_system_tick` clear, written at this site. The task stack is still the mapped stack. Then `task_bbr_system` maps `BANK_0`.
 
-After `in_kernel` is set, the entry enables interrupts and branches (`drives-consoles/nucleus.asm:118–127`):
+After `in_kernel` is set (`drives-consoles/nucleus.asm` `tick_flag`):
 
-- Source syscall goes to `svc_dispatch`.
-- Any other source calls `serve`, then `nu_decision`.
+- Source syscall enables and enters `svc_dispatch`.
+- Any other source calls `serve` while interrupts are still off, then enables and enters `nu_decision`. The ASCI driver enables after `in0 RDR` and at the transmit label. The status/data pair stays off. PRT's count stays off until the `ei` after `serve`.
 
-`serve` (`drives-consoles/nucleus.asm:175–196`) is the top half:
+`serve` (`drives-consoles/nucleus.asm:177–197`) is the top half:
 
 - ASCI0 calls `asm_asci0_interrupt`. ASCI1 calls `asm_asci1_interrupt`. The generated driver stores the byte and sets `asci0_rx_wake` or `asci1_rx_wake`, then `ret`. The driver's own `ei` / `ret` pair is not what returns from the interrupt. The nucleus returns.
 - PRT counts `prt_ticks` and issues the TCR / TMDR0L clear pair again.
 
-Kernel-mode entry runs when `in_kernel` is already set (`drives-consoles/nucleus.asm:129–147`). The image was pushed on the kernel stack. This path does not write a TCB and does not write `BBR`. It increments `nest_depth`, calls `serve`, decrements the depth, pops the image, and `reti`. Depth at or above `NEST_LIMIT` (4) stops in `fail_nest`. The ASCI top half does not touch a TCB (`drives-consoles/nucleus.asm:14`).
+Kernel-mode entry runs when `in_kernel` is already set (`drives-consoles/nucleus.asm:133–149`). The image was pushed on the kernel stack. This path does not write a TCB and does not write `BBR`. It increments `nest_depth`, calls `serve`, decrements the depth, pops the image, and `reti`. Depth at or above `NEST_LIMIT` (4) stops in `fail_nest`. The ASCI top half does not touch a TCB (`drives-consoles/nucleus.asm:14`).
 
-The enable rule on every path that executes `ei` is the same. The kernel stack is the live stack, and `in_kernel` is already 1, before the enable. The source comment is "Flag-plus-stack before enable (N1)."
+A kernel enable runs only after the kernel stack is the live stack and `in_kernel` is already 1. Task resume clears `in_kernel` before its `ei`. The epilogue is `ei` / `ret` or `ei` / `reti`. `docs/ei-landing.md` is the map of which regions are critical and why each enable has the shape it has.
 
 ## 6. Disk path
 

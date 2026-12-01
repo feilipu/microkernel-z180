@@ -97,9 +97,9 @@ for name in ("entry.asm", "proof.asm"):
     sources.append((root / name).read_text())
 text = "\n".join(sources)
 ei_lines = re.findall(r"(?m)^[ \t]*(?:[A-Za-z_][A-Za-z0-9_]*:)?[ \t]*ei[ \t]*(?:;.*)?$", text)
-phrase = text.count("Flag-plus-stack before enable (N1).")
-need(len(ei_lines) == phrase and phrase > 0,
-     f"enable sites {len(ei_lines)} comments {phrase}")
+need(len(ei_lines) > 0, "no enable sites")
+need((root.parent / "docs" / "ei-landing.md").is_file(), "docs/ei-landing.md missing")
+need("install_go" not in text, "filler install_go returned")
 
 syms = {}
 for line in map_path.read_text().splitlines():
@@ -153,7 +153,7 @@ if sp is not None and flag is not None:
     need(0xFB not in window, f"ei between stack load and flag ({window.count(0xFB)})")
 
 k_lo = at("kmode_entry")
-k_hi = at("kmode_ret")
+k_hi = at("require_k_enable")
 if k_lo is not None and k_hi is not None and k_hi > k_lo:
     body = blob[k_lo:k_hi]
     sites = []

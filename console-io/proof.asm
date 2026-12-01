@@ -147,7 +147,8 @@ proof_main:
         ld a, CANARY_TASK
         ld (TASK_CANARY), a
 startup_ei:
-        ; Flag-plus-stack before enable (N1).
+        ; in_kernel is clear and SP is bank A's stack. The jp is the
+        ; transfer to the task. A strike is an ordinary task entry.
         ei
         jp a_task
 
@@ -288,10 +289,10 @@ b_task:
 idle_task:
         ; The resumed frame may have been built with interrupts enabled.
         ; Enable again so HALT cannot sit with IFF off.
-        ; Flag-plus-stack before enable (N1).
-        ; UM0050 Table 47 note 7: no sample at the end of EI. halt is
-        ; the landing and is entered while the sample is still
-        ; suppressed, so the interrupt that wakes it is the one EI armed.
+        ; Entering halt is the last step of committing to idle. EI is
+        ; immediately before it, so a pending interrupt is the one that
+        ; ends this halt. An instruction between them consumes that
+        ; interrupt, and halt then waits for another.
         ei
         halt
         jr idle_task

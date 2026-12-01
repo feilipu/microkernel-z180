@@ -139,11 +139,9 @@ tick_from_task:
         call tick_hook
         ; Flag-plus-stack before enable (N1).
         ; task_entry_sp loaded STACK_TOP. task_entry_flag set in_kernel.
-        ; TCR has been read, so the PRT flag is clear before this ei.
-        ; UM0050 Table 47 note 7: interrupts are not sampled at the end
-        ; of EI, so this jp is the landing and still runs masked. The
-        ; sample is the first instruction of decision. A nop would move
-        ; that sample onto the following call.
+        ; TCR has been read, so the PRT flag is clear. decision is
+        ; ordinary kernel work: a strike takes kmode, which does not
+        ; write a TCB or BBR. The jp is the transfer to that work.
         call require_k_enable
 tick_enable:
         ei
@@ -177,20 +175,18 @@ kmode_depth_ok:
 kmode_not_gap:
         call serve_source
 
-        ; Flag-plus-stack before enable (N1).
-        ; This entry pushed on the kernel stack it found. in_kernel was
-        ; already set by the task entry that owns the stack. The enable
-        ; lets a second source nest on that same stack.
-        ; UM0050 Table 47 note 7: no sample at the end of EI. The jr
-        ; is the landing and still runs masked, so the sample is this
-        ; di. One nested source can be accepted there. The pop runs
-        ; only after di has cleared IEF1.
+        ; Frame is complete and nest_depth is already counted. The
+        ; drain has finished. One instruction with interrupts enabled
+        ; accepts a source that is already pending; di then starts the
+        ; pop. ei/di with nothing between never accepts on the hardware,
+        ; because di retires before the sample and clears IEF1. A jump
+        ; at the same place only reaches di. The pop stays disabled:
+        ; a strike in the middle of it would save a half-restored image.
         call require_k_enable
         ld hl, nest_depth
 kmode_ei:
         ei
-        jr kmode_di
-kmode_di:
+        nop
         di
         dec (hl)
 
@@ -209,17 +205,15 @@ kmode_pop:
         pop af
         jp po, kmode_iff
         pop af
-        ; Flag-plus-stack before enable (N1).
-        ; require_k_enable passed at kmode_ei. This path does not clear
-        ; in_kernel and does not load a new SP. The restored IFF is on.
-        ; AF is popped before the enable, so a ticks entry in this
-        ; window (no EI delay) sees a whole image and the kernel stack.
+        ; Return-unwind. reti retires before a hardware sample, so the
+        ; strike lands at the interrupted kernel instruction with this
+        ; frame gone. in_kernel stays set. require_k_enable passed at
+        ; kmode_ei. This path does not load a new SP.
 kmode_ei2:
         ei
-        jp kmode_ret
+        reti
 kmode_iff:
         pop af
-kmode_ret:
         reti
 
 ; in_kernel is set, SP is the kernel stack, IFF is still off.
@@ -289,20 +283,17 @@ task_bbr_task:
         ld (in_kernel), a
         pop af
 task_resume_ei:
-        ; Flag-plus-stack before enable (N1).
-        ; task_bbr_task has loaded the task SP. in_kernel was just
-        ; cleared, so this ei is the task resume, not a kernel enable.
-        ; The kernel enables are tick_enable, kmode_ei and kmode_ei2,
-        ; and each of those runs only after task_entry_sp and
-        ; task_entry_flag. AF is already restored: ticks has no EI
-        ; delay, and an entry here is a new task entry on the task stack.
+        ; Return-unwind onto the task. task_bbr_task loaded the task
+        ; SP and in_kernel is already clear, so a strike after reti is
+        ; a new task entry on a whole image. The kernel enables are
+        ; tick_enable, kmode_ei and kmode_ei2, and each of those runs
+        ; only after task_entry_sp and task_entry_flag.
         ei
-        jp task_resume_ret
+        reti
 task_resume_iff:
         xor a
         ld (in_kernel), a
         pop af
-task_resume_ret:
         reti
 
 ; Device service. Interrupts are off. BC is scratch; the image holds

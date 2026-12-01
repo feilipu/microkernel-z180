@@ -118,18 +118,118 @@ task_bbr_system:
         ld a, 1
 tick_flag:
         ld (in_kernel), a
+        ; Kernel stack and the flag are committed. PRT was cleared in
+        ; tick_clear. A strike from here takes kernel mode on this stack.
+        ; ei is ahead of the taken jump, so PRT and syscall land enabled.
+        ; The device path falls through enabled. The driver holds IFF
+        ; clear only from its status read through its data read.
         ld a, (entry_kind)
         cp SRC_PRT
-        ; Flag-plus-stack before enable (N1).
-        ; UM0050 Table 47 note 7: this jp is the landing and still runs
-        ; masked. entry_kind is already in A. EI does not change flags.
         ei
         jp z, decision
         cp SRC_SYSCALL
         jp z, svc_dispatch
         ld c, a
         call serve
-        jp decision
+        ei
+; Highest ready list, then the next owner. A yielded CONST skips itself
+; once so an empty poll returns to the other task. A woken CONIN is
+; preferred so the flag, not the next tick, releases it.
+decision:
+        ld a, (KERNEL_CANARY)
+        cp CANARY_KERNEL
+        jp nz, fail_canary_kernel
+        call wake_if_flag
+        ld b, READY_LISTS - 1
+        ld iy, READY_TOP
+        ld a, (prefer_on)
+        or a
+        jr z, dec_walk
+        xor a
+        ld (prefer_on), a
+        ld hl, (prefer_tcb)
+        push hl
+        ld de, TCB_STATE
+        add hl, de
+        ld a, (hl)
+        pop hl
+        or a
+        jr z, dec_consider
+dec_walk:
+        ld a, (iy+LIST_COUNT)
+        or (iy+LIST_COUNT+1)
+        jr nz, dec_pick
+dec_lower:
+        ld a, b
+        or a
+        jp z, fail_empty
+        dec b
+        push iy
+        pop hl
+        ld de, LIST_SIZE
+        or a
+        sbc hl, de
+        push hl
+        pop iy
+        jr dec_walk
+dec_pick:
+        push bc
+        call select_next
+        pop bc
+dec_consider:
+        ld a, (yield_skip)
+        or a
+        jr z, dec_take
+        ld de, (pxCurrentTCB)
+        ld a, l
+        cp e
+        jr nz, dec_yielded
+        ld a, h
+        cp d
+        jr nz, dec_yielded
+        ld a, (iy+LIST_COUNT)
+        cp 2
+        jr c, dec_lower
+        push bc
+        call select_next
+        pop bc
+dec_yielded:
+        ld a, (yield_skip)
+        or a
+        jr z, dec_take
+        xor a
+        ld (yield_skip), a
+        ld de, yield_to_other
+        ld a, (de)
+        inc a
+        ld (de), a
+        jr nz, dec_take
+        inc de
+        ld a, (de)
+        inc a
+        ld (de), a
+dec_take:
+        ld (pxCurrentTCB), hl
+        push hl
+        ld de, TCB_STATE
+        add hl, de
+        ld a, (hl)
+        pop hl
+        or a
+        jp nz, fail_spin
+        ld de, TCB_IDLE
+        ld a, l
+        cp e
+        jr nz, dec_resume
+        ld a, h
+        cp d
+        jr nz, dec_resume
+        push hl
+        ld hl, idle_runs
+        call inc16
+        pop hl
+dec_resume:
+        jp task_resume
 
 ; Kernel-mode. The image was pushed on the kernel stack. Do not write
 ; a TCB and do not write BBR. A byte that lands here is the block window.
@@ -334,9 +434,11 @@ conin_sleep:
         ld hl, (idle_runs)
         ld (idle_snap), hl
         out (PORT_ASLEEP), a
-        ; Flag-plus-stack before enable (N1).
-        ; UM0050 Table 47 note 7: this jp is the landing and still runs
-        ; masked. The sleeper was armed while IFF was off.
+        ; The sleeper is published before EI. z88dk-ticks samples the
+        ; instruction after EI, so an out in that slot can be interrupted
+        ; before it retires and the model can inject the wake first.
+        ; decision calls the wake path, so a byte that arrives after EI
+        ; is still taken. The jp is the transfer to that decision.
         ei
         jp decision
 
@@ -490,105 +592,6 @@ wake_none:
         xor a
         ld (asci0_rx_wake), a
         ret
-
-; Highest ready list, then the next owner. A yielded CONST skips itself
-; once so an empty poll returns to the other task. A woken CONIN is
-; preferred so the flag, not the next tick, releases it.
-decision:
-        ld a, (KERNEL_CANARY)
-        cp CANARY_KERNEL
-        jp nz, fail_canary_kernel
-        call wake_if_flag
-        ld b, READY_LISTS - 1
-        ld iy, READY_TOP
-        ld a, (prefer_on)
-        or a
-        jr z, dec_walk
-        xor a
-        ld (prefer_on), a
-        ld hl, (prefer_tcb)
-        push hl
-        ld de, TCB_STATE
-        add hl, de
-        ld a, (hl)
-        pop hl
-        or a
-        jr z, dec_consider
-dec_walk:
-        ld a, (iy+LIST_COUNT)
-        or (iy+LIST_COUNT+1)
-        jr nz, dec_pick
-dec_lower:
-        ld a, b
-        or a
-        jp z, fail_empty
-        dec b
-        push iy
-        pop hl
-        ld de, LIST_SIZE
-        or a
-        sbc hl, de
-        push hl
-        pop iy
-        jr dec_walk
-dec_pick:
-        push bc
-        call select_next
-        pop bc
-dec_consider:
-        ld a, (yield_skip)
-        or a
-        jr z, dec_take
-        ld de, (pxCurrentTCB)
-        ld a, l
-        cp e
-        jr nz, dec_yielded
-        ld a, h
-        cp d
-        jr nz, dec_yielded
-        ld a, (iy+LIST_COUNT)
-        cp 2
-        jr c, dec_lower
-        push bc
-        call select_next
-        pop bc
-dec_yielded:
-        ld a, (yield_skip)
-        or a
-        jr z, dec_take
-        xor a
-        ld (yield_skip), a
-        ld de, yield_to_other
-        ld a, (de)
-        inc a
-        ld (de), a
-        jr nz, dec_take
-        inc de
-        ld a, (de)
-        inc a
-        ld (de), a
-dec_take:
-        ld (pxCurrentTCB), hl
-        push hl
-        ld de, TCB_STATE
-        add hl, de
-        ld a, (hl)
-        pop hl
-        or a
-        jp nz, fail_spin
-        ld de, TCB_IDLE
-        ld a, l
-        cp e
-        jr nz, dec_resume
-        ld a, h
-        cp d
-        jr nz, dec_resume
-        push hl
-        ld hl, idle_runs
-        call inc16
-        pop hl
-dec_resume:
-        jp task_resume
 
 ; IX = item. Unlink it. The end marker stays a list of one when the
 ; last task blocks.

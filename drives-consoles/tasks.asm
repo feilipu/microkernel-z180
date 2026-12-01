@@ -459,7 +459,10 @@ inc_word:
         ld (hl), d
         dec hl
         ld (hl), e
-        ; Flag-plus-stack before enable (N1).
+        ; Both stores have retired. ei/ret is the return. The host
+        ; samples one instruction early, so the publishing store stays
+        ; before EI: a strike on that store would tear the word.
+        ; PORT_HOLD here would drop a real poll on a tick flood.
         ei
         ret
 
@@ -469,7 +472,9 @@ load_word:
         ld e, (hl)
         inc hl
         ld d, (hl)
-        ; Flag-plus-stack before enable (N1).
+        ; Both bytes were read under DI, so the word is not torn.
+        ; ei/ret is the return. The second load stays before EI because
+        ; the host can strike the instruction after EI.
         ei
         ret
 

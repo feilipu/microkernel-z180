@@ -145,6 +145,138 @@ def preprocess(text):
     return kept
 
 
+def publish_tx_before_count(lines):
+    """Store the TX byte and TxIn before TxCount becomes visible.
+
+    The shipped driver increments the count, enables, then stores the
+    byte. A TX interrupt with TIE already set reads that slot and sends
+    whatever is still there. The count is the publish. inc (hl) is one
+    instruction, and the ISR decrements with dec (hl), also one
+    instruction, so the two cannot tear each other. No di/ei around it.
+    """
+    out = []
+    i = 0
+    found = False
+    while i < len(lines):
+        norm = lines[i].strip().lower().replace(" ", "")
+        if norm.startswith("ldhl,") and "txcount" in norm and i + 5 < len(lines):
+            nxt = [
+                lines[i + k].strip().lower().replace(" ", "")
+                for k in range(1, 6)
+            ]
+            if (
+                nxt[0] == "di"
+                and nxt[1].startswith("inc(hl)")
+                and nxt[2].startswith("ldhl,(")
+                and "txin" in nxt[2]
+                and nxt[3] == "ei"
+                and nxt[4].startswith("ld(hl),a")
+            ):
+                end = None
+                for j in range(i + 6, min(i + 24, len(lines))):
+                    store = lines[j].strip().lower().replace(" ", "")
+                    if store.startswith("ld(") and "txin),hl" in store:
+                        end = j
+                        break
+                if end is None:
+                    raise SystemExit("putc TxIn store not found")
+                out.append(lines[i + 3])
+                out.append("        ld (hl),a")
+                out.extend(lines[i + 6:end])
+                out.append(lines[end])
+                out.append(lines[i])
+                out.append("        ; Byte and TxIn are stored. This inc publishes them.")
+                out.append("        inc (hl)")
+                i = end + 1
+                found = True
+                continue
+        out.append(lines[i])
+        i += 1
+    if not found:
+        raise SystemExit("putc count publish not found")
+    return out
+
+
+def _next_code(norm, start):
+    i = start
+    while i < len(norm):
+        text = norm[i]
+        if text and not text.startswith(";"):
+            return i
+        i += 1
+    return None
+
+
+def brace_rx_pair(lines, mask_entry=True):
+    """Hold IFF clear from the status read through the data read.
+
+    A nested entry between those two consumes the byte. The no-byte
+    branch already targets the transmit label; that label enables
+    first, so the status byte stays in A and the transmitter runs
+    enabled. The read path enables once the byte is in L. di across
+    the whole service eats a host poll.
+    """
+    norm = [ln.split(";")[0].strip().lower().replace(" ", "") for ln in lines]
+    enable_at = set()
+    out = []
+    i = 0
+    found = 0
+    while i < len(lines):
+        if norm[i].endswith(":"):
+            name = norm[i][:-1]
+            out.append(lines[i])
+            if name in enable_at:
+                out.append("        ei")
+                enable_at.remove(name)
+            i += 1
+            continue
+        i1 = _next_code(norm, i + 1)
+        i2 = _next_code(norm, i1 + 1) if i1 is not None else None
+        if (
+            norm[i].startswith("in0a,(stat")
+            and i1 is not None
+            and i2 is not None
+            and norm[i1].startswith("tst")
+            and "rdrf" in norm[i1]
+            and norm[i2].startswith("jr")
+        ):
+            if mask_entry or norm[i2].startswith("jrnz,"):
+                out.append("        di")
+            out.append(lines[i])
+            out.append(lines[i1])
+            out.append(lines[i2])
+            if norm[i2].startswith("jrz,"):
+                i3 = _next_code(norm, i2 + 1)
+                i4 = _next_code(norm, i3 + 1) if i3 is not None else None
+                if (
+                    i3 is None
+                    or i4 is None
+                    or not norm[i3].endswith(":")
+                    or not norm[i4].startswith("in0l,(rdr")
+                ):
+                    raise SystemExit("rx entry shape changed")
+                target = lines[i2].split(";")[0].split(",")[-1].strip().lower()
+                enable_at.add(target)
+                out.append(lines[i3])
+                out.append(lines[i4])
+                out.append("        ei")
+                i = i4 + 1
+                found += 1
+                continue
+            if norm[i2].startswith("jrnz,"):
+                i = i2 + 1
+                found += 1
+                continue
+            raise SystemExit(f"rx branch {lines[i2]!r}")
+        out.append(lines[i])
+        i += 1
+    if found != 2:
+        raise SystemExit(f"rx brace found {found}, want 2")
+    if enable_at:
+        raise SystemExit(f"tx enable never landed on {sorted(enable_at)}")
+    return out
+
+
 def adapt_code(kind, path):
     lines = preprocess(path.read_text())
     if kind == "putc1":
@@ -154,6 +286,8 @@ def adapt_code(kind, path):
                 line = re.sub(rf"\b{old}\b", new, line)
             renamed.append(line)
         lines = renamed
+    if kind in ("putc0", "putc1"):
+        lines = publish_tx_before_count(lines)
     if kind in ("int0", "int1"):
         port = "asci0" if kind == "int0" else "asci1"
         out = []
@@ -162,12 +296,27 @@ def adapt_code(kind, path):
             if "atomically increment Rx buffer count" in line:
                 out.append("        ld a,1")
                 out.append(f"        ld ({port}_rx_wake),a")
+        # serve is entered with IFF already clear, so the first status
+        # read needs no di. The recheck does: the byte path enables.
+        lines = brace_rx_pair(out, mask_entry=False)
+        # The nucleus entry returns from the interrupt. Drop only the
+        # epilogue ei. The brace ei above stays: it ends the status window.
         trimmed = []
-        for line in out:
-            if line.strip().lower() == "ei":
-                trimmed.append("        ; ei omitted: nucleus entry owns the return")
-                continue
-            trimmed.append(line)
+        idx = 0
+        while idx < len(lines):
+            if lines[idx].strip().lower() == "ei":
+                nxt = ""
+                for follow in lines[idx + 1:idx + 4]:
+                    stripped = follow.strip().lower()
+                    if stripped and not stripped.startswith(";"):
+                        nxt = stripped
+                        break
+                if nxt == "ret":
+                    trimmed.append("        ; ei omitted: nucleus entry owns the return")
+                    idx += 1
+                    continue
+            trimmed.append(lines[idx])
+            idx += 1
         lines = trimmed
     body = "\n".join(lines).rstrip() + "\n"
     header = f"; ----- {path} -----\n"

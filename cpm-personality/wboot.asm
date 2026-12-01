@@ -52,17 +52,15 @@ wboot:
         ld sp, STACK_TOP
         ld a, 1
         ld (in_kernel), a
+        ; Capture the bank and the copy bounds while IFF is clear.
+        ; The copy and the wait run enabled so a poll can advance
+        ; the DMA. A strike takes kernel mode and does not save a
+        ; task SP or write BBR.
         in0 a, (BBR)
         ld hl, ccp
         ld bc, CA1_ORIGIN - CCP_ORG
-        ; Flag-plus-stack before enable (N1).
-        ; UM0050 Table 47 note 7: this jr is the landing and still runs
-        ; masked. BBR was captured while IFF was off. The copy and the
-        ; wait run enabled, which is what lets the host model advance
-        ; the DMA from its interrupt poll.
 wboot_ei:
         ei
-        jr wboot_copy
 wboot_copy:
         call dma_copy
 wboot_wait:
