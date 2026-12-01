@@ -123,9 +123,10 @@ serial_flag:
 tick_ei:
         ; Flag-plus-stack before enable (N1).
         ; tick_clear has read TCR, so the PRT flag is clear before EI.
+        ; UM0050 Table 47 note 7: the jp is the landing and still runs
+        ; masked. The sample is the first instruction of decision.
         ei
-        call decision
-        jp task_resume
+        jp decision
 
 ; Serial interrupt of a task. The drain stays disabled: a poll between
 ; STAT and RDR would let a nested entry consume the byte this loop is
@@ -195,6 +196,13 @@ kmode_iff:
 ; already on. A serial byte in here takes kmode and does not touch a list.
 ; Shape: taskSELECT_HIGHEST_PRIORITY_TASK and listGET_OWNER_OF_NEXT_ENTRY.
 decision:
+        ; 17 states, the call+ret-nz+jp this jump replaced (16+10+9
+        ; minus jp 9 minus jp-nz 9). The PRT phase stays put.
+        exx
+        exx
+        exx
+        ex af, af'
+        ex af, af'
         ld a, (KERNEL_CANARY)
         cp CANARY_KERNEL
         jp nz, fail_canary_kernel
@@ -245,19 +253,19 @@ dec_counted:
         call inc32
         ld a, (tick_count)
         cp PROOF_B0
-        ret nz
+        jp nz, task_resume
         ld a, (tick_count+1)
         cp PROOF_B1
-        ret nz
+        jp nz, task_resume
         ld a, (tick_count+2)
         cp PROOF_B2
-        ret nz
+        jp nz, task_resume
         ld a, (tick_count+3)
         cp PROOF_B3
-        ret nz
+        jp nz, task_resume
         ld a, 1
         ld (done_flag), a
-        ret
+        jp task_resume
 
 ; IY = list. Returns the next owner in HL and stores pxIndex.
 ; Skips the end marker, which is what listGET_OWNER_OF_NEXT_ENTRY does.

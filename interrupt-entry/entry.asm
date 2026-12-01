@@ -140,21 +140,20 @@ tick_from_task:
         ; Flag-plus-stack before enable (N1).
         ; task_entry_sp loaded STACK_TOP. task_entry_flag set in_kernel.
         ; TCR has been read, so the PRT flag is clear before this ei.
+        ; UM0050 Table 47 note 7: interrupts are not sampled at the end
+        ; of EI, so this jp is the landing and still runs masked. The
+        ; sample is the first instruction of decision. A nop would move
+        ; that sample onto the following call.
         call require_k_enable
 tick_enable:
         ei
-        nop
-        call decision
-        jp task_resume
+        jp decision
 
 ; ----- kernel-mode: image was pushed on the kernel stack -----
 kmode_entry:
         ; Do not load SP. Do not write BBR. Do not touch pxCurrentTCB
-        ; or the TCB's saved task SP.
-        ld a, (KERNEL_CANARY)
-        cp CANARY_KERNEL
-        jp nz, fail_canary_kernel
-
+        ; or the TCB's saved task SP. The canary is checked again in
+        ; require_k_enable, immediately before the enable.
         ld hl, nest_depth
         inc (hl)
         ld a, (hl)
@@ -182,13 +181,17 @@ kmode_not_gap:
         ; This entry pushed on the kernel stack it found. in_kernel was
         ; already set by the task entry that owns the stack. The enable
         ; lets a second source nest on that same stack.
+        ; UM0050 Table 47 note 7: no sample at the end of EI. The jr
+        ; is the landing and still runs masked, so the sample is this
+        ; di. One nested source can be accepted there. The pop runs
+        ; only after di has cleared IEF1.
         call require_k_enable
+        ld hl, nest_depth
 kmode_ei:
         ei
-        nop
+        jr kmode_di
+kmode_di:
         di
-
-        ld hl, nest_depth
         dec (hl)
 
 kmode_pop:
@@ -430,6 +433,8 @@ nest_depth:     defb 0
 nest_max:       defb 0
 isr_source:     defb 0
 gap_arm:        defb 0
+pair_done:      defb 0
+pair_base:      defb 0
 asci0_rx_wake:  defb 0
 asci1_rx_wake:  defb 0
 asci0_last:     defb 0

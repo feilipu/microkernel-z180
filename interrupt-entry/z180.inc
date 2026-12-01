@@ -98,6 +98,7 @@ defc PORT_ARM_B         = 0x11
 defc PORT_ARM_WAKE      = 0x12
 defc PORT_STRESS        = 0x13
 defc PORT_FIRE_TICK     = 0x14
+defc PORT_ARM_PAIR      = 0x15
 
 ; Test sizes. A and B repeat the planted interrupt. Wake is the
 ; design's thousand-byte block window. Stress is the 10x tick flood.

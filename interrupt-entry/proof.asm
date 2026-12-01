@@ -116,6 +116,15 @@ tick_hook:
         ret nz
         ld a, 1
         ld (gap_arm), a
+        ld a, (pair_done)
+        or a
+        jr nz, hook_arm_b
+        ld a, 1
+        ld (pair_done), a
+        out (PORT_ARM_PAIR), a
+        ret
+hook_arm_b:
+        ld a, 1
         out (PORT_ARM_B), a
         ret
 
@@ -129,7 +138,7 @@ decision:
         jp z, dec_wake
         cp PHASE_C
         jp z, dec_c
-        ret
+        jp task_resume
 
 dec_a:
         call snap_saved_sp
@@ -139,13 +148,13 @@ dec_a:
         call prove_sp_same
         ld hl, a_ok
         call inc32
-        ret
+        jp task_resume
 
 dec_b:
         call prove_sp_same
         ld hl, b_ok
         call inc32
-        ret
+        jp task_resume
 
 ; Lost wakeup. The task is marked blocked, a byte is planted, and the
 ; wake flag is read again before any switch. Kernel-mode entry is what
@@ -183,7 +192,7 @@ wake_iter:
         ld a, h
         or l
         jr nz, wake_iter
-        ret
+        jp task_resume
 
 dec_c:
         ld b, 32
@@ -195,16 +204,16 @@ dec_c_spin:
         call inc32
         ld a, (stress_ticks)
         cp STRESS_TICKS & 0xFF
-        ret nz
+        jp nz, task_resume
         ld a, (stress_ticks + 1)
         cp STRESS_TICKS / 256
-        ret nz
+        jp nz, task_resume
         ld a, (stress_ticks + 2)
         or a
-        ret nz
+        jp nz, task_resume
         ld a, PHASE_DONE
         ld (phase), a
-        ret
+        jp task_resume
 
 ; Snapshot the saved task SP, the TCB pointer, and BBR. Kernel-mode
 ; entry is not allowed to change any of the three.
@@ -292,6 +301,8 @@ task_to_b:
         call puthex32
         ld a, 10
         call putc
+        ld a, (rx1_count)
+        ld (pair_base), a
         ld a, PHASE_B
         ld (phase), a
         ; Flag-plus-stack before enable (N1).
@@ -324,6 +335,14 @@ task_to_wake:
         ld hl, gap_task
         call u32_zero
         jp nz, fail_gap
+        ; The first phase-B plant queues ASCI0 and ASCI1 together.
+        ; serve drains one source, so ASCI1 strikes at kmode_ei while
+        ; the first kmode is still on the kernel stack. rx1 advances
+        ; only if that second strike was served and the frame returned.
+        ld a, (rx1_count)
+        ld hl, pair_base
+        cp (hl)
+        jp z, fail_nest
         call expect_saved_sp
         ld hl, s_b
         call puts

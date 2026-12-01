@@ -128,11 +128,16 @@ copy_ca1:
         in0 a, (IL)
         ld (rb_il), a
 
+        ; UM0050 Table 47 note 7: this jp is the landing and still runs
+        ; masked. The sync loop is the first interruptible code, which
+        ; is what counts the ticks.
+        ld hl, tick_count
         ei
+        jp sync_arm
 
         ; Sync to a tick edge, then count loop passes until the low byte
         ; has advanced MEASURE_TICKS times. LOOP_T is the pass length.
-        ld hl, tick_count
+sync_arm:
         ld a, (hl)
 sync_ticks:
         cp (hl)

@@ -20,6 +20,7 @@ local PORT_ARM_B = 0x11
 local PORT_ARM_WAKE = 0x12
 local PORT_STRESS = 0x13
 local PORT_FIRE = 0x14
+local PORT_ARM_PAIR = 0x15
 local TDR0 = 0xC6
 
 local icr = 0
@@ -199,6 +200,14 @@ function io_out(port, value, cycles)
     end
     if port == PORT_ARM_B then
         push_byte(fifo0, 0x22, 0)
+        return 0
+    end
+    if port == PORT_ARM_PAIR then
+        -- Both ASCI sources pending while the PRT entry is still in
+        -- the kernel. interrupt() returns one vector per poll, so the
+        -- second source strikes at the kmode enable landing.
+        push_byte(fifo0, 0x22, 0)
+        push_byte(fifo1, 0x31, 1)
         return 0
     end
     if port == PORT_ARM_WAKE then

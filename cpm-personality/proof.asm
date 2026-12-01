@@ -265,7 +265,6 @@ ta_can:
         jp fail_wboot
 
 task_b:
-        di
         ld c, 32
         ld e, 7
         call 0x0005
@@ -283,9 +282,10 @@ task_b:
         ld (res_dma), hl
         ld a, 0x5A
         ld (res_magic), a
-        ; Flag-plus-stack before enable (N1).
-task_b_ei:
-        ei
+        ; The BDOS calls above each enter through syscall, which
+        ; disables on the way in and returns with the epilogue enable.
+        ; Nothing between them is shared with an ISR, so this path
+        ; does not disable again.
 b_loop:
         ld c, 11
         call 0x0005
@@ -622,10 +622,14 @@ proof_main:
 
         ld a, 1
         ld (in_kernel), a
+        ld a, BBR_A
         ; Flag-plus-stack before enable (N1).
+        ; UM0050 Table 47 note 7: this jr is the landing and still runs
+        ; masked. The bank byte was loaded while IFF was off.
 install_ei:
         ei
-        ld a, BBR_A
+        jr install_go
+install_go:
         ld hl, COM_ORIGIN
         ld bc, CA1_ORIGIN - COM_ORIGIN
         call dma_copy
@@ -772,6 +776,9 @@ build_push:
 
 idle_task:
         ; Flag-plus-stack before enable (N1).
+        ; UM0050 Table 47 note 7: no sample at the end of EI. halt is
+        ; the landing and is entered while the sample is still
+        ; suppressed, so the interrupt that wakes it is the one EI armed.
 idle_ei:
         ei
         halt

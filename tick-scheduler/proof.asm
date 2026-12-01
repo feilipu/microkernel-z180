@@ -416,10 +416,10 @@ u32_eq_out:
         ret
 
 ; HL = label, DE = 4-byte value. Both are consumed.
+; puts keeps DE, so the value moves with ex de,hl instead of push/pop.
 print_kv:
-        push de
         call puts
-        pop hl
+        ex de, hl
         jp puthex32
 
 fail_canary_task:

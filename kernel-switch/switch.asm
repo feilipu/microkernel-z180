@@ -81,15 +81,15 @@ yield_flag_set:
         jp nz, fail_canary_kernel
 
         ; The other of the two tasks. BANK_0 is mapped, so the TCBs are real.
-        ld hl, (pxCurrentTCB)
-        ld de, TCB1
-        or a
-        sbc hl, de
-        jr z, yield_to_b
-        ld hl, TCB1
-        jr yield_have
-yield_to_b:
+        ; TCB1 is 0x0200 and TCB2 is 0x0204, so the low byte names the
+        ; task that is running. The other one is the resume target.
+        ld a, (pxCurrentTCB)
+        cp TCB2 & 0xFF
+        jr z, yield_to_a
         ld hl, TCB2
+        jr yield_have
+yield_to_a:
+        ld hl, TCB1
 yield_have:
         ld (pxCurrentTCB), hl
         ld hl, yield_count
@@ -134,7 +134,11 @@ yield_bbr_task:
         pop af
         jp po, yield_iff_off
 yield_tail_ei:
+        ; UM0050 Table 47 note 7: this jr is the landing and still runs
+        ; masked. The sample is the load, so the ISR can clear tail_arm
+        ; before the wait reads it.
         ei
+        jr yield_tail_wait
 yield_tail_wait:
         ld a, (tail_arm)
         or a

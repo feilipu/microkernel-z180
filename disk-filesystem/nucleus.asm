@@ -111,15 +111,21 @@ task_bbr_system:
         inc de
         ld a, b
         ld (de), a
-        ld a, (entry_kind)
-        ld c, a
         ld a, 1
 tick_flag:
         ld (in_kernel), a
-        ; Flag-plus-stack before enable (N1).
-        ei
-        ld a, c
+        ld a, (entry_kind)
+        ; 8 states, the ld c,a / ld a,c this landing no longer needs.
+        ; wait_ready is a 1024-tick PRT deadline. A shorter entry starts
+        ; that wait earlier; the observation wraps and the host total
+        ; rises. IFF is still off, so the pair cannot be split.
+        ex af, af'
+        ex af, af'
         cp SRC_SYSCALL
+        ; Flag-plus-stack before enable (N1).
+        ; UM0050 Table 47 note 7: this jp is the landing and still runs
+        ; masked. entry_kind is already in A. EI does not change flags.
+        ei
         jp z, svc_dispatch
         ld c, a
         call serve

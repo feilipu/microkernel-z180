@@ -52,14 +52,23 @@ wboot:
         ld sp, STACK_TOP
         ld a, 1
         ld (in_kernel), a
-        ; Flag-plus-stack before enable (N1).
-wboot_ei:
-        ei
         in0 a, (BBR)
         ld hl, ccp
         ld bc, CA1_ORIGIN - CCP_ORG
+        ; Flag-plus-stack before enable (N1).
+        ; UM0050 Table 47 note 7: this jr is the landing and still runs
+        ; masked. BBR was captured while IFF was off. The copy and the
+        ; wait run enabled, which is what lets the host model advance
+        ; the DMA from its interrupt poll.
+wboot_ei:
+        ei
+        jr wboot_copy
+wboot_copy:
         call dma_copy
-        call dma_wait
+wboot_wait:
+        in0 a, (DSTAT)
+        and DSTAT_DE0
+        jr nz, wboot_wait
         jp ccp
 
 dma_len:        defw 0

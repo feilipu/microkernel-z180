@@ -118,10 +118,12 @@ task_bbr_system:
         ld a, 1
 tick_flag:
         ld (in_kernel), a
-        ; Flag-plus-stack before enable (N1).
-        ei
         ld a, (entry_kind)
         cp SRC_PRT
+        ; Flag-plus-stack before enable (N1).
+        ; UM0050 Table 47 note 7: this jp is the landing and still runs
+        ; masked. entry_kind is already in A. EI does not change flags.
+        ei
         jp z, decision
         cp SRC_SYSCALL
         jp z, svc_dispatch
@@ -331,9 +333,11 @@ conin_sleep:
         ld (b_snap), hl
         ld hl, (idle_runs)
         ld (idle_snap), hl
-        ; Flag-plus-stack before enable (N1).
-        ei
         out (PORT_ASLEEP), a
+        ; Flag-plus-stack before enable (N1).
+        ; UM0050 Table 47 note 7: this jp is the landing and still runs
+        ; masked. The sleeper was armed while IFF was off.
+        ei
         jp decision
 
 ; A = result. Resume this task. The frame's PC is the caller.

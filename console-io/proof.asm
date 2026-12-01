@@ -289,6 +289,9 @@ idle_task:
         ; The resumed frame may have been built with interrupts enabled.
         ; Enable again so HALT cannot sit with IFF off.
         ; Flag-plus-stack before enable (N1).
+        ; UM0050 Table 47 note 7: no sample at the end of EI. halt is
+        ; the landing and is entered while the sample is still
+        ; suppressed, so the interrupt that wakes it is the one EI armed.
         ei
         halt
         jr idle_task
