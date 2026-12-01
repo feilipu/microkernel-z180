@@ -14,6 +14,7 @@ TICKS=z88dk-ticks
 
 mkdir -p "$BUILD" "$PROOF"
 rm -f "$PROOF/banner.txt" "$PROOF/ticks.err" "$PROOF/host-io.txt" \
+    "$PROOF/tx0.bin" "$PROOF/tx1.bin" \
     "$PROOF/progress.txt" "$BUILD/asm.err" "$BUILD/size.err"
 
 python3 "$HERE/mkfat.py" "$PROOF/fat16.bin"
@@ -228,6 +229,43 @@ need(merged.get("SRCH") == "1", f"SRCH {merged.get('SRCH')}")
 need(merged.get("BD") == "1", f"BD {merged.get('BD')}")
 need(merged.get("CD") == "1", f"CD {merged.get('CD')}")
 need(merged.get("BONLY") == "1", f"BONLY {merged.get('BONLY')}")
+need(merged.get("PAIR") == "1", f"PAIR {merged.get('PAIR')}")
+need(merged.get("OVF") == "1", f"OVF {merged.get('OVF')}")
+need(merged.get("PAGE") == "1", f"PAGE {merged.get('PAGE')}")
+need(merged.get("TRAP") == "1", f"TRAP {merged.get('TRAP')}")
+need(merged.get("COM") == "1", f"COM {merged.get('COM')}")
+need(io.get("CNTLB1") == "01", f"CNTLB1 {io.get('CNTLB1')}")
+# z88dk-ticks zeroes its counter when PC hits the start address.
+# COM ends at jp 0, so the banner's last number is only that tail.
+# MAX_CYCLES is the highest cycle count the model saw on an OUT.
+mx = int(io.get("MAX_CYCLES") or "0")
+need(ticks is not None and mx > ticks and mx > 100000,
+     f"MAX_CYCLES {mx} ticks {ticks}")
+
+def longest_run(buf, byte):
+    best = cur = 0
+    for item in buf:
+        if item == byte:
+            cur += 1
+            best = max(best, cur)
+        else:
+            cur = 0
+    return best
+
+def load_tx(name):
+    path = io_path.parent / name
+    if not path.is_file():
+        need(False, f"missing {path}")
+        return b""
+    return path.read_bytes()
+
+tx0 = load_tx("tx0.bin")
+tx1 = load_tx("tx1.bin")
+com_bytes = bytes((0x43, 0x4F, 0x4D))
+need(longest_run(tx0, 0x41) >= 1024, f"TX0 A run {longest_run(tx0, 0x41)} len {len(tx0)}")
+need(longest_run(tx1, 0x41) >= 1024, f"TX1 A run {longest_run(tx1, 0x41)} len {len(tx1)}")
+need(com_bytes in tx0, "TX0 missing COM")
+need(com_bytes in tx1, "TX1 missing COM")
 
 if fail:
     print("FAIL")
@@ -235,7 +273,7 @@ if fail:
         print(item)
     sys.exit(1)
 print("INC9_OK")
-print(f"ticks={ticks}")
+print(f"ticks={ticks} MAX_CYCLES={mx}")
 print(f"N={nfiles} DISK_WRITES={io.get('DISK_WRITES')} DISK_READS={io.get('DISK_READS')}")
 print(f"DMA_RUNS={io.get('DMA_RUNS')} DMA_BYTES={io.get('DMA_BYTES')} FLOOD={io.get('FLOOD')}")
 print(f"OVRN0={io.get('HOST_OVRN0')} OVRN1={io.get('HOST_OVRN1')} WAIT_MASK={io.get('WAIT_MASK')}")

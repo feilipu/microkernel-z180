@@ -21,7 +21,7 @@ Inside one bank window the image is laid out as follows (`drives-consoles/proof.
 
 | Logical range | Resident |
 | --- | --- |
-| `0x0000`–`0x01FF` | Reset stub, then the task DMA buffers. Page zero of a user bank is overwritten with the CP/M jumps after the copy. |
+| `0x0000`–`0x01FF` | Reset stub, then the task DMA buffers. `plant_page0` then writes the CP/M jumps, the BIOS table, the RST slots, and the NMI jump into a user bank. The default FCB is zeroed and the NMI jump is planted again at `0x0066`, because the FCB overlaps that address. |
 | `0x0200`–`0x03FF` | Ready lists and TCBs. The scheduler reads and writes these only while `BBR` is the system bank. |
 | `0x0400` up to the BDOS stub | Mini-FAT, the disk ROM, the disk thread, spawn, and the task bodies. `CODE_ORIGIN` is `0x0400` (`drives-consoles/z180.inc:57`). |
 | `CCP_ORG`–`0xEFFF` | The per-bank BDOS stub. `CCP_ORG` is `0xF000` minus the stub length, measured by `drives-consoles/size.asm`. |
@@ -31,7 +31,7 @@ The kernel stack grows down from `0xFFDE` and is 128 bytes (`drives-consoles/z18
 
 A task stack lives in the bank window, so its saved SP is below `0xF000`. The entry path rejects a stack that has climbed into common (`drives-consoles/nucleus.asm:84–85`).
 
-Two writes of `BBR` switch banks. Both are in the nucleus. `task_bbr_system` maps `BANK_0` and the next instruction loads the kernel SP. `task_bbr_task` maps the task and the next instruction is `ld sp, hl` (`drives-consoles/nucleus.asm:11–14`, `drives-consoles/nucleus.asm:98–102`, `drives-consoles/nucleus.asm:696–700`). Kernel-mode entry does neither write.
+Two writes of `BBR` switch banks. Both are in the nucleus. `task_bbr_system` maps `BANK_0` and the next instruction loads the kernel SP. `task_bbr_task` maps the task and the next instruction is `ld sp, hl`. Kernel-mode entry does neither write.
 
 ## 2. Boot
 
@@ -62,12 +62,12 @@ Once `drives-consoles` is the loaded image, its reset stub is the boot of that i
 1. Stores the kernel canary, maps the system bank, and sets `in_kernel`.
 2. Initialises ASCI0 and ASCI1 and starts PRT0 at reload 7199.
 3. Enables interrupts. The kernel stack is already `STACK_TOP` and `in_kernel` is already set, so a strike during the copy is kernel mode and does not save a task SP. The copy runs enabled so the host poll can advance the DMA.
-4. `install_bank` cycle-steal DMA-copies logical `0x0000`–`0xEFFF` into the system bank and into `0x90`, `0xA0`, `0xB0`, and `0xC0`. Source bank base is 0, which is the image just loaded (`drives-consoles/proof.asm:196–205`).
-5. `spawn_prove` checks the refusal rules, then `plant_page0` writes the CP/M jumps into each user bank (`drives-consoles/proof.asm:101`, `drives-consoles/proof.asm:207–224`).
+4. `install_bank` cycle-steal DMA-copies logical `0x0000`–`0xEFFF` into the system bank and into `0x90`, `0xA0`, `0xB0`, and `0xC0`. Source bank base is 0, which is the image just loaded.
+5. `spawn_prove` checks the refusal rules. `plant_page0` writes the CP/M page into banks A, B, and C. A successful `spawn_image` also plants that page in its destination, including the spare.
 6. Four ready lists are initialised. Five threads are given a stacked register image and inserted: the disk thread at priority 2, tasks A, B, and C at priority 1, and the idle thread at priority 0.
 7. `jp nu_decision` runs the first thread. That decision is the end of boot.
 
-The cycle-steal DMA primitive that a warm boot uses is `cpm-personality/wboot.asm`. In `drives-consoles` the label `wboot` stops the proof (`drives-consoles/bdos.asm:45–48`). Page zero still points at it. A warm boot in this image is the proof stopping, and the copier to read for a real warm boot is the one in `cpm-personality`.
+The cycle-steal DMA primitive that a warm boot uses is `cpm-personality/wboot.asm`. That entry starts with `di`, switches to the kernel stack, sets `in_kernel`, and only then enables interrupts for the copy. In `drives-consoles`, `wboot` is `FN_KILL` while `com_mode` is set, and `nu_fail` with `W` otherwise. Page zero still points at it. The copier to read for a real warm boot of a resident CCP is the one in `cpm-personality`.
 
 ## 3. Task life cycle
 
@@ -77,23 +77,25 @@ A thread is a TCB plus a register image on a stack in its bank. The TCB fields a
 
 `build_frame` (`drives-consoles/proof.asm:250`) maps the thread's bank, plants the task canary, and pushes a FreeRTOS Z180 register image: PC, AF, a synthesised IFF word, then the remaining registers. The IFF word is `ld a, 0x7F` / `inc a`, which sets the overflow flag. The restore treats overflow as "interrupts were enabled" (`drives-consoles/nucleus.asm:6–9`). The list item is inserted at the tail of that priority's ready list.
 
-Spawn of a COM image is a separate operation. `spawn_image` (`drives-consoles/spawn.asm:10–48`) accepts a user bank or the spare bank, refuses a zero length, a length past `CCP_ORG - 0x0100`, and the system bank, and DMA-copies the bytes to `0x0100` of the destination. Refusal returns `A = 0xFF` and writes nothing.
+Spawn of a COM image is a placement, not a new TCB. `spawn_image` accepts a user bank or the spare bank, refuses a zero length, a length past `CCP_ORG - 0x0100`, and the system bank, and DMA-copies the bytes to `0x0100` of the destination. On success it calls `plant_page0` in that bank. Refusal returns `A = 0xFF` and writes nothing. The host proof then runs the planted COM on banks B and C, one console each. `jp 0` at the end of that COM is a warm boot. z88dk-ticks zeroes its cycle counter when PC returns to the start address, so the banner's last number is only the tail after that jump. `MAX_CYCLES` in the drives host-io file is the highest cycle count the model saw.
 
 ### 3.2 Run
 
 `nu_decision` wakes any console whose ring has a byte, checks the kernel canary, then walks ready lists from `READY_TOP` downward (`drives-consoles/nucleus.asm:554–588`). The first list with a non-zero count is taken. `select_next` returns that list's next owner. A TCB whose state is blocked at that point stops in `fail_spin`. A blocked thread is removed from its list when it blocks, so a healthy list contains ready threads only.
 
-`task_resume` (`drives-consoles/nucleus.asm:669`) loads SP, BBR, and I from the TCB, writes `BBR`, switches to that stack, pops the image, clears `in_kernel`, enables interrupts, and returns. A syscall return patches A in the image and uses `ret`. An interrupt return uses `reti`.
+`task_resume` loads SP, BBR, and I from the TCB, writes `BBR`, switches to that stack, pops the image, and rewrites `IL` to `0xE0` before the enable. The enable is `ei` / `ret` or `ei` / `reti`. A syscall return patches A in the image and uses `ret`. An interrupt return uses `reti`. `entry_syscall` rewrites `IL` before its own `ei`, because dispatch runs enabled. A task that stored another `IL` still vectors at the common table on the next interrupt.
 
 ### 3.3 Block and wake
 
-`mark_blocked` sets `STATE_BLOCKED` and unlinks the list item. `wake_ready` sets `STATE_READY` and inserts the item at the tail of the thread's priority list (`drives-consoles/nucleus.asm:404`, `drives-consoles/nucleus.asm:435`).
+`mark_blocked` sets `STATE_BLOCKED` and unlinks the list item. `wake_ready` sets `STATE_READY` and inserts the item at the tail of the thread's priority list.
 
-Console input blocks on an empty ring and arms `wait0` or `wait1` with the caller's TCB. Before the decision runs, the nucleus reads the wake flag again. A byte that arrived in that window is taken and the thread stays ready (`drives-consoles/nucleus.asm:292–304`). The tick path's `wake_consoles` performs the same take for a thread that is already blocked (`drives-consoles/nucleus.asm:497–545`).
+Console input blocks on an empty ring and arms `wait0` or `wait1` with the caller's TCB. Before the decision runs, the nucleus reads the wake flag again. A byte that arrived in that window is taken and the thread stays ready. `wake_consoles` performs the same take for a thread that is already blocked.
 
-`FN_CONST` on an empty ring does not block. It leaves the caller ready and switches (`drives-consoles/nucleus.asm:245–260`). `FN_YIELD` does the same with result 0 (`drives-consoles/nucleus.asm:380–381`).
+`console-io` and `cpm-personality` wake a CONIN waiter on ASCI0 only. In `cpm-personality`, `sys_conin` on a nonzero port returns `A = 0x1A` and does not block. `console-io` `sys_conin` calls `asm_asci0_getc` only. The per-port queue is this image.
 
-A disk user blocks in `FN_DISK` until the disk thread executes `FN_DONE` (`drives-consoles/nucleus.asm:354–378`, `drives-consoles/nucleus.asm:230–242`).
+`FN_CONST` on an empty ring does not block. It leaves the caller ready and switches. `FN_YIELD` does the same with result 0.
+
+A disk user blocks in `FN_DISK` until the disk thread executes `FN_DONE`.
 
 ### 3.4 Stop
 
@@ -162,11 +164,11 @@ One disk thread owns the filesystem. Its body is `disk_thread` in `drives-consol
 - Other staged calls copy 36 bytes of FCB into `bdos_fcb` inside `disk_ctx`.
 - Then `syscall` with `FN_DISK`.
 
-`sys_disk` stores the caller's TCB in `disk_waiter`. If the disk thread is blocked in `FN_ACCEPT`, it is woken with `A = 1`. If the disk thread is running, `disk_pending` is set and the next accept returns 1. The user is marked blocked either way (`drives-consoles/nucleus.asm:354–378`).
+`sys_disk` queues the caller's TCB. `disk_waiter` is the one request in service. Up to `Q_SLOTS` (2) further callers wait in `q_waiters`. Another caller stops in `fail_queue`. If the disk thread is blocked in `FN_ACCEPT`, the oldest queued TCB becomes `disk_waiter` and the thread is woken with `A = 1`. If the disk thread is already running, the new caller stays queued. The user is marked blocked either way. `disk-filesystem` is one client: its `sys_done` always wakes `TCB_CLIENT` and does not use this queue.
 
 ### 6.2 On the disk thread
 
-The thread clears the FAT bss, calls `fat_mount`, and stores the directory clusters: drive A is cluster 2, drive B is cluster 6 (`drives-consoles/disk.asm:30–37`, `drives-consoles/disk.asm:83–102`). `fat_mount` does not write that table. A later function 13 sees the volume already mounted, so the letters stay. The clear length is `__bss_compiler_size - 1` from the link map (`drives-consoles/disk.asm:75–77`).
+The thread clears the FAT bss, calls `fat_mount`, then `disk_letters`. v1 does not scan A: through P:. It records cluster 2 and cluster 6, calls the linked `clst2sect` and `fat_move_window`, and requires the window to start with `H` for cluster 2 and `O` for cluster 6. Those are HELLO and ONLYB in the host fixture from `mkfat.py`. A mismatch is `nu_fail` with `L`. `fat_mount` does not write that table. A later function 13 sees the volume already mounted, so the letters stay. The clear length is `__bss_compiler_size - 1` from the link map.
 
 The loop is `FN_ACCEPT`. On a request, `ctx_pull` DMA-copies `disk_ctx` from the user bank into the system bank at the same logical address (`drives-consoles/disk.asm:104–133`). `rom_go` indexes `romfns` with the function number and jumps to the CPM-IDE disk ROM (`drives-consoles/disk.asm:19–28`). `ctx_push` copies the context back. `FN_DONE` wakes the user with result 0 from the disk thread's point of view. The user's BDOS status is the HL the ROM returned, stored in `disk_ctx` before the copy back.
 
@@ -178,9 +180,11 @@ In this image `ide_read_sector` and `ide_write_sector` are `drives-consoles/ramd
 
 Mini-FAT is the z88dk classic sources linked by `mk/z88dk_link.py`. This image links `libsrc/classic/minifat/fat_bss.asm`, `z80/fatfs.asm`, `z80/fat_mount.asm`, `z80/dir_create.asm`, `z80/dir_zap.asm`, and `z80/fat_getfree.asm`.
 
-The SD card path is linked in `disk-filesystem`, which is the image that proves it. `disk-filesystem/proof.asm` includes `sdtime.asm` (`disk-filesystem/proof.asm:54`). `wait_ready` polls `asm_sd_read_byte` until the byte is `0xFF` or 1024 ticks have passed (`disk-filesystem/sdtime.asm:13–33`). 1024 ticks at 256 Hz is 4 seconds. 256 ticks is 1 second. A miss stores `ERR_CARD_REMOVED` (`0x02`), which is `STA_NODISK`, from `disk-filesystem/sdconst.inc`. `asm_sd_read_byte` and the rest of `asm_sd_*` are the z88dk files `libsrc/target/scz180/device/csio/z180/csio_sd_*.asm` plus `libsrc/l/util/8-8080/l_mirror.asm`, linked as their own modules. The published `diskio_sd.c` wait is the gap `diskio-bounded-wait` in `docs/z88dk-additions.md`.
+The card-ready wait is host-proven in `disk-filesystem`. `proof.asm` includes `sdtime.asm`. `wait_ready` polls `asm_sd_read_byte` until the byte is `0xFF` or the elapsed tick count reaches 1024. `prt_ticks` is a 16-bit word. `load_ticks` and `store_ticks` read and write it with interrupts off. Elapsed time is `now - start` in modular arithmetic, so a wrap does not expire the wait early and does not extend it. The client starts that wait at the natural phase, at a counter of `0xFF00`, and at `0x00FF`. Each result has to land in the slack band around 1024. 1024 ticks at 256 Hz is 4 seconds. 256 ticks is 1 second. A miss stores `ERR_CARD_REMOVED` (`0x02`), which is `STA_NODISK`, from `disk-filesystem/sdconst.inc`.
 
-The sector backend `drives-consoles` links is `ramdisk.asm` (`drives-consoles/proof.asm:45`). That image does not link the CSI/O modules.
+`asm_sd_read_byte` is the routine that wait calls. `asm_sd_read_block`, `asm_sd_write_block`, and the published `diskio_sd.c` glue are linked or named and are not called by the proof. The block transfer is silicon and port work. The published C wait is the gap `diskio-bounded-wait` in `docs/z88dk-additions.md`. The named-file bytes the client checks come from `ramdisk.asm` (`ide_read_sector`).
+
+The sector backend `drives-consoles` links is `ramdisk.asm`. That image does not link the CSI/O modules.
 
 ## 7. Where a shipped file is included
 

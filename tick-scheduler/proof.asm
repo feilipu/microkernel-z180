@@ -24,6 +24,26 @@ start:
         out0 (CBAR), a
         xor a
         out0 (BBR), a
+        ; Copy common into physical 0xFF000 before any fetch from it.
+        ; The loop stays below 0xF000. Host proofs leave MK_SEAL unset.
+        xor a
+        out0 (CBR), a
+        ld hl, CA1_ORIGIN
+        ld bc, 0x1000
+copy_ca1:
+        ld a, (hl)
+        ld e, a
+        ld a, 0xF0
+        out0 (CBR), a
+        ld a, e
+        ld (hl), a
+        xor a
+        out0 (CBR), a
+        inc hl
+        dec bc
+        ld a, b
+        or c
+        jr nz, copy_ca1
         ld a, 0xF0
         out0 (CBR), a
         ld sp, STACK_TOP

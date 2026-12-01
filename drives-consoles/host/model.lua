@@ -13,9 +13,11 @@ local FIFO_MAX = 4
 local PRT_DIV = 20
 local DMA_BURST = 4
 
-local VEC_PRT0 = 0xE4
-local VEC_ASCI0 = 0xEE
-local VEC_ASCI1 = 0xF0
+-- Vectors are IL plus the Z180 offset. IL starts at 0 so a resume
+-- that forgets to rewrite it cannot hit the handlers by accident.
+local IL_PRT = 4
+local IL_ASCI0 = 0x0E
+local IL_ASCI1 = 0x10
 
 local PORT_OFF = 0x20
 local PORT_HOLD = 0x21
@@ -33,6 +35,7 @@ local PORT_DISK_CMD = 0x36
 local PORT_MARK = 0x37
 
 local PHASE_FLOOD = 2
+local PHASE_COM = 6
 local INJECT_PERIODS = 30
 
 local OFF_CBR = 0x38
@@ -68,6 +71,11 @@ local cntlb0 = 0
 local cntlb1 = 0
 local stat0 = 0
 local stat1 = 0
+local il_reg = 0
+local itc = 0
+local tdre0_until = 0
+local tdre1_until = 0
+local asci_turn = 0
 local prt_pending = false
 local prt_edges = 0
 local prt_delivered = 0
@@ -109,6 +117,10 @@ local disk_overlay = {}
 local wait_mask = 0
 local both_at = nil
 local injected = false
+local com_injected = false
+local tx0 = {}
+local tx1 = {}
+local max_cycles = 0
 
 local mark_cycle = {}
 local mark_delivered = {}
@@ -172,6 +184,9 @@ local function mem_byte(phys)
 end
 
 local function seal()
+    if os.getenv("MK_SEAL") ~= "1" then
+        return
+    end
     if sealed then
         return
     end
@@ -221,9 +236,29 @@ local function pop_byte(fifo, which)
     return b & 255
 end
 
-local function stat_byte(ie, fifo, latch)
+local function tdre_ready(which, cycles)
+    if which == 0 then
+        return cycles >= tdre0_until
+    end
+    return cycles >= tdre1_until
+end
+
+local function arm_tdre(which, cycles)
+    local until_c = cycles + CHAR0_T
+    if which == 0 then
+        tdre0_until = until_c
+    else
+        tdre1_until = until_c
+    end
+end
+
+-- TDRE stays clear for one character time after a TDR write. The
+-- driver then queues and sets TIE, and the TX interrupt drains it.
+local function stat_byte(ie, fifo, latch, which, cycles)
     local v = ie & 0x09
-    v = v | 0x02
+    if tdre_ready(which, cycles) then
+        v = v | 0x02
+    end
     if #fifo > 0 then
         v = v | 0x80
     end
@@ -231,6 +266,34 @@ local function stat_byte(ie, fifo, latch)
         v = v | 0x40
     end
     return v
+end
+
+local function capture_tx(buf, value)
+    buf[#buf + 1] = value & 255
+end
+
+local function longest_run(buf, byte)
+    local best, cur = 0, 0
+    for i = 1, #buf do
+        if buf[i] == byte then
+            cur = cur + 1
+            if cur > best then
+                best = cur
+            end
+        else
+            cur = 0
+        end
+    end
+    return best
+end
+
+local function has_bytes(buf, a, b, c)
+    for i = 1, #buf - 2 do
+        if buf[i] == a and buf[i + 1] == b and buf[i + 2] == c then
+            return 1
+        end
+    end
+    return 0
 end
 
 local function sync_dma_regs()
@@ -372,6 +435,12 @@ local function disk_write()
     disk_writes = disk_writes + 1
 end
 
+local function note_cycles(cycles)
+    if cycles > max_cycles then
+        max_cycles = cycles
+    end
+end
+
 local function write_proof()
     local wait_cycles = -1
     if mark_cycle[1] ~= nil and mark_cycle[2] ~= nil then
@@ -389,7 +458,30 @@ local function write_proof()
     f:write(string.format("TCR=%02X\n", tcr & 255))
     f:write(string.format("CNTLA0=%02X\n", cntla0 & 255))
     f:write(string.format("CNTLB0=%02X\n", cntlb0 & 255))
+    f:write(string.format("CNTLB1=%02X\n", cntlb1 & 255))
+    f:write(string.format("TX0_A=%d\n", longest_run(tx0, 0x41)))
+    f:write(string.format("TX1_A=%d\n", longest_run(tx1, 0x41)))
+    f:write(string.format("TX0_COM=%d\n", has_bytes(tx0, 0x43, 0x4F, 0x4D)))
+    f:write(string.format("TX1_COM=%d\n", has_bytes(tx1, 0x43, 0x4F, 0x4D)))
+    f:write(string.format("TX0_N=%d\n", #tx0))
+    f:write(string.format("TX1_N=%d\n", #tx1))
+    f:write(string.format("MAX_CYCLES=%d\n", max_cycles))
     f:write(string.format("DELIVERED0=%d\n", delivered0))
+    local dir = proof_path:match("^(.*)/") or "."
+    local function write_tx(name, buf)
+        local out = io.open(dir .. "/" .. name, "wb")
+        if out == nil then
+            return
+        end
+        local parts = {}
+        for i = 1, #buf do
+            parts[i] = string.char(buf[i])
+        end
+        out:write(table.concat(parts))
+        out:close()
+    end
+    write_tx("tx0.bin", tx0)
+    write_tx("tx1.bin", tx1)
     f:write(string.format("HOST_OVRN0=%d\n", ovrn0))
     f:write(string.format("HOST_OVRN1=%d\n", ovrn1))
     f:write(string.format("FLOOD=%d\n", flood_i))
@@ -417,14 +509,39 @@ local function write_proof()
     f:close()
 end
 
-local function asci_vector()
-    local r0 = #fifo0 > 0 and (stat0 & 0x08) ~= 0
-    if r0 then
-        return VEC_ASCI0
+local function vec_of(off)
+    return (il_reg + off) & 255
+end
+
+-- RX on a port wins over TX on that same port: one vector, and the
+-- ISR takes the byte before it looks at TDRE. Two ready ports alternate
+-- so a long ASCI0 burst cannot starve ASCI1.
+local function port_ready(which, cycles)
+    local fifo = which == 0 and fifo0 or fifo1
+    local stat = which == 0 and stat0 or stat1
+    if #fifo > 0 and (stat & 0x08) ~= 0 then
+        return true
     end
-    local r1 = #fifo1 > 0 and (stat1 & 0x08) ~= 0
+    local tie = (stat & 0x01) ~= 0
+    return tie and tdre_ready(which, cycles)
+end
+
+local function asci_vector(cycles)
+    local r0 = port_ready(0, cycles)
+    local r1 = port_ready(1, cycles)
+    if r0 and r1 then
+        if asci_turn == 0 then
+            asci_turn = 1
+            return vec_of(IL_ASCI0)
+        end
+        asci_turn = 0
+        return vec_of(IL_ASCI1)
+    end
+    if r0 then
+        return vec_of(IL_ASCI0)
+    end
     if r1 then
-        return VEC_ASCI1
+        return vec_of(IL_ASCI1)
     end
     return nil
 end
@@ -452,6 +569,7 @@ end
 function io_out(port, value, cycles)
     port = lo(port)
     value = value & 255
+    note_cycles(cycles)
     if port == PORT_STOP then
         if not frozen then
             service_tx(cycles)
@@ -471,6 +589,15 @@ function io_out(port, value, cycles)
         phase = value
         if value == PHASE_FLOOD and next_flood == nil then
             next_flood = cycles
+        end
+        -- Both COM consoles read a one-character line. Two bytes fit
+        -- the FIFO. The earlier A/B inject has already been consumed.
+        if value == PHASE_COM and not com_injected then
+            push_fifo(fifo0, 0x5A, 0)
+            push_fifo(fifo0, 0x0D, 0)
+            push_fifo(fifo1, 0x5A, 1)
+            push_fifo(fifo1, 0x0D, 1)
+            com_injected = true
         end
         note_progress(cycles)
         return 0
@@ -586,11 +713,26 @@ function io_out(port, value, cycles)
     if off == 0x04 then stat0 = value & 0x09; return 0 end
     if off == 0x05 then stat1 = value & 0x09; return 0 end
     if off == 0x06 then
-        local ch = string.char(value)
+        capture_tx(tx0, value)
+        arm_tdre(0, cycles)
         if banner_on or frozen then
+            local ch = string.char(value)
             io.write(ch)
             if value == 10 then io.flush() end
         end
+        return 0
+    end
+    if off == 0x07 then
+        capture_tx(tx1, value)
+        arm_tdre(1, cycles)
+        return 0
+    end
+    if off == 0x33 then
+        il_reg = value
+        return 0
+    end
+    if off == 0x34 then
+        itc = value
         return 0
     end
     if off == 0x0E then
@@ -643,8 +785,10 @@ function io_in(port, cycles)
     if off == 0x01 then return cntla1 & 255 end
     if off == 0x02 then return cntlb0 & 255 end
     if off == 0x03 then return cntlb1 & 255 end
-    if off == 0x04 then return stat_byte(stat0, fifo0, latch0) end
-    if off == 0x05 then return stat_byte(stat1, fifo1, latch1) end
+    if off == 0x04 then return stat_byte(stat0, fifo0, latch0, 0, cycles) end
+    if off == 0x05 then return stat_byte(stat1, fifo1, latch1, 1, cycles) end
+    if off == 0x33 then return il_reg & 255 end
+    if off == 0x34 then return itc & 255 end
     if off == 0x08 then return pop_byte(fifo0, 0) end
     if off == 0x09 then return pop_byte(fifo1, 1) end
     if off == 0x0E then return rldr & 255 end
@@ -666,7 +810,7 @@ function interrupt(cycles)
     end
     service_tx(cycles)
     dma_step(DMA_BURST)
-    local vec = asci_vector()
+    local vec = asci_vector(cycles)
     if vec ~= nil then
         return vec
     end
@@ -676,7 +820,7 @@ function interrupt(cycles)
         if prt_delivered % 256 == 0 then
             note_progress(cycles)
         end
-        return VEC_PRT0
+        return vec_of(IL_PRT)
     end
     return false
 end

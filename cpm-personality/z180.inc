@@ -10,6 +10,8 @@ defc RLDR0L             = 0xCE
 defc RLDR0H             = 0xCF
 defc TCR                = 0xD0
 defc IL                 = 0xF3
+defc ITC                = 0xF4
+; CNTLB1 comes from the generated asci.inc. Do not defc it here.
 defc CBR                = 0xF8
 defc BBR                = 0xF9
 defc CBAR               = 0xFA
@@ -127,6 +129,9 @@ defc PORT_ASLEEP        = 0x26
 defc PORT_AWAKE         = 0x27
 defc PORT_BANNER        = 0x28
 defc PORT_ONE           = 0x29
+; Arms one PRT edge for the warm-boot window. The model holds it
+; until IFF is on again.
+defc PORT_WBOOT         = 0x2A
 
 defc PHASE_WINDOW       = 0
 defc PHASE_TYPED        = 1

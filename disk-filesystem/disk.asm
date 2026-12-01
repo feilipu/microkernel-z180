@@ -46,10 +46,25 @@ disk_do_read:
 disk_do_time:
         ld a, 1
         out (PORT_MARK), a
-        ld hl, (prt_ticks)
+        ld a, (wait_preset)
+        cp PRESET_WRAP
+        jr z, time_wrap
+        cp PRESET_EDGE
+        jr z, time_edge
+        jr time_snap
+time_wrap:
+        ld hl, TICK_WRAP
+        call store_ticks
+        jr time_snap
+time_edge:
+        ld hl, TICK_EDGE
+        call store_ticks
+time_snap:
+        ; One snapshot. wait_ready measures from this word.
+        call load_ticks
         ld (wait_base), hl
         call wait_ready
-        ld hl, (prt_ticks)
+        call load_ticks
         ld de, (wait_base)
         or a
         sbc hl, de

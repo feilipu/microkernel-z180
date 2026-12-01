@@ -77,9 +77,10 @@ task_join:
         jp nz, kmode_entry
 
 task_entry:
-        ld a, (task_canary)
-        cp CANARY_TASK
-        jp nz, fail_canary_task
+        ld a, (wboot_arm)
+        or a
+        jp nz, fail_wgap
+        call task_canary_check
         ld hl, 0
         add hl, sp
         ld (sp_saved), hl
@@ -231,9 +232,46 @@ dec_take:
 dec_resume:
         jp task_resume
 
+; HL = canary under this task's stack. User stacks top out at ccp.
+; Idle's stack top is IDLE_STACK_TOP. The task bank is mapped.
+task_canary_addr:
+        ld hl, (pxCurrentTCB)
+        ld de, TCB_IDLE
+        or a
+        sbc hl, de
+        ld hl, ccp - STACK_BYTES - 1
+        ret nz
+        ld hl, IDLE_STACK_TOP - STACK_BYTES - 1
+        ret
+
+; See drives-consoles task_canary_check. The probe sets canary_expect.
+task_canary_check:
+        call task_canary_addr
+        ld a, (hl)
+        cp CANARY_TASK
+        ret z
+        ld a, (canary_expect)
+        or a
+        jp z, fail_canary_task
+        xor a
+        ld (canary_expect), a
+        ld a, CANARY_TASK
+        ld (hl), a
+        ld a, 1
+        ld (ovf_ok), a
+        ret
+
 ; Kernel-mode. The image was pushed on the kernel stack. Do not write
 ; a TCB and do not write BBR. A byte that lands here is the block window.
 kmode_entry:
+        ld a, (wboot_arm)
+        or a
+        jr z, kmode_no_wboot
+        xor a
+        ld (wboot_arm), a
+        ld hl, wboot_hits
+        inc (hl)
+kmode_no_wboot:
         ld a, (KERNEL_CANARY)
         cp CANARY_KERNEL
         jp nz, fail_canary_kernel
@@ -245,7 +283,6 @@ kmode_entry:
         ld a, (hl)
         cp NEST_LIMIT
         jp nc, fail_nest
-        ld c, a
         ld a, (entry_kind)
         ld c, a
         call serve
@@ -316,19 +353,30 @@ svc_dispatch:
         jp fail_svc
 
 ; L is the byte. The shipped putc is one port per entry.
+; Retry while the TX ring is full. putc returns L = 1 and arms TIE.
 sys_conout:
-        ld a, (svc_arg)
-        ld l, a
         ld a, (svc_port)
         or a
         jr nz, conout_1
+conout_0:
+        ld a, (svc_arg)
+        ld l, a
         call asm_asci0_putc
-        xor a
-        jp return_a
+        ld a, l
+        or a
+        jr z, conout_ok
+        ei
+        jp conout_0
 conout_1:
         ld a, (svc_arg)
         ld l, a
         call asm_asci1_putc
+        ld a, l
+        or a
+        jr z, conout_ok
+        ei
+        jp conout_1
+conout_ok:
         xor a
         jp return_a
 
@@ -364,7 +412,15 @@ port_getc:
         jp asm_asci1_getc
 
 sys_conin:
+        ; This increment wakes ASCI0 only. Port 1 would block forever.
+        ; drives-consoles has the per-port waiters.
         ld a, (svc_port)
+        or a
+        jr z, conin_asc0
+        ld a, 0x1A
+        jp return_a
+conin_asc0:
+        xor a
         ld (conin_port), a
         call port_getc
         jr nc, conin_empty
@@ -760,11 +816,19 @@ resume_user:
         or a
         jr z, resume_iret
         pop af
+        push af
+        ld a, 0xE0
+        out0 (IL), a
+        pop af
 task_resume_ei:
         ; Flag-plus-stack before enable (N1).
         ei
         ret
 resume_iret:
+        pop af
+        push af
+        ld a, 0xE0
+        out0 (IL), a
         pop af
 resume_iret_ei:
         ; Flag-plus-stack before enable (N1).
@@ -775,12 +839,20 @@ task_iff0:
         ld (in_kernel), a
         pop af
         push af
+        ld a, 0xE0
+        out0 (IL), a
+        pop af
+        push af
         ld a, (resume_ret)
         or a
         jr z, task_iff0_iret
         pop af
         ret
 task_iff0_iret:
+        pop af
+        push af
+        ld a, 0xE0
+        out0 (IL), a
         pop af
         reti
 
@@ -930,4 +1002,9 @@ svc_port:       defb 0
 svc_arg:        defb 0
                 defb 0
 conin_port:     defb 0
-task_canary:    defb CANARY_TASK
+canary_expect:  defb 0
+ovf_ok:         defb 0
+trap_ok:        defb 0
+nmi_hits:       defb 0
+rst_hits:       defb 0
+page_ok:        defb 0

@@ -45,7 +45,7 @@ CBAR=F0 CBR=F0 BBR=00 I=FF IL=E0 HZ=256 FREE=3911 LED=1 ITER=00030547
 OVRN=0 RX=64 SUM=2016
 ```
 
-`ITER=00030547` is the loop count from a `z88dk-ticks` run whose pass length is the emulator constant `LOOP_T = 93` (`startup/z180.inc:67–70`). The host checker requires `HZ=256`, `FREE=3911`, `LED=1`, and `OVRN=0 RX=64 SUM=2016`. It does not pin `ITER` (`startup/host/check.sh:113–118`). On the board, `HZ` is computed from the measured loops (`startup/smoke.asm:146–195`). A banner with `HZ=256` and the other fixed fields is the silicon pass for this image. `FREE` is 3911 for this source: `0xFFDE - 128 - 0xF017` (`startup/z180.inc:64–65`, `startup/smoke.asm:516`, `startup/smoke.asm:532`).
+`ITER=00030547` is the loop count from a `z88dk-ticks` run whose pass length is the emulator constant `LOOP_T = 93`. That constant is the host model's T-state count for one pass of `meas_loop`. It is not a silicon measurement. The host checker requires `HZ=256`, `FREE=3911`, `LED=1`, and `OVRN=0 RX=64 SUM=2016`. It does not pin `ITER`. On the board, `HZ` is computed from the measured loops and from `LOOP_T`, so a correct 36.864 MHz clock can still print a number other than 256 once memory waits change the loop. Treat `HZ` as a host diagnostic. The silicon pass for this image is a readable banner, `CBAR=F0 CBR=F0 BBR=00 I=FF IL=E0`, `FREE=3911`, `LED=1`, `OVRN=0`, and `RX` at or above 64. `ITER` is the raw count to write down. `FREE` is 3911 for this source: `0xFFDE - 128 - 0xF017`.
 
 `LED=1` is one toggle of port `0x0E` bit 2 before the banner (`startup/z180.inc:59–60`, `startup/smoke.asm:396–401`). The toggle happens every 128 ticks while the timer interrupt is still enabled, which is 0.5 s at 256 Hz. This image halts after the flood line, so the LED changes once and then holds.
 
@@ -81,7 +81,7 @@ make -C startup all
    Use `all`, not `check`. `check` fails on purpose while `DCNTL` is `0xA0`, because it still expects `60`.
 
 5. Program the new `startup/build/smoke.bin` onto a device that is not your known-good RomWBW, same offset 0 as the first burn. Seat it, power on, same 115200 8N1 terminal.
-6. The banner you want is the same two lines as above, still with `HZ=256` and `BBR=00`. The doubler stayed on, so the baud and the 256 Hz figure do not move. What changed is the memory-wait bit.
+6. The banner you want is the same two lines as above, with `BBR=00` and a readable `ITER`. The doubler stayed on, so the baud does not move. `HZ` may move, because `LOOP_T` was counted without this extra wait. What changed is the memory-wait bit. Write down `ITER` and `HZ`. Do not fail the burn only because `HZ` is not 256.
 7. Restore `startup/z180.inc` to the shipped one-wait value before you run `make check` again:
 
 ```

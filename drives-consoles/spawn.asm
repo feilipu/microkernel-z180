@@ -44,6 +44,8 @@ spawn_yes:
         ld l, e
         ld (dma_len), hl
         call dma_span
+        ld a, (dma_dst_bbr)
+        call plant_page0
         xor a
         ret
 

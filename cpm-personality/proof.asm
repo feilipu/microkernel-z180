@@ -34,6 +34,26 @@ start:
         out0 (CBAR), a
         xor a
         out0 (BBR), a
+        ; Copy common into physical 0xFF000 before any fetch from it.
+        ; The loop stays below 0xF000. Host proofs leave MK_SEAL unset.
+        xor a
+        out0 (CBR), a
+        ld hl, CA1_ORIGIN
+        ld bc, 0x1000
+copy_ca1:
+        ld a, (hl)
+        ld e, a
+        ld a, 0xF0
+        out0 (CBR), a
+        ld a, e
+        ld (hl), a
+        xor a
+        out0 (CBR), a
+        inc hl
+        dec bc
+        ld a, b
+        or c
+        jr nz, copy_ca1
         ld a, 0xF0
         out0 (CBR), a
         ld sp, STACK_TOP
@@ -82,6 +102,8 @@ msg_ok:         defm "OK$"
 
         SECTION code_task
         ORG 0x0300
+
+        INCLUDE "page0.asm"
 
 ; C = function, DE = argument. Page zero is jp _cpm_bdos_fbase.
 task_a:
@@ -258,11 +280,73 @@ ta_can:
         ld a, 1
         ld (res_stackok), a
 
+        di
+        call task_canary_addr
+        ld (hl), 0
+        ld a, 1
+        ld (canary_expect), a
+        call task_canary_check
+        ei
+        ld a, (ovf_ok)
+        or a
+        jp z, fail_stack
+        call page_prove
         ld a, PHASE_FLOOD
         out (PORT_PHASE), a
         ld c, 0
         call 0x0005
         jp fail_wboot
+
+; Seven RSTs, CONST, CONOUT, and READ through the BIOS table,
+; then the NMI handler and the TRAP handler. ticks does not
+; raise the NMI pin or an illegal opcode.
+page_prove:
+        rst $08
+        rst $10
+        rst $18
+        rst $20
+        rst $28
+        rst $30
+        rst $38
+        ld a, (rst_hits)
+        cp 7
+        jp nz, fail_fn
+        ld hl, (1)
+        ld de, bios_wboot
+        or a
+        sbc hl, de
+        jp nz, fail_fn
+        ld hl, (1)
+        ld de, 3
+        add hl, de
+        call call_hl
+        ld c, 'P'
+        ld hl, (1)
+        ld de, 9
+        add hl, de
+        call call_hl
+        ld hl, (1)
+        ld de, 36
+        add hl, de
+        call call_hl
+        cp 1
+        jp nz, fail_fn
+        call 0x0066
+        ld a, (nmi_hits)
+        or a
+        jp z, fail_fn
+        ld a, 0x80
+        out0 (ITC), a
+        call trap_dispatch
+        ld a, (trap_ok)
+        or a
+        jp z, fail_fn
+        ld a, 1
+        ld (page_ok), a
+        ret
+
+call_hl:
+        jp (hl)
 
 task_b:
         ld c, 32
@@ -311,6 +395,9 @@ report:
         ld a, (ccp)
         cp 0xC3
         jp nz, fail_warm
+        ld a, (wboot_hits)
+        or a
+        jp z, fail_wgap
         ld a, (res_stackok)
         cp 1
         jp nz, fail_stack
@@ -443,6 +530,30 @@ print_results:
         call puts
         ld a, (ccp)
         call puthex8
+        ld hl, s_wgap
+        call puts
+        ld a, (wboot_hits)
+        call puthex8
+        ld hl, s_ovf
+        call puts
+        ld a, (ovf_ok)
+        call puthex8
+        ld hl, s_rst
+        call puts
+        ld a, (rst_hits)
+        call puthex8
+        ld hl, s_nmi
+        call puts
+        ld a, (nmi_hits)
+        call puthex8
+        ld hl, s_trap
+        call puts
+        ld a, (trap_ok)
+        call puthex8
+        ld hl, s_bios
+        call puts
+        ld a, (page_ok)
+        call puthex8
         ld a, 10
         call putc
 
@@ -526,6 +637,18 @@ s_wdrv:         defm " WDRV="
                 defb 0
 s_wccp:         defm " WCCP="
                 defb 0
+s_wgap:         defm " WGAP="
+                defb 0
+s_ovf:          defm " OVF="
+                defb 0
+s_rst:          defm " RST="
+                defb 0
+s_nmi:          defm " NMI="
+                defb 0
+s_trap:         defm " TRAP="
+                defb 0
+s_bios:         defm " BIOS="
+                defb 0
 s_bdrv:         defm "BDRV="
                 defb 0
 s_busr:         defm " BUSR="
@@ -581,6 +704,9 @@ proof_main:
         ld sp, STACK_TOP
         call asm_asci0_init
         call asm_asci1_init
+        ; Shipped asm_asci1_init programs 9600. The board rate is 115200.
+        ld a, 0x01
+        out0 (CNTLB1), a
         ld a, PRT_RELOAD & 0xFF
         out0 (RLDR0L), a
         ld a, PRT_RELOAD / 256
@@ -701,16 +827,21 @@ install_ei:
         ld a, BBR_A
         out0 (BBR), a
         ld sp, ccp
+        ld hl, ccp - STACK_BYTES - 1
+        ld (hl), CANARY_TASK
 startup_ei:
         ; in_kernel is clear and SP is the CCP stack. The jp is the
         ; transfer to the task. A strike is an ordinary task entry.
         ei
         jp task_a
 
+; RST slots return through rst_land. The 36-byte default FCB at
+; 0x005C overlaps the Z180 NMI vector, so the NMI jump is planted
+; after the zeros. The default DMA buffer begins at 0x0080.
 plant_page0:
         ld a, 0xC3
         ld (0x0000), a
-        ld hl, wboot
+        ld hl, bios_wboot
         ld (0x0001), hl
         xor a
         ld (0x0003), a
@@ -719,14 +850,32 @@ plant_page0:
         ld (0x0005), a
         ld hl, _cpm_bdos_fbase
         ld (0x0006), hl
+        ld hl, 0x0008
+        ld b, 7
+plant_rst:
+        ld (hl), 0xC3
+        inc hl
+        ld (hl), rst_land & 0xFF
+        inc hl
+        ld (hl), rst_land / 256
+        inc hl
+        ld de, 5
+        add hl, de
+        djnz plant_rst
+        ld hl, 0x005C
+        ld b, 36
+        xor a
+plant_fcb:
+        ld (hl), a
+        inc hl
+        djnz plant_fcb
         ld a, 0xC3
         ld (0x0066), a
         ld hl, nmi_land
         ld (0x0067), hl
+        xor a
+        ld (0x0080), a
         ret
-
-nmi_land:
-        retn
 
 ; C = bank, HL = stack top, DE = tcb. IFF is off.
 build_frame:
@@ -738,8 +887,11 @@ build_frame:
         ld a, c
         ld (frame_bbr), a
         out0 (BBR), a
-        ld a, CANARY_TASK
-        ld (task_canary), a
+        ld hl, (frame_top)
+        ld de, STACK_BYTES + 1
+        or a
+        sbc hl, de
+        ld (hl), CANARY_TASK
         ld hl, (frame_top)
         ld sp, hl
         ld hl, (frame_pc)
@@ -851,6 +1003,9 @@ fail_stack:
 fail_wboot:
         ld hl, s_wbootbad
         jp fail_msg
+fail_wgap:
+        ld hl, s_wgapbad
+        jp fail_msg
 fail_warm:
         ld hl, s_warmbad
         jp fail_msg
@@ -915,6 +1070,8 @@ s_linebad:      defm "LINE"
 s_stackbad:     defm "STACK"
                 defb 0
 s_wbootbad:     defm "WBOOT"
+                defb 0
+s_wgapbad:      defm "WGAP"
                 defb 0
 s_warmbad:      defm "WARM"
                 defb 0

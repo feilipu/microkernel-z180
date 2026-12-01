@@ -26,6 +26,7 @@ local PORT_ASLEEP = 0x26
 local PORT_AWAKE = 0x27
 local PORT_BANNER = 0x28
 local PORT_ONE = 0x29
+local PORT_WBOOT = 0x2A
 
 local PHASE_FLOOD = 2
 local PHASE_LINE = 3
@@ -96,6 +97,8 @@ local dmode_bad = 0
 local echo_buf = {}
 local banner_on = false
 local frozen = false
+local wboot_armed = 0
+local itc = 0
 
 local proof_path = os.getenv("MK_CPM_PERSONALITY_PROOF") or "/home/phillip/firstmate/data/mk-restructure/cpm-personality/host-io.txt"
 local echo_path = os.getenv("MK_CPM_PERSONALITY_ECHO") or "/home/phillip/firstmate/data/mk-restructure/cpm-personality/echo.bin"
@@ -145,6 +148,9 @@ local function mem_byte(phys)
 end
 
 local function seal()
+    if os.getenv("MK_SEAL") ~= "1" then
+        return
+    end
     if sealed then
         return
     end
@@ -356,6 +362,7 @@ local function write_proof()
     f:write(string.format("PHASE=%d\n", phase))
     f:write(string.format("ECHO=%d\n", #echo_buf))
     f:write(string.format("PRT_DELIVERED=%d\n", prt_delivered))
+    f:write(string.format("WBOOT_ARMED=%d\n", wboot_armed))
     f:close()
 end
 
@@ -438,6 +445,13 @@ function io_out(port, value, cycles)
     if port == PORT_ONE then
         push_fifo(fifo0, value, 0)
         force_asci = true
+        return 0
+    end
+    if port == PORT_WBOOT then
+        -- Held until IFF is on. The first sample after wboot's EI
+        -- must take kernel mode; the window itself stays masked.
+        prt_pending = true
+        wboot_armed = 1
         return 0
     end
 
@@ -524,6 +538,10 @@ function io_out(port, value, cycles)
         end
         return 0
     end
+    if off == 0x34 then
+        itc = value
+        return 0
+    end
     return 0
 end
 
@@ -568,6 +586,9 @@ function io_in(port, cycles)
         end
         prt_pending = false
         return v
+    end
+    if off == 0x34 then
+        return itc & 255
     end
     return 0
 end

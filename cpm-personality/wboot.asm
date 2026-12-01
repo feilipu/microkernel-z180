@@ -48,7 +48,15 @@ dma_wait:
 ; Does not return. SP is the common stack, not bdos_stack, because the
 ; copy overwrites the bank's stub. in_kernel keeps the serial ISR from
 ; saving a task SP while the copy runs.
+; DI covers the stack switch. A strike in that window would take the
+; task path with SP already in common. PORT_WBOOT arms a PRT edge while
+; IFF is clear; the first sample is the instruction after EI, and that
+; sample must see in_kernel already set.
 wboot:
+        di
+        ld a, 1
+        ld (wboot_arm), a
+        out (PORT_WBOOT), a
         ld sp, STACK_TOP
         ld a, 1
         ld (in_kernel), a
@@ -71,3 +79,5 @@ wboot_wait:
 
 dma_len:        defw 0
 dma_ptr:        defw 0
+wboot_arm:      defb 0
+wboot_hits:     defb 0

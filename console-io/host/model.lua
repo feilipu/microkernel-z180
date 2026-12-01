@@ -2,9 +2,14 @@
 -- z88dk-ticks -mz180 is the Z180 memory model. This script is PRT0,
 -- both ASCI ports, and the lost-wakeup injection.
 --
--- PRT reload 7199 is (7199+1)*20 = 144000 T-states. ASCI0 is 115200 8N1
--- (3200 T). ASCI1 keeps the stock 9600 divisor (38400 T). The receive
--- FIFO is 4 deep. A byte that finds it full sets OVRN.
+-- PRT reload 7199 is (7199+1)*20 = 144000 T-states. Both ports are
+-- 115200 8N1 once CNTLB is 0x01 (3200 T). The stock ASCI1 init leaves
+-- 9600 in CNTLB1; the image overwrites that before the timed phases.
+-- Only one received byte is visible. The shipped ISR enables after the
+-- RDR read, and z88dk-ticks accepts that interrupt before the next
+-- instruction, so a second byte already in the lua FIFO nests the
+-- nucleus. A byte that is due while one is still visible waits one
+-- character time. A push into a full four-deep FIFO sets OVRN.
 --
 -- ticks polls interrupt() every -int cycles while IFF is on. PORT_WIN
 -- plants one ASCI0 byte and the next poll returns that vector ahead of
@@ -160,32 +165,36 @@ end
 local function service_tx(cycles)
     if phase >= PHASE_TYPED and next1 ~= nil and cycles >= next1 then
         local step = char_period(cntlb1)
-        local n = (cycles - next1) // step + 1
-        if n > 8 then
-            n = 8
+        if #fifo1 == 0 then
+            if push_fifo(fifo1, sent1 & 255, 1) then
+                next1 = cycles + step
+            else
+                next1 = cycles + step
+            end
+        else
+            -- Still visible. Pushing now would nest on the EI after RDR.
+            next1 = cycles + step
         end
-        for _ = 1, n do
-            push_fifo(fifo1, sent1 & 255, 1)
-        end
-        next1 = next1 + n * step
     end
     if phase == PHASE_TYPED and next_typed ~= nil and cycles >= next_typed and typed_i < TYPED_N then
         local b = TYPED:byte(typed_i + 1)
-        if push_fifo(fifo0, b, 0) then
+        if #fifo0 == 0 and push_fifo(fifo0, b, 0) then
             note_lat_start(cycles)
             typed_i = typed_i + 1
             next_typed = nil
+        else
+            next_typed = cycles + char_period(cntlb0)
         end
     end
     if phase == PHASE_FLOOD and next_flood ~= nil and cycles >= next_flood and flood_i < FLOOD_N then
         local step = char_period(cntlb0)
-        if (cntla0 & 0x10) == 0 and #fifo0 < FIFO_MAX then
-            if push_fifo(fifo0, flood_i & 255, 0) then
-                note_lat_start(cycles)
-                flood_i = flood_i + 1
-            end
+        if #fifo0 == 0 and (cntla0 & 0x10) == 0 and push_fifo(fifo0, flood_i & 255, 0) then
+            note_lat_start(cycles)
+            flood_i = flood_i + 1
+            next_flood = cycles + step
+        else
+            next_flood = cycles + step
         end
-        next_flood = next_flood + step
     end
     if next_prt ~= nil and cycles >= next_prt then
         local p = prt_period()

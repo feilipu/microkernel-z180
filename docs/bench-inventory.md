@@ -10,12 +10,12 @@ The board the design names is the SC131 (`microkernel-z180-design.md:3`, `microk
 
 ## Clock go / no-go
 
-Read the CPU line first. The smoke image turns the doubler on (`startup/smoke.asm:62–67`). The doubled clock is a go only when the fitted CPU is not a 20 MHz part (`microkernel-z180-design.md:586`, `microkernel-z180-design.md:200`).
+Read the CPU line first. The smoke image turns the doubler on (`startup/smoke.asm`, the `CMR_X2` and `CCR_XTAL_X2` writes). Go only on a confirmed 33 MHz or faster part. Unknown or 20 is NO-GO.
 
 1. Power off. Lift the PLCC only if the marking is hidden; otherwise read it in the socket. The speed grade is the number after `Z8S180` on the top line.
-2. If that number is **20** (`Z8S18020VSC` or `Z8S18020VSG`): write **NO-GO**. Stop. Do not burn `startup/build/smoke.bin`. A 20 MHz part stays at the crystal (`microkernel-z180-design.md:375`, `microkernel-z180-design.md:562`). This tree has no image with the doubler left off.
-3. If that number is **33** (`Z8S18033VSC` or `Z8S18033VSG`): write **GO**. 36.864 MHz is above the 33 MHz catalogue rating, and the design keeps that target (`microkernel-z180-design.md:200`, `microkernel-z180-design.md:362`).
-4. If you cannot read a 20 or a 33: write **NO-GO**. The rule is "go only if the CPU is not a 20 MHz part", and an unread grade does not show that (`microkernel-z180-design.md:586`).
+2. If that number is **20** (`Z8S18020VSC` or `Z8S18020VSG`): write **NO-GO**. Stop. Do not burn `startup/build/smoke.bin`. A 20 MHz part is unsupported in v1. This tree has no image with the doubler left off. Use RomWBW for that part.
+3. If that number is **33** (`Z8S18033VSC` or `Z8S18033VSG`): write **GO**. 36.864 MHz is above the 33 MHz catalogue rating, and the design keeps that target.
+4. If you cannot read a 20 or a 33: write **NO-GO**. An unread grade is not a confirmed 33 MHz part.
 
 The oscillator is a separate reading. The image's baud and PRT reload assume 18.432 MHz (`startup/z180.inc:53–56`, `microkernel-z180-design.md:348`). If the can does not say 18.432, write the number you see and do not burn this image.
 

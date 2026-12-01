@@ -26,6 +26,26 @@ start:
         out0 (CBAR), a
         xor a
         out0 (BBR), a
+        ; Copy common into physical 0xFF000 before any fetch from it.
+        ; The loop stays below 0xF000. Host proofs leave MK_SEAL unset.
+        xor a
+        out0 (CBR), a
+        ld hl, CA1_ORIGIN
+        ld bc, 0x1000
+copy_ca1:
+        ld a, (hl)
+        ld e, a
+        ld a, 0xF0
+        out0 (CBR), a
+        ld a, e
+        ld (hl), a
+        xor a
+        out0 (CBR), a
+        inc hl
+        dec bc
+        ld a, b
+        or c
+        jr nz, copy_ca1
         ld a, 0xF0
         out0 (CBR), a
         ld sp, STACK_TOP
@@ -77,6 +97,9 @@ proof_main:
         ; IFF is off. push_di / pop_ei leave it off.
         call asm_asci0_init
         call asm_asci1_init
+        ; Shipped asm_asci1_init programs 9600. The board rate is 115200.
+        ld a, 0x01
+        out0 (CNTLB1), a
 
         ld a, PRT_RELOAD & 0xFF
         out0 (RLDR0L), a

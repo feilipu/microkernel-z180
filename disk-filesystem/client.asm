@@ -15,19 +15,27 @@ client_task:
         call client_match
         or a
         jp nz, client_read_bad
-        ld c, FN_SUBMIT
-        ld e, REQ_TIMEOUT
-        call syscall
-        cp ERR_CARD_REMOVED
-        jp nz, client_time_bad
-        ld a, (sd_stat)
-        cp ERR_CARD_REMOVED
+        ; Three card-removed waits. Natural phase, a start at
+        ; TICK_WRAP, and a start at TICK_EDGE. Each must land in
+        ; the slack band around SD_TICKS_4S.
+        ld a, PRESET_NATURAL
+        ld (wait_preset), a
+        call client_timeout
         jp nz, client_time_bad
         ld hl, (wait_delta)
-        ld de, SD_TICKS_4S
-        or a
-        sbc hl, de
+        ld (wait_natural), hl
+        ld a, PRESET_WRAP
+        ld (wait_preset), a
+        call client_timeout
         jp nz, client_time_bad
+        ld hl, (wait_delta)
+        ld (wait_wrap), hl
+        ld a, PRESET_EDGE
+        ld (wait_preset), a
+        call client_timeout
+        jp nz, client_time_bad
+        ld hl, (wait_delta)
+        ld (wait_edge), hl
         ld a, (write_hits)
         or a
         jp nz, client_write_bad
@@ -52,6 +60,33 @@ client_write_bad:
         call client_report
         ld e, 'W'
         jp nu_fail
+
+; Submit REQ_TIMEOUT. A = 0 when sd_stat is the card-removed error
+; and wait_delta is inside the slack band.
+client_timeout:
+        ld c, FN_SUBMIT
+        ld e, REQ_TIMEOUT
+        call syscall
+        cp ERR_CARD_REMOVED
+        ret nz
+        ld a, (sd_stat)
+        cp ERR_CARD_REMOVED
+        ret nz
+        ld hl, (wait_delta)
+        ld de, SD_TICKS_4S - WAIT_SLACK
+        or a
+        sbc hl, de
+        jr c, timeout_bad
+        ld hl, (wait_delta)
+        ld de, SD_TICKS_4S + WAIT_SLACK + 1
+        or a
+        sbc hl, de
+        jr nc, timeout_bad
+        xor a
+        ret
+timeout_bad:
+        ld a, 1
+        ret
 
 ; A = 0 when file_buf is the 64-byte pattern.
 client_match:
@@ -89,11 +124,19 @@ client_report:
         call putdec
         ld hl, s_wait
         call puts
-        ld hl, (wait_delta)
+        ld hl, (wait_natural)
+        call putdec
+        ld hl, s_wrap
+        call puts
+        ld hl, (wait_wrap)
+        call putdec
+        ld hl, s_edge
+        call puts
+        ld hl, (wait_edge)
         call putdec
         ld hl, s_sec
         call puts
-        ld a, (wait_delta+1)
+        ld a, (wait_edge+1)
         call putdec8
         ld hl, s_err
         call puts
@@ -137,12 +180,19 @@ report_hex:
 
 wanted_name:    defm "HELLO   TXT"
 match_ok:       defb 1
+wait_natural:   defw 0
+wait_wrap:      defw 0
+wait_edge:      defw 0
 
 s_t4:           defm "T4="
                 defb 0
 s_t1:           defm " T1="
                 defb 0
 s_wait:         defm " WAIT="
+                defb 0
+s_wrap:         defm " WRAP="
+                defb 0
+s_edge:         defm " EDGE="
                 defb 0
 s_sec:          defm " SEC="
                 defb 0

@@ -41,10 +41,12 @@ not sprinkled on hot paths: a sticky suppress would eat the next
 syscall's interrupt, and a hold on `inc_word` would drop a real device
 poll.
 
-A host phase shim (`ex af,af'` twice, `exx` three times plus `ex af,af'`
-twice) is not an enable shape. It keeps the PRT phase of a measured
-wait. It runs with interrupts already on, or it was moved there. A
-nested service saves and restores the alternate set.
+The host phase shim is gone. It was alternate-register exchanges whose
+only job was to hold the PRT phase of a measured wait. The card wait
+now snapshots `prt_ticks` with interrupts off and compares elapsed time,
+so that pad is not what keeps the 1024-tick bound. A nested service
+still saves and restores the alternate set, because those registers are
+live.
 
 ## What is critical
 
@@ -90,17 +92,17 @@ Non-critical, left enabled once the flag and the stack match:
 | `tick-scheduler/tick.asm` `tick_ei` | `ei` / `jp decision`. Real transfer. Serial work does not come here. | Kmode. | Unchanged. |
 | `tick-scheduler/tick.asm` `serial_serve` | No enable inside the drain. `jp task_resume`, and the epilogue is `ei` / `reti`. | The inline loop's `inc32` is four bytes. A strike in the middle tears `rx0_count` or `rx1_count`. IFF is already clear from the acknowledge, so the loop adds no `di`. | Opening a gap between bytes would need a `di` and an `ei` on every byte. Both ports deliver more than 40 bytes per tick across 153600 ticks. That added stream is why the enable stays the epilogue. |
 | `tick-scheduler/tick.asm` epilogues | `out (PORT_HOLD)` / `ei` / `reti`, or `reti` when the saved IFF is clear. | The hold drops the one host poll between `ei` and `reti`. Hardware retires `reti` before the sample. | Unchanged. |
-| `tick-scheduler/tick.asm` `decision` pad | Not an enable. 17 states, interrupts already on. | Kmode saves the alternate set. | Unchanged. Removing it moves the PRT phase and the host total rises. |
+| `tick-scheduler/tick.asm` `decision` | Not an enable. The walk starts at the canary load. There is no phase pad. | Kmode saves the alternate set. | The pad is gone. The card wait does not use this image's phase. |
 | `console-io` and `cpm-personality` task entry, PRT | `ei` / `jp z, decision`. The `jp` is the transfer. `in_kernel` is set and SP is the kernel stack. | Kmode, in `decision`. The timer is already clear. | No filler and no `nop`. The compare, `ei`, and the taken `jp` are the path. |
 | Same, syscall | That `ei` has already run. A not-taken `jp`, the second compare, and a taken `jp` into `svc_dispatch`. | Kmode at `ld a,(svc_slot)`. Dispatch is not a buffer update. | Enabled on the way into dispatch. |
 | Same, device | Falls through enabled into `call serve`, then `ei` into `decision`. The driver disables from `in0 STAT` through `in0 RDR`, enables once the byte is in L, and enables at the transmit label when the status test finds no byte. | Kmode during the ring update or the transmitter. The byte is already in a register, so this entry cannot steal that read. | A `di` around the whole of `serve` held IFF clear for longer than the host poll and added about 1100 states on the cpm proof. The off window is the status/data pair. |
 | `console-io` and `cpm-personality` `conin_sleep` | `ei` / `jp decision` after `out (PORT_ASLEEP)`. | Kmode, then `decision`, which runs the wake path. | One `out` longer than `ei` / `out` / `jp`. The publish has to retire before a host poll. The `jp` is the real transfer. |
-| `disk-filesystem` task entry, device | `call serve` with IFF still clear, then `ei`, the 8-state `ex af,af'` pair, `jp nu_decision`. The driver's first status read has no `di`, because the caller is already masked. It enables after `in0 RDR` and at the transmit label. The FIFO recheck disables, because that enable has opened. PRT's two port reads stay before the nucleus `ei`. | Kmode after the driver's `ei`, or after the nucleus `ei`. | The 8-state pair stays on the enabled side. Removing it starts `wait_ready` early, the 1024-tick observation wraps, and the host total rises. Putting a `di` on the already-masked entry measured `ticks=151514717`, three over the ceiling. Omitting that `di` measured `151514499`. |
-| `disk-filesystem` syscall | `jp` to `entry_syscall`, `ei`, the same pair, fall into `svc_dispatch`. | Kmode at the first instruction of dispatch. | The pair keeps the cycle mix, so the card wait does not start earlier. |
+| `disk-filesystem` task entry, device | `call serve` with IFF still clear, then `ei` / `jp nu_decision`. The driver's first status read has no `di`, because the caller is already masked. It enables after `in0 RDR` and at the transmit label. The FIFO recheck disables, because that enable has opened. PRT's two port reads, and the `prt_ticks` increment, stay before the nucleus `ei`. | Kmode after the driver's `ei`, or after the nucleus `ei`. | No phase pad. `wait_ready` uses elapsed ticks, read with interrupts off. |
+| `disk-filesystem` syscall | `jp` to `entry_syscall`, then `ei`, fall into `svc_dispatch`. The next instruction is the slot load. | Kmode at that load. Dispatch is not a buffer update. | No phase pad. |
 | `drives-consoles` task entry, not syscall | `call serve` with IFF clear, then `ei` / `jp nu_decision`. Same driver window as disk: no entry `di`, recheck `di`, enable after the data read and at the transmit label. | Kmode after the enable. | The `jp` is the transfer into `nu_decision`. |
 | `drives-consoles` syscall | `jp` to `entry_syscall`, then `ei`, fall into `svc_dispatch`. | Kmode at the first instruction of dispatch. | The `jp` is the transfer. It is not a filler. |
 | Later-image epilogues (`console-io`, `cpm-personality`, `disk-filesystem`, `drives-consoles`, and `tick-scheduler`) | `out (PORT_HOLD)` / `ei` / `ret` or `ei` / `reti`. IFF-off frames skip the `ei`. | Return-unwind. The hold covers the host sampling `reti`. | Unchanged. |
-| Install and `wboot_ei` | `ei`, then the bank byte and the copy. `in_kernel` is already 1 on the kernel stack. | Kmode. It must not save a task SP. | Shorter. The filler `jr install_go` and `jr wboot_copy` are gone. `disk-filesystem/proof.asm` does not reload SP. Reset already loaded `STACK_TOP`. |
+| Install and `wboot_ei` | `wboot` begins with `di`. It switches SP, sets `in_kernel`, captures the bank, then `ei` / `call dma_copy`. Install sets `in_kernel` on the kernel stack before its `ei`. | Kmode. It must not save a task SP. | The DI window covers the stack switch. The filler `jr` sites are gone. |
 | Idle `ei` / `halt` in the four proof images | End of the idle commit. `halt` is the next instruction. | The interrupt that ends this halt. | Unchanged. |
 | `drives-consoles/tasks.asm` `inc_word`, `load_word` | Return-unwind `ei` / `ret` after both byte operations. | The caller's next instruction. The word is whole. | Longer than `ei` before the last store, by that store. The host would tear it. No `PORT_HOLD`. |
 | `putc` immediate TX and TIE arm | `di`, the `out`, `ei` / `ret`. | Return-unwind after the `out` has retired. | Longer than `ei` before the `out`, by that `out`. The host would double-transmit or lose the TIE bit. |
@@ -183,5 +185,7 @@ each line `make -C <component> check`.
 | cpm-personality `TICKS` | 4317105 | 4287609 |
 | disk-filesystem `ticks` | 151514714 | 151514499 |
 | drives-consoles `ticks` | 21501210 | 21329252 |
+
+The after column is that audit, not the current images. Later edits removed the phase pads, made the card wait compare elapsed ticks, and added a COM that ends at `jp 0`. z88dk-ticks zeroes its counter when PC returns to the start address, so the drives banner's last number is only the tail after that jump. `MAX_CYCLES` in the drives host-io file is the host duration. Current totals are the `ticks=` lines from `make check`.
 
 `tick-scheduler` was not simulated again. The figure is the run of this image (`WORST_OFF=1336`). The old phrase check exited 2; a static recheck of that same `proof.bin` passed. cpm `FLOOD` is 20 against 29 at the baseline, and `DELIVERED0`/`DELIVERED1` are 24/20 against 33/29. `CHAR0_T` is 3200, and the tick delta is about nine of those periods: the DMA-on window got shorter because fewer polls landed while IFF was clear. Every byte that was queued was delivered (`24 = 20 flood + 3 line + 1` from `PORT_ONE`, `20 = flood`). Echo is 16 bytes and `DMA_BYTES` is 123778, the same as the baseline. The checker requires `FLOOD >= 4`.

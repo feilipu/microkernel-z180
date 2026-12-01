@@ -13,6 +13,8 @@ syscall:
         ret
 nu_fail:
         ret
+com_mode:
+        defb 0
 badsctr:
         ret
 badslct:

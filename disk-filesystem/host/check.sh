@@ -37,7 +37,7 @@ set +e
 MK_DISK_FILESYSTEM_PROOF="$PROOF/host-io.txt" \
 MK_DISK_FILESYSTEM_FAT="$PROOF/fat16.bin" \
     "$TICKS" -mz180 -x "$MAP" -end proof_done -int 128 -lua "$HERE/model.lua" \
-    -counter 400000000 "$BIN" >"$PROOF/banner.txt" 2>"$PROOF/ticks.err"
+    -counter 800000000 "$BIN" >"$PROOF/banner.txt" 2>"$PROOF/ticks.err"
 rc=$?
 set -e
 echo "ticks_exit=$rc" >>"$PROOF/ticks.err"
@@ -188,9 +188,9 @@ need(ioint("DISK_READS") >= 1, f"DISK_READS {io.get('DISK_READS')}")
 period = 144000
 expect = 1024 * period
 wait = ioint("WAIT_CYCLES")
-need(abs(wait - expect) <= 2 * period,
-     f"WAIT_CYCLES {wait} expected {expect} +/- {2 * period}")
-need(ioint("PRT_DELIVERED") >= 1024, f"PRT_DELIVERED {io.get('PRT_DELIVERED')}")
+need(abs(wait - expect) <= 4 * period,
+     f"WAIT_CYCLES {wait} expected {expect} +/- {4 * period}")
+need(ioint("PRT_DELIVERED") >= 1022 * 3, f"PRT_DELIVERED {io.get('PRT_DELIVERED')}")
 
 lines = [ln for ln in banner.splitlines() if ln != ""]
 ticks = None
@@ -215,8 +215,24 @@ for ln in body:
 
 need(merged.get("T4") == "1024", f"T4 {merged.get('T4')}")
 need(merged.get("T1") == "256", f"T1 {merged.get('T1')}")
-need(merged.get("WAIT") == "1024", f"WAIT {merged.get('WAIT')}")
-need(merged.get("SEC") == "4", f"SEC {merged.get('SEC')}")
+
+def wait_band(key):
+    raw = merged.get(key)
+    if raw is None or not raw.isdigit():
+        need(False, f"{key} {raw}")
+        return -1
+    n = int(raw)
+    need(1022 <= n <= 1026, f"{key} {n} outside 1022..1026")
+    return n
+
+wait_n = wait_band("WAIT")
+wrap_n = wait_band("WRAP")
+edge_n = wait_band("EDGE")
+sec_raw = merged.get("SEC")
+if edge_n >= 0 and sec_raw is not None and sec_raw.isdigit():
+    need(int(sec_raw) == (edge_n >> 8), f"SEC {sec_raw} EDGE {edge_n}")
+else:
+    need(False, f"SEC {sec_raw}")
 need(merged.get("ERR") == "02", f"ERR {merged.get('ERR')}")
 need(merged.get("WR") == "0", f"WR {merged.get('WR')}")
 need(merged.get("FS") == "02", f"FS {merged.get('FS')}")

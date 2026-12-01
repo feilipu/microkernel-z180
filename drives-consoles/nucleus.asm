@@ -75,9 +75,7 @@ task_join:
         jp nz, kmode_entry
 
 task_entry:
-        ld a, (task_canary)
-        cp CANARY_TASK
-        jp nz, fail_canary_task
+        call task_canary_check
         ld hl, 0
         add hl, sp
         ld a, h
@@ -117,14 +115,18 @@ tick_flag:
         ld (in_kernel), a
         ; Kernel stack and the flag are committed. The ASCI driver holds
         ; IFF clear from its status read through its data read, then
-        ; enables. PRT's count update stays inside serve, still before
-        ; this ei. Syscall has no device byte, so it enables on the way
+        ; enables. PRT's flag clear is the TCR/TMDR0L pair inside serve,
+        ; still before this ei.
+        ; Syscall has no device byte, so it enables on the way
         ; into dispatch.
         ld a, (entry_kind)
         cp SRC_SYSCALL
         jp z, entry_syscall
         ld c, a
         call serve
+        ; A task may have rewritten IL. Own it again before enabling.
+        ld a, 0xE0
+        out0 (IL), a
         ei
         jp nu_decision
 
@@ -163,6 +165,10 @@ kmode_pop:
         jp po, kmode_iff
         pop af
         out (PORT_HOLD), a
+        push af
+        ld a, 0xE0
+        out0 (IL), a
+        pop af
 kmode_ei:
         ; Flag-plus-stack before enable (N1).
         ei
@@ -172,8 +178,8 @@ kmode_iff:
         reti
 
 ; C = source. Top half only. ASCI work is the shipped driver.
-; PRT counts one nucleus tick. The hardware flag is cleared here
-; when the entry did not already clear it on the task path.
+; The PRT pair reads TCR then TMDR0L, which clears the flag.
+; The entry did not already clear it on the task path.
 serve:
         ld a, c
         cp SRC_ASCI0
@@ -184,9 +190,6 @@ serve:
         ret nz
         in0 a, (TCR)
         in0 a, (TMDR0L)
-        ld hl, (prt_ticks)
-        inc hl
-        ld (prt_ticks), hl
         ret
 
 serve0:
@@ -198,6 +201,10 @@ serve1:
         ret
 
 entry_syscall:
+        ; Dispatch runs enabled. Restore IL before that, so a task
+        ; write cannot retarget the tick that arrives during the call.
+        ld a, 0xE0
+        out0 (IL), a
         ei
 svc_dispatch:
         ld a, (svc_slot)
@@ -215,21 +222,103 @@ svc_dispatch:
         jp z, sys_disk
         cp FN_YIELD
         jp z, sys_yield
+        cp FN_PAUSE
+        jp z, sys_pause
+        cp FN_KILL
+        jp z, sys_kill
+        cp FN_COM
+        jp z, sys_com
         jp fail_svc
 
-; Disk thread. A = 1 when a user is waiting. A = 0 when none is.
+; Disk thread. A = 1 when a waiter was dequeued into disk_waiter.
+; A = 0 when the queue is empty.
 sys_accept:
-        ld a, (disk_pending)
+        ld a, (q_count)
         or a
         jr z, accept_sleep
-        xor a
-        ld (disk_pending), a
+        call dequeue_waiter
         ld a, 1
         jp return_a
 
 accept_sleep:
         call mark_blocked
         jp nu_decision
+
+; Stay blocked while no second caller is queued. disk_waiter is the
+; caller already in service and is not changed here.
+sys_pause:
+        ld a, (q_count)
+        or a
+        jr nz, pause_ready
+        call mark_blocked
+        jp nu_decision
+pause_ready:
+        xor a
+        jp return_a
+
+; Block the caller. com_mode counts a COM exit. A TRAP kill leaves
+; the count alone so the COM launch can tell the two apart.
+sys_kill:
+        ld a, (com_mode)
+        or a
+        jr z, kill_block
+        ld hl, com_exits
+        inc (hl)
+        ld a, 1
+        ld (com_dead), a
+kill_block:
+        call mark_blocked
+        jp nu_decision
+
+; Banks B and C become the two COM tasks. DMA runs with interrupts
+; on, because the host poll is what finishes a cycle-steal copy.
+; The frame build is the part that has to be atomic.
+sys_com:
+        ld c, BBR_B
+        ld hl, com_image
+        ld de, com_end - com_image
+        call spawn_image
+        or a
+        jp nz, fail_svc
+        ld c, BBR_C
+        ld hl, com_image
+        ld de, com_end - com_image
+        call spawn_image
+        or a
+        jp nz, fail_svc
+        di
+        ld hl, 0x0100
+        ld (frame_pc), hl
+        ld c, BBR_B
+        ld hl, CCP_ORG
+        ld de, TCB_B
+        call build_frame
+        xor a
+        ld (TCB_B + TCB_SVC), a
+        ld (TCB_B + TCB_RES), a
+        ld a, STATE_READY
+        ld (TCB_B + TCB_STATE), a
+        ld iy, READY1
+        ld ix, TCB_B_ITEM
+        ld de, TCB_B
+        call insert_end
+        ld hl, 0x0100
+        ld (frame_pc), hl
+        ld c, BBR_C
+        ld hl, CCP_ORG
+        ld de, TCB_C
+        call build_frame
+        xor a
+        ld (TCB_C + TCB_SVC), a
+        ld (TCB_C + TCB_RES), a
+        ld a, STATE_READY
+        ld (TCB_C + TCB_STATE), a
+        ld iy, READY1
+        ld ix, TCB_C_ITEM
+        ld de, TCB_C
+        call insert_end
+        xor a
+        jp return_a
 
 ; The disk thread has already copied disk_ctx back. Wake the user.
 sys_done:
@@ -264,19 +353,36 @@ const_yield:
         xor a
         jp return_switch
 
+; Retry while the TX ring is full. putc drops the byte and returns
+; L = 1, and it arms TIE on that path. The enable lands on the jp
+; back, so the TX ISR can drain one byte before the next try.
 sys_conout:
-        ld a, (svc_arg)
-        ld l, a
         ld a, (svc_port)
         or a
         jr nz, conout_1
+conout_0:
+        ld a, (svc_arg)
+        ld l, a
         call asm_asci0_putc
-        xor a
-        jp return_a
+        ld a, l
+        or a
+        jr z, conout_ok
+        ld a, 0xE0
+        out0 (IL), a
+        ei
+        jp conout_0
 conout_1:
         ld a, (svc_arg)
         ld l, a
         call asm_asci1_putc
+        ld a, l
+        or a
+        jr z, conout_ok
+        ld a, 0xE0
+        out0 (IL), a
+        ei
+        jp conout_1
+conout_ok:
         xor a
         jp return_a
 
@@ -307,6 +413,8 @@ conin_sleep:
         ; Nothing here publishes a sleeper the model has to see first.
         ; The jp is the transfer into the decision, which drains a byte
         ; that arrives after this enable.
+        ld a, 0xE0
+        out0 (IL), a
         ei
         jp nu_decision
 
@@ -358,28 +466,45 @@ conin_pend1:
         or a
         ret
 
-; One user at a time. A blocked disk thread is woken with A = 1.
-; A running disk thread sees disk_pending at its next accept.
+; Queue this caller. A second FN_DISK does not overwrite disk_waiter.
+; The disk thread dequeues one TCB per accept. A blocked disk thread
+; is woken with A = 1. pair_seen records that a call arrived while
+; another request was already in service or queued.
 sys_disk:
-        ld hl, (pxCurrentTCB)
-        ld (disk_waiter), hl
+        ld hl, (disk_waiter)
+        ld a, h
+        or l
+        jr nz, disk_mark_pair
+        ld a, (q_count)
+        or a
+        jr z, disk_enq
+disk_mark_pair:
+        ld a, 1
+        ld (pair_seen), a
+disk_enq:
+        ld a, (q_count)
+        cp Q_SLOTS
+        jp nc, fail_queue
+        call enqueue_waiter
         ld hl, TCB_DISK
         ld de, TCB_STATE
         add hl, de
         ld a, (hl)
         cp STATE_BLOCKED
-        jr nz, disk_defer
-        xor a
-        ld (disk_pending), a
+        jr nz, disk_block
+        ; Accept sleeps with disk_waiter clear, so the queued caller
+        ; becomes the in-service waiter here. Pause sleeps with
+        ; disk_waiter already set; leave that waiter in service and
+        ; leave the new caller queued.
+        ld hl, (disk_waiter)
+        ld a, h
+        or l
+        call z, dequeue_waiter
         ld hl, TCB_DISK
         ld a, 1
         call set_result
         ld hl, TCB_DISK
         call wake_ready
-        jr disk_block
-disk_defer:
-        ld a, 1
-        ld (disk_pending), a
 disk_block:
         call mark_blocked
         jp nu_decision
@@ -739,11 +864,19 @@ resume_no_patch:
         or a
         jr z, resume_iret
         pop af
+        push af
+        ld a, 0xE0
+        out0 (IL), a
+        pop af
 task_resume_ei:
         ; Flag-plus-stack before enable (N1).
         ei
         ret
 resume_iret:
+        pop af
+        push af
+        ld a, 0xE0
+        out0 (IL), a
         pop af
 resume_iret_ei:
         ; Flag-plus-stack before enable (N1).
@@ -754,12 +887,20 @@ task_iff0:
         ld (in_kernel), a
         pop af
         push af
+        ld a, 0xE0
+        out0 (IL), a
+        pop af
+        push af
         ld a, (resume_ret)
         or a
         jr z, task_iff0_iret
         pop af
         ret
 task_iff0_iret:
+        pop af
+        push af
+        ld a, 0xE0
+        out0 (IL), a
         pop af
         reti
 
@@ -831,35 +972,56 @@ spur_isr:
         inc (hl)
         pop af
         out (PORT_HOLD), a
+        push af
+        ld a, 0xE0
+        out0 (IL), a
+        pop af
         ; Flag-plus-stack before enable (N1).
         ei
         reti
 
-; A = slot index. HL = slot address.
-slot_addr:
-        ld l, a
-        ld h, 0
-        add hl, hl
-        add hl, hl
-        add hl, hl
-        add hl, hl
-        ld de, q_slots
-        add hl, de
+; HL = the canary under this task's stack. The task bank is mapped.
+; Idle's stack is 0x400 below the others, which share CCP_ORG.
+task_canary_addr:
+        ld hl, (pxCurrentTCB)
+        ld de, TCB_IDLE
+        or a
+        sbc hl, de
+        ld hl, CCP_ORG - STACK_BYTES - 1
+        ret nz
+        ld hl, CCP_ORG - 0x400 - STACK_BYTES - 1
         ret
 
-enqueue_submit:
-        ld a, (q_tail)
-        call slot_addr
-        ld a, (svc_arg)
-        ld (hl), a
-        inc hl
+; Fail when the canary byte is not CANARY_TASK. A probe sets
+; canary_expect, smashes the byte, and calls here; the byte is
+; restored and ovf_ok is set instead of stopping the machine.
+task_canary_check:
+        call task_canary_addr
+        ld a, (hl)
+        cp CANARY_TASK
+        ret z
+        ld a, (canary_expect)
+        or a
+        jp z, fail_canary_task
         xor a
-        ld (hl), a
+        ld (canary_expect), a
+        ld (hl), CANARY_TASK
+        ld a, 1
+        ld (ovf_ok), a
+        ret
+
+; Queue pxCurrentTCB. Q_SLOTS is 2, so the index mask is 1.
+enqueue_waiter:
+        ld a, (q_tail)
+        ld hl, q_waiters
+        add a, a
+        ld e, a
+        ld d, 0
+        add hl, de
+        ld de, (pxCurrentTCB)
+        ld (hl), e
         inc hl
-        ld de, submit_name
-        ex de, hl
-        ld bc, 11
-        ldir
+        ld (hl), d
         ld a, (q_tail)
         inc a
         and 1
@@ -868,18 +1030,18 @@ enqueue_submit:
         inc (hl)
         ret
 
-dequeue_cur:
+; disk_waiter = the oldest queued TCB.
+dequeue_waiter:
         ld a, (q_head)
-        call slot_addr
-        ld a, (hl)
-        ld (cur_kind), a
+        ld hl, q_waiters
+        add a, a
+        ld e, a
+        ld d, 0
+        add hl, de
+        ld e, (hl)
         inc hl
-        ld a, (hl)
-        ld (cur_res), a
-        inc hl
-        ld de, cur_name
-        ld bc, 11
-        ldir
+        ld d, (hl)
+        ld (disk_waiter), de
         ld a, (q_head)
         inc a
         and 1
@@ -932,7 +1094,8 @@ pxCurrentTCB:   defw 0
 in_kernel:      defb 0
 nest_depth:     defb 0
 entry_kind:     defb 0
-task_canary:    defb CANARY_TASK
+canary_expect:  defb 0
+ovf_ok:         defb 0
 resume_ret:     defb 0
 resume_a:       defb 0
 spur_hits:      defb 0
@@ -943,28 +1106,33 @@ svc_port:       defb 0
 svc_arg:        defb 0
                 defb 0
 
-prt_ticks:      defw 0
-wait_base:      defw 0
-wait_deadline:  defw 0
-wait_delta:     defw 0
-sd_stat:        defb 0
 write_hits:     defb 0
-vol_type:       defb 0
-mount_rc:       defb 0
-file_n:         defb 0
-file_buf:       defs FILE_BYTES, 0
 
 q_count:        defb 0
 q_head:         defb 0
 q_tail:         defb 0
-submit_name:    defs 11, 0
-cur_kind:       defb 0
-cur_res:        defb 0
-cur_name:       defs 11, 0
-q_slots:        defs Q_SLOTS * Q_STRIDE, 0
+q_waiters:      defs Q_SLOTS * 2, 0
 
 disk_waiter:    defw 0
-disk_pending:   defb 0
+pair_hold:      defb 0
+pair_seen:      defb 0
+pair_go:        defb 0
+pair_b_ok:      defb 0
+pair_ok:        defb 0
+com_mode:       defb 0
+com_go:         defb 0
+com_dead:       defb 0
+com_exits:      defb 0
+com_b_ok:       defb 0
+com_c_ok:       defb 0
+com_b_stk:      defb 0
+com_c_stk:      defb 0
+com_ok:         defb 0
+trap_go:        defb 0
+trap_ok:        defb 0
+nmi_hits:       defb 0
+rst_hits:       defb 0
+page_ok:        defb 0
 wait0:          defb 0
 wait1:          defb 0
 wait_tcb0:      defw 0

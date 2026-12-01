@@ -64,8 +64,9 @@ defc VEC_BASE           = 0xFFE0
 defc STACK_TOP          = 0xFFDE
 defc STACK_BYTES        = 128
 
-; T-states of one pass of meas_loop on this emulator's Z180 timing,
-; from -pc meas_loop -start meas_loop -end meas_loop.
+; Host-model only. T-states of one pass of meas_loop under z88dk-ticks,
+; from -pc meas_loop -start meas_loop -end meas_loop. The board's
+; memory waits are not this number, so HZ is a host diagnostic.
 defc LOOP_T             = 93
 defc MEASURE_TICKS      = 128
 
@@ -78,6 +79,3 @@ defc HZ_NUM_2           = 0x65
 defc HZ_NUM_3           = 0x04
 
 defc FLOOD_N            = 64
-defc VEC_INT1           = 0x00
-defc VEC_PRT0           = 0x04
-defc VEC_ASCI0          = 0x0E

@@ -94,7 +94,8 @@ startup:
         ld a, TCR_TDE0
         out0 (TCR), a
 
-        ; Reset BBR. The system-bank value is not written in this preamble.
+        ; N2 guard. Reset already leaves BBR at 0. The system-bank
+        ; value is not written in this preamble.
         xor a
 bbr_reset:
         out0 (BBR), a
@@ -126,7 +127,11 @@ copy_ca1:
         ld sp, STACK_TOP
 
         ; asm_asci0_init saves DI and restores it. Buffers are in CA1.
+        ; The loader only transmits. RIE would vector IM0 at 0x0038
+        ; with no receiver drain, so clear it after the shipped init.
         call asm_asci0_init
+        xor a
+        out0 (STAT0), a
         jp loader_main
 
 ; Body of z88dk libsrc/l/util/5-z80/l_ei_reti.asm.

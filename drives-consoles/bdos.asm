@@ -42,8 +42,15 @@ functns:
         defw getuser, disk_go, disk_go, disk_go, not_ready, not_ready, rtn, rtn
         defw not_ready
 
-; A warm boot is a stopped proof, not a second image.
+; A warm boot stops the proof, unless a COM is exiting. com_mode
+; kills that task and leaves the other banks running.
 wboot:
+        ld a, (com_mode)
+        or a
+        jr z, wboot_stop
+        ld c, FN_KILL
+        jp syscall
+wboot_stop:
         ld e, 'W'
         jp nu_fail
 

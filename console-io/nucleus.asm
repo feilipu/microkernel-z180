@@ -244,7 +244,6 @@ kmode_entry:
         ld a, (hl)
         cp NEST_LIMIT
         jp nc, fail_nest
-        ld c, a
         ld a, (entry_kind)
         ld c, a
         call serve
@@ -314,10 +313,18 @@ svc_dispatch:
         jp z, sys_conout
         jp fail_svc
 
+; Retry while the TX ring is full. putc returns L = 1 and arms TIE.
 sys_conout:
+conout_0:
         ld a, (svc_arg)
         ld l, a
         call asm_asci0_putc
+        ld a, l
+        or a
+        jr z, conout_ok
+        ei
+        jp conout_0
+conout_ok:
         xor a
         jp return_a
 
@@ -733,11 +740,19 @@ resume_user:
         or a
         jr z, resume_iret
         pop af
+        push af
+        ld a, 0xE0
+        out0 (IL), a
+        pop af
 task_resume_ei:
         ; Flag-plus-stack before enable (N1).
         ei
         ret
 resume_iret:
+        pop af
+        push af
+        ld a, 0xE0
+        out0 (IL), a
         pop af
 resume_iret_ei:
         ; Flag-plus-stack before enable (N1).
@@ -748,12 +763,20 @@ task_iff0:
         ld (in_kernel), a
         pop af
         push af
+        ld a, 0xE0
+        out0 (IL), a
+        pop af
+        push af
         ld a, (resume_ret)
         or a
         jr z, task_iff0_iret
         pop af
         ret
 task_iff0_iret:
+        pop af
+        push af
+        ld a, 0xE0
+        out0 (IL), a
         pop af
         reti
 

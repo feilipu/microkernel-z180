@@ -197,14 +197,6 @@ kmode_iff:
 ; already on. A serial byte in here takes kmode and does not touch a list.
 ; Shape: taskSELECT_HIGHEST_PRIORITY_TASK and listGET_OWNER_OF_NEXT_ENTRY.
 decision:
-        ; Host phase shim, 17 states, in non-critical code. Interrupts
-        ; are already on; kmode saves and restores the alternate set.
-        ; Dropping it moves the PRT phase and the host total rises.
-        exx
-        exx
-        exx
-        ex af, af'
-        ex af, af'
         ld a, (KERNEL_CANARY)
         cp CANARY_KERNEL
         jp nz, fail_canary_kernel
@@ -417,6 +409,10 @@ task_bbr_task:
         ld (in_kernel), a
         pop af
         out (PORT_HOLD), a
+        push af
+        ld a, 0xE0
+        out0 (IL), a
+        pop af
 task_resume_ei:
         ; Flag-plus-stack before enable (N1).
         ei
@@ -424,6 +420,10 @@ task_resume_ei:
 task_iff0:
         xor a
         ld (in_kernel), a
+        pop af
+        push af
+        ld a, 0xE0
+        out0 (IL), a
         pop af
         reti
 

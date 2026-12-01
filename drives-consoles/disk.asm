@@ -14,6 +14,9 @@
 EXTERN fat_mount
 EXTERN _cpm_fat_vol
 EXTERN _cpm_dir_sclust
+EXTERN clst2sect
+EXTERN fat_move_window
+EXTERN fatwin
 
 ; C is the function. The handler returns to the caller of rom_go.
 rom_go:
@@ -40,6 +43,14 @@ disk_loop:
         call syscall
         or a
         jr z, disk_loop
+        ld a, (pair_hold)
+        or a
+        jr z, disk_pulled
+        xor a
+        ld (pair_hold), a
+        ld c, FN_PAUSE
+        call syscall
+disk_pulled:
         call ctx_pull
         ld a, (fn_save)
         ld c, a
@@ -79,7 +90,9 @@ disk_clear:
         ldir
         ret
 
-; A: is cluster 2. B: is cluster 6. Each entry is four bytes.
+; v1 letters are the host fixture, not a scan of A: through P:.
+; Cluster 2 must start with HELLO and cluster 6 with ONLYB.
+; Anything else is refused.
 disk_letters:
         ld hl, _cpm_dir_sclust
         ld (hl), 2
@@ -99,7 +112,29 @@ disk_letters:
         ld (hl), a
         inc hl
         ld (hl), a
+        ld bc, 0
+        ld de, 2
+        call clst2sect
+        jp nc, disk_letter_bad
+        call fat_move_window
+        jp nc, disk_letter_bad
+        ld a, (fatwin)
+        cp 'H'
+        jp nz, disk_letter_bad
+        ld bc, 0
+        ld de, 6
+        call clst2sect
+        jp nc, disk_letter_bad
+        call fat_move_window
+        jp nc, disk_letter_bad
+        ld a, (fatwin)
+        cp 'O'
+        jp nz, disk_letter_bad
         ret
+
+disk_letter_bad:
+        ld e, 'L'
+        jp nu_fail
 
 ctx_pull:
         ld hl, (disk_waiter)

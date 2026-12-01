@@ -166,14 +166,19 @@ isr_from_task:
         ld hl, task_entry_hits
         call inc32
 isr_count_done:
-        xor a
-        ld (tail_arm), a
+        ; System bank during the decision is the kernel's own map.
+        ; Only the armed switch tail is required to be in the task bank.
+        ld a, (tail_arm)
+        or a
+        jr z, isr_clear_tail
         in0 a, (BBR)
         cp BBR_SYSTEM
-        jr nz, isr_bbr_ok
+        jr nz, isr_clear_tail
         ld hl, bad_bbr
         inc (hl)
-isr_bbr_ok:
+isr_clear_tail:
+        xor a
+        ld (tail_arm), a
         pop hl
         pop af
         ei

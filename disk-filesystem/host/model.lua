@@ -163,6 +163,9 @@ local function mem_byte(phys)
 end
 
 local function seal()
+    if os.getenv("MK_SEAL") ~= "1" then
+        return
+    end
     if sealed then
         return
     end

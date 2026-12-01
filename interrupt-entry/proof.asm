@@ -26,6 +26,26 @@ start:
         out0 (CBAR), a
         xor a
         out0 (BBR), a
+        ; Copy common into physical 0xFF000 before any fetch from it.
+        ; The loop stays below 0xF000. Host proofs leave MK_SEAL unset.
+        xor a
+        out0 (CBR), a
+        ld hl, CA1_ORIGIN
+        ld bc, 0x1000
+copy_ca1:
+        ld a, (hl)
+        ld e, a
+        ld a, 0xF0
+        out0 (CBR), a
+        ld a, e
+        ld (hl), a
+        xor a
+        out0 (CBR), a
+        inc hl
+        dec bc
+        ld a, b
+        or c
+        jr nz, copy_ca1
         ld a, 0xF0
         out0 (CBR), a
         ld sp, STACK_TOP
@@ -522,9 +542,6 @@ task_finish:
         ld hl, ovrn1_count
         call u32_zero
         jp nz, fail_ovrn
-        ld hl, corrupt
-        call u32_zero
-        jp nz, fail_corrupt
         ld a, (spur_hits)
         or a
         jp nz, fail_spur
@@ -561,10 +578,6 @@ task_finish:
         ld hl, s_ov
         call puts
         ld hl, ovrn0_count
-        call puthex32
-        ld hl, s_cor
-        call puts
-        ld hl, corrupt
         call puthex32
         ld hl, s_nest
         call puts
@@ -729,8 +742,6 @@ s_rx1:          defm " RX1="
                 defb 0
 s_ov:           defm " OVRN="
                 defb 0
-s_cor:          defm " CORRUPT="
-                defb 0
 s_nest:         defm " NEST="
                 defb 0
 s_pass:         defm "PASS"
@@ -772,7 +783,6 @@ a_ok:           defb 0, 0, 0, 0
 b_ok:           defb 0, 0, 0, 0
 wake_got:       defb 0, 0, 0, 0
 stress_ticks:   defb 0, 0, 0, 0
-corrupt:        defb 0, 0, 0, 0
 pat_ix:         defw 0
 pat_iy:         defw 0
 

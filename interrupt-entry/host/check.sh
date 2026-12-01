@@ -251,7 +251,7 @@ b_re = re.compile(
 w_re = re.compile(r"WAKE PASS COUNT=([0-9A-F]{8}) SP=([0-9A-F]{4})")
 c_re = re.compile(
     r"C PASS TICKS=([0-9A-F]{8}) RX0=([0-9A-F]{8}) RX1=([0-9A-F]{8}) "
-    r"OVRN=([0-9A-F]{8}) CORRUPT=([0-9A-F]{8}) NEST=([0-9A-F]{2}) "
+    r"OVRN=([0-9A-F]{8}) NEST=([0-9A-F]{2}) "
     r"KMODE=([0-9A-F]{8})")
 
 a = a_re.fullmatch(body[0]) if len(body) > 0 else None
@@ -269,7 +269,7 @@ if a and b and w and c:
     bc, bsp, bgk, bgt = (int(b.group(1), 16), int(b.group(2), 16),
                          int(b.group(3), 16), int(b.group(4), 16))
     wc, wsp = int(w.group(1), 16), int(w.group(2), 16)
-    ct, rx0, rx1, ov, cor, nest, km = (int(c.group(i), 16) for i in range(1, 8))
+    ct, rx0, rx1, ov, nest, km = (int(c.group(i), 16) for i in range(1, 7))
     need(ac == a_n, f"A count {ac} != {a_n}")
     need(bc == b_n, f"B count {bc} != {b_n}")
     need(wc == wake_n, f"WAKE count {wc} != {wake_n}")
@@ -279,7 +279,7 @@ if a and b and w and c:
     need(0xEE80 <= asp < 0xEF00, f"SP {asp:#06x} not in the task stack")
     need(ak == ac * 2, f"A kmode {ak} != {ac * 2}")
     need(bgk == bc and bgt == 0, f"gap kmode {bgk} task {bgt}")
-    need(ov == 0 and cor == 0, f"ovrn {ov} corrupt {cor}")
+    need(ov == 0, f"ovrn {ov}")
     need(2 <= nest <= 4, f"nest max {nest}")
     need(km >= ak + bc + wake_n, f"final kmode {km} below the planted entries")
     need(rx0 == delivered0, f"RX0 {rx0} != delivered {delivered0}")

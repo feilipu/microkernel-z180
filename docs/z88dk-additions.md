@@ -92,6 +92,16 @@ Needed behavior. `__CRT_INIT_PRT` and `__CRT_INIT_ASCI`, each defaulting to 1. W
 
 Safe for existing users. Both default to 1, so the calls and the `TCR` write stay in every program that does not define them.
 
+## asci1-init-baud
+
+File: `libsrc/target/scz180/device/asci/z180/asm_asci1_init.asm`.
+
+Current behavior. The header comment says BAUD = 115200 8n1. The `CNTLB1` write is `CNTLB1_PS|CNTLB1_DR|CNTLB1_SS_DIV_2`, which is `0x29`. The instruction comment says 9600 (`36864000 / 30 / 2 / 64`). `asm_asci0_init` writes `SS_DIV_2` alone (`0x01`), which is 115200 at PHI 36.864 MHz.
+
+Needed behavior. Leave the shipped init alone. A program that calls `asm_asci1_init` and never touches `CNTLB1` stays at 9600. This kernel wants 115200 on both ports, so after every `call asm_asci1_init` it executes `ld a,0x01` / `out0 (CNTLB1),a`. The host checks require `CNTLB1=01`.
+
+Safe for existing users. The published routine's bytes do not change. Only this tree's images overwrite the port after the call. Changing the shipped init to `0x01` would move every current +scz180 program that uses ASCI1.
+
 ## page0-reset-push
 
 File: `lib/crt/newlib/crt_page_zero_z180.inc`. The reset handler begins with `push af`.

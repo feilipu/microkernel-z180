@@ -46,11 +46,8 @@ defc TCR_RUN            = TCR_TIE0 | TCR_TDE0
 ; (7199 + 1) * 20 = 144000 T-states, and 36864000 / 144000 = 256.
 ; 115200 8N1 is 10 bit times: 36864000 / 115200 * 10 = 3200 T-states.
 ; That is the one-character interrupts-off budget.
-defc PHI_HZ             = 36864000
-defc BAUD               = 115200
 defc CHAR_T             = 3200
 defc PRT_RELOAD         = 7199
-defc PRT_DIVIDE         = 20
 defc TICK_HZ            = 256
 defc TEN_MIN_S          = 600
 defc PROOF_TICKS        = TICK_HZ * TEN_MIN_S

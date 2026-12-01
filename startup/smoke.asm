@@ -69,6 +69,8 @@ start:
         ld a, 0xF0
         out0 (CBAR), a
 
+        ; N2 guard. Reset already leaves BBR at 0. The write makes
+        ; that value explicit for the host check.
         xor a
         out0 (BBR), a
 
@@ -205,7 +207,8 @@ meas_done:
 flood_wait:
         ld a, (rx_count)
         cp FLOOD_N
-        jr z, flood_done
+        ; A multi-byte drain can step over 64. At or above is done.
+        jr nc, flood_done
         ld a, (tick_count)
         ld hl, flood_deadline
         cp (hl)

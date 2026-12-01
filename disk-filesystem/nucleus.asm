@@ -117,20 +117,15 @@ tick_flag:
         ; Kernel stack and the flag are committed. The ASCI driver holds
         ; IFF clear from its status read through its data read, then
         ; enables. PRT's two port reads stay inside serve, still before
-        ; this ei. Syscall has no device byte. The ex af pair is eight
-        ; states on z88dk-ticks. It sits after EI, on both continuations,
-        ; so the path to the handler keeps its length. wait_ready is a
-        ; 1024-tick PRT deadline; a shorter entry starts that wait
-        ; earlier, the observation wraps, and the host total rises. A
-        ; nested service saves and restores AF'.
+        ; this ei. Syscall has no device byte. The card wait snapshots
+        ; prt_ticks with interrupts off and compares elapsed time, so
+        ; this path does not pad to hold a PRT phase.
         ld a, (entry_kind)
         cp SRC_SYSCALL
         jp z, entry_syscall
         ld c, a
         call serve
         ei
-        ex af, af'
-        ex af, af'
         jp nu_decision
 
 ; Kernel-mode. The image was pushed on the kernel stack. Do not write
@@ -189,6 +184,7 @@ serve:
         ret nz
         in0 a, (TCR)
         in0 a, (TMDR0L)
+        ; IFF is still clear on this path, so the word cannot tear.
         ld hl, (prt_ticks)
         inc hl
         ld (prt_ticks), hl
@@ -203,9 +199,10 @@ serve1:
         ret
 
 entry_syscall:
+        ; Dispatch runs enabled. Restore IL first.
+        ld a, 0xE0
+        out0 (IL), a
         ei
-        ex af, af'
-        ex af, af'
 svc_dispatch:
         ld a, (svc_slot)
         cp FN_ACCEPT
@@ -254,9 +251,10 @@ submit_block:
         jp nu_decision
 
 ; E = result for the blocked client. The disk thread stays current.
+; One client. sys_done always wakes TCB_CLIENT. The two-slot
+; waiter queue lives in drives-consoles.
 sys_done:
         ld a, (svc_arg)
-        ld (cur_res), a
         ld hl, TCB_CLIENT
         call set_result
         ld hl, TCB_CLIENT
@@ -545,11 +543,19 @@ resume_no_patch:
         or a
         jr z, resume_iret
         pop af
+        push af
+        ld a, 0xE0
+        out0 (IL), a
+        pop af
 task_resume_ei:
         ; Flag-plus-stack before enable (N1).
         ei
         ret
 resume_iret:
+        pop af
+        push af
+        ld a, 0xE0
+        out0 (IL), a
         pop af
 resume_iret_ei:
         ; Flag-plus-stack before enable (N1).
@@ -560,12 +566,20 @@ task_iff0:
         ld (in_kernel), a
         pop af
         push af
+        ld a, 0xE0
+        out0 (IL), a
+        pop af
+        push af
         ld a, (resume_ret)
         or a
         jr z, task_iff0_iret
         pop af
         ret
 task_iff0_iret:
+        pop af
+        push af
+        ld a, 0xE0
+        out0 (IL), a
         pop af
         reti
 
@@ -680,8 +694,6 @@ dequeue_cur:
         ld a, (hl)
         ld (cur_kind), a
         inc hl
-        ld a, (hl)
-        ld (cur_res), a
         inc hl
         ld de, cur_name
         ld bc, 11
@@ -751,8 +763,10 @@ svc_arg:        defb 0
 
 prt_ticks:      defw 0
 wait_base:      defw 0
-wait_deadline:  defw 0
 wait_delta:     defw 0
+; 0 natural, PRESET_WRAP, or PRESET_EDGE. The disk thread applies it
+; under DI immediately before the wait snapshot.
+wait_preset:    defb 0
 sd_stat:        defb 0
 write_hits:     defb 0
 vol_type:       defb 0
@@ -765,6 +779,5 @@ q_head:         defb 0
 q_tail:         defb 0
 submit_name:    defs 11, 0
 cur_kind:       defb 0
-cur_res:        defb 0
 cur_name:       defs 11, 0
 q_slots:        defs Q_SLOTS * Q_STRIDE, 0

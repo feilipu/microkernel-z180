@@ -8,3 +8,13 @@
 defc SD_TICKS_4S        = 1024
 defc SD_TICKS_1S        = 256
 defc ERR_CARD_REMOVED   = 0x02
+; Measured wait_delta may sit this far under or over SD_TICKS_4S.
+; The timeout is a bound. The proof accepts the band, not one phase.
+defc WAIT_SLACK         = 2
+defc PRESET_NATURAL     = 0
+defc PRESET_WRAP        = 1
+defc PRESET_EDGE        = 2
+; Forced snapshots. 0xFF00 + 1024 wraps the 16-bit tick.
+; 0x00FF is the byte boundary a torn read would corrupt.
+defc TICK_WRAP          = 0xFF00
+defc TICK_EDGE          = 0x00FF

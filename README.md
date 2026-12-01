@@ -27,7 +27,7 @@ Those trees carry their own licences; only the files in this repository are MIT.
 
 ## Status
 
-All nine software increments plus integration, restructure, toolchain, and section work are host-proven (`make check` green) and on the main line. What remains is the bench: inventory, first burn, and the soak tests only hardware can give. `docs/bench-inventory.md` is the next step.
+The nine host images cover the software paths their proofs exercise (`make check`). Still outside those proofs: the SD block transfer and the `diskio_sd.c` glue (the card-ready wait is host-proven), an illegal-opcode TRAP and the NMI pin (the handlers run when the proof calls them), and a 20 MHz image with the doubler left off. Those stay on the bench or a later increment. `docs/bench-inventory.md` is the next step.
 
 ---
 
@@ -117,7 +117,7 @@ Common Area 1 is the top 4 KB, `CBAR = 0xF0`, logical `0xF000`–`0xFFFF` (`micr
 
 The stock `+scz180` startup writes `CBAR = 0xE0`. This tree links a custom block that writes `CBAR = 0xF0` (`microkernel-z180-design.md:19`, `microkernel-z180-design.md:196`).
 
-The host proof of the card is `disk-filesystem`: `sdtime.asm` plus the linked +scz180 CSI/O sources (`disk-filesystem/proof.asm:58–59`, `mk/z88dk_link.py:55–69`). The `drives-consoles` image links `ramdisk.asm` as the sector backend (`drives-consoles/proof.asm:50`) and links the minifat subset the BDOS calls (`mk/z88dk_link.py:71–78`).
+The host proof of the card-ready wait is `disk-filesystem`: `sdtime.asm` calls `asm_sd_read_byte`. `DISK_MODULES` in `mk/z88dk_link.py` also links the block routines, and the proof does not call them. Sector bytes come from `ramdisk.asm`. The `drives-consoles` image links that RAM disk as its sector backend and links the minifat subset the BDOS calls (`DRIVES_MODULES` in `mk/z88dk_link.py`). It does not link CSI/O.
 
 ## Tools
 
@@ -130,7 +130,7 @@ The proofs call these programs by name:
 The build reads two trees, both by absolute path:
 
 - `/home/phillip/src/z88dk` (`bank-loader/Makefile:7`, `bank-loader/host/z88dk_adapt.py:18`, `mk/z88dk_link.py:30`)
-- `/home/phillip/src/CPM-IDE` (`cpm-personality/host/z88dk_adapt.py:193`, `drives-consoles/host/z88dk_adapt.py:224`)
+- `/home/phillip/src/CPM-IDE` (`CPM_BDOS` in `cpm-personality/host/z88dk_adapt.py` and in `drives-consoles/host/z88dk_adapt.py`)
 
 Card-wait constants are `disk-filesystem/sdconst.inc`. The file list `mk/z88dk_link.py` passes to the assembler is also the list in `docs/z88dk-additions.md`.
 
@@ -210,11 +210,11 @@ Five program lines (`interrupt-entry/host/check.sh:224–243`):
 A PASS COUNT=00000020 SP=<task SP> KMODE=<8 hex>
 B PASS COUNT=00000020 SP=<same SP> GAP_KMODE=00000020 GAP_TASK=00000000
 WAKE PASS COUNT=000003E8 SP=<same SP>
-C PASS TICKS=00000100 RX0=<8 hex> RX1=<8 hex> OVRN=00000000 CORRUPT=00000000 NEST=<02–04> KMODE=<8 hex>
+C PASS TICKS=00000100 RX0=<8 hex> RX1=<8 hex> OVRN=00000000 NEST=<02–04> KMODE=<8 hex>
 PASS
 ```
 
-`000003E8` is 1000. The task SP is in `0xEE80`–`0xEEFF` and is the same on A, B, and WAKE (`interrupt-entry/host/check.sh:255–256`). `OVRN` and `CORRUPT` are zero (`interrupt-entry/host/check.sh:260`). The checker's last line is `PASS`.
+`000003E8` is 1000. The task SP is in `0xEE80`–`0xEEFF` and is the same on A, B, and WAKE. `OVRN` is zero. A corrupt register image prints `FAIL CORRUPT` and stops before this banner, so the banner does not carry a corruption count. The checker's last line is `PASS`.
 
 ### tick-scheduler
 
@@ -226,21 +226,21 @@ The banner ends with a line that is exactly `PASS` (`console-io/host/check.sh:19
 
 ### cpm-personality
 
-The banner ends with a line that is exactly `PASS` (`cpm-personality/host/check.sh:172`). Required fields include `VER=0022`, `DSK=FF`, `F14=FF`, `END=F000`, and task B's own `BDRV=05`, `BUSR=07`, `BDMA=2222` (`cpm-personality/host/check.sh:194–211`). The echo file is eight spaces, `OKZ`, a tab byte, `Hi`, CR, `Q` (`cpm-personality/host/check.sh:161–162`). The checker's last line is `PASS`.
+The banner ends with a line that is exactly `PASS`. Required fields include `VER=0022`, `DSK=FF`, `F14=FF`, `END=F000`, `RST=7`, `NMI=1`, `TRAP=1`, `BIOS=1`, and task B's own `BDRV=05`, `BUSR=07`, `BDMA=2222`. CONIN on a nonzero port returns `0x1A` and does not block. The echo file is eight spaces, `OKZ`, a tab byte, `Hi`, CR, `Q`, then `P` from the BIOS `CONOUT` proof. The checker's last line is `PASS`.
 
 ### disk-filesystem
 
-The program banner contains a line that is exactly `PASS`, and the line `T4=1024 T1=256 WAIT=1024 SEC=4 ERR=02 WR=0 FS=02 N=64 MATCH=1` (`disk-filesystem/host/check.sh:178`, `disk-filesystem/host/check.sh:191–199`). `ERR=02` is the card-removed code (`disk-filesystem/sdconst.inc:6–10`). The gap behind that constant is `diskio-bounded-wait` in `docs/z88dk-additions.md`. The checker's success line is `MINIFAT_READ_OK` (`disk-filesystem/host/check.sh:208`).
+The program banner contains a line that is exactly `PASS`, and a line `T4=1024 T1=256 WAIT=<n> WRAP=<n> EDGE=<n> SEC=<high byte of EDGE> ERR=02 WR=0 FS=02 N=64 MATCH=1`. `WAIT`, `WRAP`, and `EDGE` are each in 1022..1026. `ERR=02` is the card-removed code (`ERR_CARD_REMOVED` in `disk-filesystem/sdconst.inc`). The gap behind that constant is `diskio-bounded-wait` in `docs/z88dk-additions.md`. The named-file bytes are the `0x5A+i` pattern. The checker's success line is `MINIFAT_READ_OK`.
 
 ### drives-consoles
 
 The program banner contains a line that is exactly `PASS` (`drives-consoles/host/check.sh:173`). Required fields (`drives-consoles/host/check.sh:182–200`):
 
 ```
-SPAWN=FF FIT=00 CAN=C3 HELLO=1 OTH=0 N=<at least 40> COPY=1 S1=0001 S2=0001 CS=1 SRCH=1 BD=1 CD=1 BONLY=1
+SPAWN=FF FIT=00 CAN=C3 HELLO=1 OTH=0 N=<at least 40> COPY=1 S1=0001 S2=0001 CS=1 SRCH=1 BD=1 CD=1 BONLY=1 PAIR=1 OVF=1 PAGE=1 TRAP=1 COM=1
 ```
 
-`SPAWN=FF` is the refusal (`drives-consoles/spawn.asm:5–6`). The checker's success line is `INC9_OK` (`drives-consoles/host/check.sh:207`).
+`SPAWN=FF` is the refusal (`spawn_image` returns `A = 0xFF` and writes nothing). `PAGE`, `TRAP`, and `COM` are the page-zero, trap-handler, and two-COM proofs. The checker's success line is `INC9_OK`. The banner's last number is the z88dk-ticks tail after `jp 0`. `MAX_CYCLES` in that image's host-io file is the host duration.
 
 ## Bench, then the first socket
 

@@ -12,6 +12,7 @@ defc RLDR0L             = 0xCE
 defc RLDR0H             = 0xCF
 defc TCR                = 0xD0
 defc IL                 = 0xF3
+; CNTLB1 comes from the generated asci.inc. Do not defc it here.
 defc CBR                = 0xF8
 defc BBR                = 0xF9
 defc CBAR               = 0xFA

@@ -14,7 +14,7 @@ BUILD := $(PROOF_ROOT)/cpm-personality/build
 all: $(BUILD)/proof.bin
 
 $(BUILD)/proof.bin: $(HERE)proof.asm $(HERE)nucleus.asm $(HERE)z180.inc \
-		$(HERE)bdos.asm $(HERE)wboot.asm $(HERE)size.asm \
+		$(HERE)bdos.asm $(HERE)wboot.asm $(HERE)size.asm $(HERE)page0.asm \
 		$(HERE)host/z88dk_adapt.py $(HERE)host/bank_org.py \
 		$(HERE)../mk/section_image.py
 	mkdir -p $(BUILD)

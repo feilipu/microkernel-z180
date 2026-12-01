@@ -14,7 +14,7 @@ all: $(BUILD)/proof.bin
 
 $(BUILD)/proof.bin: $(HERE)proof.asm $(HERE)nucleus.asm $(HERE)z180.inc \
 		$(HERE)disk.asm $(HERE)bdos.asm $(HERE)tasks.asm $(HERE)spawn.asm \
-		$(HERE)ramdisk.asm $(HERE)size.asm \
+		$(HERE)ramdisk.asm $(HERE)size.asm $(HERE)page0.asm \
 		$(HERE)host/z88dk_adapt.py $(HERE)host/mkfat.py $(HERE)host/bank_org.py \
 		$(HERE)../mk/z88dk_link.py $(HERE)../mk/section_image.py
 	mkdir -p $(BUILD)

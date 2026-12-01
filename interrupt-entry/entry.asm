@@ -18,10 +18,11 @@
 ; It does not read or write pxCurrentTCB, the saved task SP, or BBR.
 ;
 ; PRT clear is the shipped asm_system_tick pair: read TCR, then TMDR0L.
-; ASCI service is the shipped asm_asci*_interrupt receive loop: STAT,
-; RDR, error drop, drain while RDRF. The ring and the driver's own
-; ei/ret stay in that driver. This top half stores the byte and sets
-; asci0_rx_wake or asci1_rx_wake.
+; ASCI service here is a hand-written proof loop in the shipped
+; receive shape: STAT, RDR, error drop, drain while RDRF. It is not
+; the shipped asm_asci*_interrupt body. The later images call that
+; body. This top half stores the byte and sets asci0_rx_wake or
+; asci1_rx_wake.
 ;
 ; Two scheduler writes of BBR, and no others in this file:
 ;   task_bbr_system  maps BANK_0. SP is in HL across that out0.
@@ -282,6 +283,10 @@ task_bbr_task:
         xor a
         ld (in_kernel), a
         pop af
+        push af
+        ld a, 0xE0
+        out0 (IL), a
+        pop af
 task_resume_ei:
         ; Return-unwind onto the task. task_bbr_task loaded the task
         ; SP and in_kernel is already clear, so a strike after reti is
@@ -293,6 +298,10 @@ task_resume_ei:
 task_resume_iff:
         xor a
         ld (in_kernel), a
+        pop af
+        push af
+        ld a, 0xE0
+        out0 (IL), a
         pop af
         reti
 

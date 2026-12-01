@@ -49,7 +49,7 @@ Five properties are the design. They are small enough to assemble, and they are 
 1. The trusted nucleus is the switch, the interrupt dispatch, the two `out0 (BBR)` sequences, and the ready-list decision. It lives in Common Area 1 and in `BANK_0`.
 2. Everything else is a server with a drawn address space: the CP/M personality, the disk server, and later an XIOS. A COM file is not linked with any of them.
 3. The common handoff is short. Console calls run in the caller’s bank. A disk request is a small copy into a queue. When the disk server is already waiting, the request can dispatch it directly and skip the ready-list walk, which is the fast path. The queue remains the correct path, and the direct dispatch is an optimisation after that path is measured.
-4. Preemption points are explicit. The tick clears PRT0, enables interrupts, and then decides. An interrupt that arrives while the decision is running takes the kernel-mode entry: push, serve the device, return, and leave every task pointer alone.
+4. Preemption points are explicit. The tick clears PRT0, loads the kernel stack, sets `in_kernel`, and only then enables interrupts. The decision runs with interrupts on. An interrupt that arrives while the decision is running takes the kernel-mode entry: push, serve the device, return, and leave every task pointer alone. The order and the host strikes are `docs/ei-landing.md`.
 5. The scheduler is four priority bands, highest ready first, round-robin inside the CP/M band. The disk server runs because a client queued a request, at a band above the client, so the request is not delayed behind a compute-bound COM file. That is the passive-server idea reduced to a priority. There is no budget and no period.
 
 Left in the reference, and out of this image: capabilities, reply objects, scheduling-context budgets, timeout faults, recursive address-space mapping, and a proof of isolation. The Z180 has no user mode and no MPU. Common Area 1 is 4KB. A bad store in a COM file can stop the machine. The nucleus does not pretend otherwise.
@@ -147,7 +147,7 @@ Sharing one code image across banks needs every one of those loads turned into a
 
 A disk call copies the latch into a nucleus request while the user bank is mapped. The disk thread never holds a pointer into the TPA.
 
-The drive a program sees is the one CPM-IDE already describes. One volume. Each letter A:–P: is a directory, recorded as a start cluster. The disk parameter block is the legal 8 MB 2.2 block, not the geometry of the card. User numbers other than 0 behave as an empty disk. That policy is already written.
+The drive a program sees is the one CPM-IDE already describes. One volume. The disk parameter block is the legal 8 MB 2.2 block, not the geometry of the card. User numbers other than 0 behave as an empty disk. That policy is already written. v1 does not scan letters A: through P:. `disk_letters` records cluster 2 and cluster 6, and refuses the volume unless those clusters open as the host fixture (`H` then `O`, HELLO and ONLYB). A mismatch stops with `L`. A later increment can discover the letter directories.
 
 `_cpm_disks` is 16 in every CPM-IDE BIOS (`z80-pata-sio`, `z80-cf-sio`, `z80-cf-acia`, `z80-cf-uart`, and the 8085 twins), commented `A: through P:`. `Projects/yaz180/cpm22/cpm22bios.asm` sets `_cpm_disks` to 4, with the comment `DO NOT CHANGE`, and that file is the older single-machine BIOS. The application interface is the 16-letter CPM-IDE model.
 
@@ -197,7 +197,7 @@ The review’s verdict is that the plan is sound. The corrections are paper and 
 8. **Nested interrupts have an entry path.** Adopted. This is the highest correctness risk. The design enables interrupts before the decision, so a serial interrupt can land on the kernel stack. The switch assumes it interrupted a task. Saving that SP into the TCB would replace the task stack with the kernel stack. The kernel-mode entry is required, and so is a test that fires the interrupt inside the decision. “Nesting is out of scope” is withdrawn. The L4 note recorded beside it: one kernel stack means kernel code is not preempted as a task. The seL4 note beside it: do not touch the current thread if this entry is no longer a task.
 9. **Nothing copies the system bank from flash into RAM.** Adopted. Increment 1 can run from flash. The scheduler needs `BANK_0` in RAM. Flash and that RAM are 512KB apart on the SC131, so one 60KB window cannot see both. The copy uses DMA physical addresses or a bounce buffer in Common Area 1, with a checksum. It is its own increment, before any scheduler work.
 10. **The disk-half swap is a rewrite.** Adopted. Mini-FAT is the first disk server. FatFs waits.
-11. **36.864 MHz is above the catalogue rating.** Adopted as a gate, not as a change to the target. The design target stays the doubled clock and one memory wait. Increment 0 reads the CPU marking. A 20 MHz-rated part does not get the doubler. A 70 ns flash that mis-fetches keeps the doubler and takes two memory waits.
+11. **36.864 MHz is above the catalogue rating.** Adopted as a gate, not as a change to the target. The design target stays the doubled clock and one memory wait. Increment 0 reads the CPU marking. A 20 MHz-rated part does not get the doubler. v1 has no doubler-off image, so that part is unsupported and stays on RomWBW. A 70 ns flash that mis-fetches keeps the doubler and takes two memory waits.
 12. **Drive count.** Adopted by citing both files. The interface is 16. The YAZ180 single-user BIOS is 4.
 13. **Serial control-line wording.** Confirmed, no change. `CNTLA0` bit 4 at 0 drives `/RTS0` low. At 1 it drives the pin high.
 14. **Extent field.** Closed from the sources under Personality. `EXM` 0, `DSM` 4095, 2 KB blocks.
@@ -339,7 +339,7 @@ There is no separate interrupt stack register. Two entries share the common-area
 - Task entry. The prologue saves the FreeRTOS register image on the task stack, holds SP in registers, maps `BANK_0`, loads the kernel stack, and sets `in_kernel`. This is the path the tick and a yield use. It is the only path that writes `pxCurrentTCB` or `BBR`.
 - Kernel-mode entry. Taken when `in_kernel` is already set. Push the registers this source needs on the kernel stack, serve the device, pop, and return. Do not read or write a TCB. Do not write `BBR`. Do not treat SP as a task stack. The ASCI service on this path stores the byte and sets `asci0_rx_wake` or `asci1_rx_wake`.
 
-The nucleus tick clears PRT0, executes `EI`, sets `in_kernel`, and only then runs the ready-list decision in `BANK_0`. The return clears `in_kernel` and is `RETI`. The FreeRTOS `timer_isr` does the opposite with the C calls: it leaves them between the flag clear and `ei`. That is why the nucleus does not take that body.
+The nucleus tick clears PRT0, loads the kernel stack, sets `in_kernel`, and only then enables interrupts. The ready-list decision in `BANK_0` runs with interrupts on. The return clears `in_kernel` and is `RETI`. `docs/ei-landing.md` is the landing rule, and the interrupt-entry image is the strike inside that decision. The FreeRTOS `timer_isr` does the opposite with the C calls: it leaves them between the flag clear and `ei`. That is why the nucleus does not take that body.
 
 The lost-wakeup protocol sits on the same flag. The block path sees an empty ring, marks the task blocked, and then reads the wake flag again before the switch. If the ISR ran in that window, the flag is set and the task stays ready. The kernel-mode entry is what makes that window safe: the ISR can set the flag without replacing the task SP. Increment 4 runs this a thousand times.
 
@@ -418,6 +418,8 @@ CPM-IDE BIOS `READ` and `WRITE` return an error. The disk path is BDOS, then the
 DDT, SID, and any tool that rebuilds page zero or parks itself on top of the BIOS will remove the TRAP jump and the common-area entries. They are unsupported clients.
 
 Undocumented Z80 IX/IY half-register opcodes and `SLL` trap on the Z180. The TRAP path kills that task and leaves the other banks running. A CP/M program built only from documented Z80 opcodes is the supported binary. z88dk output for `+yaz180` and `+cpm -mz180` meets that bar. Hand-written code that used the undocumented set does not.
+
+`drives-consoles` plants that page zero, including the BIOS jump table, and runs one COM on each console under the host proof. The proof calls the TRAP handler and the NMI handler. z88dk-ticks does not raise an illegal opcode and does not assert the NMI pin, so those two events stay on the board.
 
 `DI` inside a COM file stops preemption and stops ASCI service for as long as the flag stays clear. The shared BDOS disk path does not use `DI`. It enqueues a request and blocks, with interrupts left on. A directory on one console then leaves the other console’s serial ISR running. A COM file that disables interrupts and spins is a stuck machine. The reset button is that case.
 
@@ -546,7 +548,7 @@ One structure, filled in per machine. The SC131 column is the numbered map. The 
 
 1. **Switch order.** Saving SP, writing `BBR`, then loading SP, with any `push` or `call` between the write and the load, resumes the new task on the old bank’s stack. The sequence uses registers only, in common memory.
 2. **`CBAR` writes.** The custom startup sets `CBAR` to `0xF0` and leaves it. A later write changes the fetch address of the next instruction. The stock `+scz180` value `$E0` is an 8KB common area.
-3. **Serial budget versus priority.** ASCI is the lowest internal source. The architectural holding register is one byte, and the Z8S180 adds a 4-byte receive FIFO. The scheduler tick is PRT0. It clears the timer and executes `EI` before the ready-list walk. DMA, CSI/O, and INT0 have the same duty. The acceptance test is a flood on both ports, and it comes after a serial baseline that has no tick.
+3. **Serial budget versus priority.** ASCI is the lowest internal source. The architectural holding register is one byte, and the Z8S180 adds a 4-byte receive FIFO. The scheduler tick is PRT0. It clears the timer, loads the kernel stack, sets `in_kernel`, and only then enables interrupts. The ready-list walk runs with interrupts on (`docs/ei-landing.md`). DMA, CSI/O, and INT0 have the same duty. The acceptance test is a flood on both ports, and it comes after a serial baseline that has no tick.
 4. **Burst DMA.** The CP/M warm boot stops the CPU until DMA0 finishes. A second live console overruns during that copy. Cycle-steal lands in the console-personality increment.
 5. **Kernel-mode entry.** An interrupt during the decision that stores SP into the current TCB replaces the task stack with the kernel stack. `in_kernel` selects the entry that does not store it. The test fires a serial interrupt inside the decision.
 6. **Lost wakeup.** A byte that arrives after the task has decided the ring is empty, and before the decision looks, has to set `asci0_rx_wake` or `asci1_rx_wake`. The block path rechecks that flag before it switches away.
@@ -583,7 +585,7 @@ Host commands already green, cited so a later run can see a regression:
 
 **Increment 0. Bench inventory. No code.**
 
-Record the CPU part marking and speed grade, the flash part and its speed, the oscillator, the serial-cable wiring, and which card is on the bench. The doubled clock is a go only if the CPU is not a 20 MHz part. `/RTS0` on the console connector is a yes or a no in the bench record. This increment is the one that cannot move to the host.
+Record the CPU part marking and speed grade, the flash part and its speed, the oscillator, the serial-cable wiring, and which card is on the bench. The doubled clock is a go only on a confirmed 33 MHz or faster part. An unread grade or a 20 MHz part is NO-GO. This tree has no image with the doubler left off, so a 20 MHz part is unsupported in v1. `/RTS0` on the console connector is a yes or a no in the bench record. This increment is the one that cannot move to the host.
 
 **Increment 1. Clock, memory, serial smoke.**
 
@@ -672,7 +674,7 @@ Silicon: `DIR` and a small file copy on A:, then the flood. A long directory on 
 - A capability system, seL4 reply objects, scheduling-context budgets, Unix processes, fork, or FUZIX binary compatibility. RST `0x30` stays reserved and unused. The five-point essence is in scope. The protection machinery is not.
 - Demand paging, protection domains, or growing Common Area 1.
 - CP/M 3.
-- Dropping the SC131 back to 18.432 MHz as a design choice. The target is the doubled clock. A 20 MHz marking keeps the crystal. A 70 ns part that mis-fetches gets another memory wait.
+- Dropping the SC131 back to 18.432 MHz as a design choice. The target is the doubled clock. A 20 MHz marking would keep the crystal, and v1 does not ship that image, so a 20 MHz part is unsupported here. A 70 ns part that mis-fetches gets another memory wait.
 - Linking FatFs as the first filesystem. Mini-FAT is that filesystem. The four YAZ180 host files are not the drive model.
 - Translating `ff.c`, `diskio_sd.c`, `cpm22bdos.asm`, `fatfs.asm`, or `asm_sd_*` into a different language.
 - Adopting the FreeRTOS product (timer task, eight priorities, stream buffers, event groups, `heap_3`) as the nucleus. The register switch and the list and queue shapes stay the references.

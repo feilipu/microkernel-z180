@@ -186,7 +186,7 @@ def ioint(key):
 
 need(io.get("RLDR") == "7199", f"RLDR {io.get('RLDR')}")
 need(io.get("CNTLB0") == "01", f"CNTLB0 {io.get('CNTLB0')}")
-need(io.get("CNTLB1") == "29", f"CNTLB1 {io.get('CNTLB1')}")
+need(io.get("CNTLB1") == "01", f"CNTLB1 {io.get('CNTLB1')}")
 need(ioint("HOST_OVRN0") == 0 and ioint("HOST_OVRN1") == 0,
      f"host overrun {io.get('HOST_OVRN0')} {io.get('HOST_OVRN1')}")
 need(ioint("DMODE") == 0, f"DMODE {io.get('DMODE')}")
@@ -199,7 +199,7 @@ if ccp is not None:
     need(ioint("DMA_BYTES") == expect_bytes,
          f"DMA_BYTES {io.get('DMA_BYTES')} expected {expect_bytes}")
 
-expect_echo = b" " * 8 + b"OKZ" + bytes([0x09]) + b"Hi\rQ"
+expect_echo = b" " * 8 + b"OKZ" + bytes([0x09]) + b"Hi\rQP"
 need(echo == expect_echo, f"echo {echo!r}")
 
 lines = [ln for ln in banner.splitlines() if ln != ""]
@@ -240,6 +240,16 @@ need(hx("F11") == 0x00 and hx("F1F") == 0xFF, f"status {merged.get('F11')} {merg
 need(hx("F6") == 0x00 and hx("F1") == ord("Q"), f"fn6/1 {merged.get('F6')} {merged.get('F1')}")
 need(hx("WFCB") == 0 and hx("WDMA") == 0x0080 and hx("WDRV") == 0 and hx("WCCP") == 0xC3,
      f"warm {merged.get('WFCB')} {merged.get('WDMA')} {merged.get('WDRV')} {merged.get('WCCP')}")
+need(hx("WGAP") >= 1, f"WGAP {merged.get('WGAP')}")
+need(hx("OVF") == 1, f"OVF {merged.get('OVF')}")
+need(hx("RST") == 7, f"RST {merged.get('RST')}")
+need(hx("NMI") == 1, f"NMI {merged.get('NMI')}")
+need(hx("TRAP") == 1, f"TRAP {merged.get('TRAP')}")
+need(hx("BIOS") == 1, f"BIOS {merged.get('BIOS')}")
+wboot_addr = syms.get("wboot")
+need(wboot_addr is not None and blob[wboot_addr] == 0xF3,
+     f"wboot {wboot_addr} does not begin with di")
+need(ioint("WBOOT_ARMED") == 1, f"WBOOT_ARMED {io.get('WBOOT_ARMED')}")
 need(hx("BDRV") == 5 and hx("BUSR") == 7 and hx("BDMA") == 0x2222 and hx("BMAG") == 0x5A,
      f"peer record {merged.get('BDRV')} {merged.get('BUSR')} {merged.get('BDMA')} {merged.get('BMAG')}")
 need(hx("BBLK") == 5 and hx("BUSRB") == 7 and hx("BDMAB") == 0x2222,

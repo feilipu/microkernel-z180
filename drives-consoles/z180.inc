@@ -10,6 +10,7 @@ defc RLDR0L             = 0xCE
 defc RLDR0H             = 0xCF
 defc TCR                = 0xD0
 defc IL                 = 0xF3
+defc ITC                = 0xF4
 defc CBR                = 0xF8
 defc BBR                = 0xF9
 defc CBAR               = 0xFA
@@ -119,6 +120,15 @@ defc FN_CONIN           = 5
 defc FN_CONOUT          = 6
 defc FN_DISK            = 7
 defc FN_YIELD           = 8
+; Block the disk thread until another FN_DISK is queued. The in-service
+; disk_waiter is left alone. The pair proof uses this to open a window
+; a lower-priority user can enter.
+defc FN_PAUSE           = 9
+; Stop the calling task. Warm boot and TRAP use this so one bank
+; exits and the others keep running.
+defc FN_KILL            = 10
+; Copy the COM at com_image into banks B and C and ready those tasks.
+defc FN_COM             = 11
 
 defc FRAME_BYTES        = 22
 defc FRAME_A            = 21
@@ -144,7 +154,5 @@ defc PORT_MARK          = 0x37
 defc PHASE_IDLE         = 0
 defc PHASE_FLOOD        = 2
 
-; The old request queue stays in the image so the list code is unchanged.
+; Waiters besides the one disk_waiter currently in service.
 defc Q_SLOTS            = 2
-defc FILE_BYTES         = 64
-defc Q_STRIDE           = 16

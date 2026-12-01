@@ -2,6 +2,13 @@
 ; Each task's FCB and DMA buffer live in its own bank.
 
 task_a:
+        ; A task can write IL. The resume path puts 0xE0 back before
+        ; the enable, so the next tick still vectors at the common table.
+        di
+        xor a
+        out0 (IL), a
+        ld c, FN_YIELD
+        call syscall
         ld c, 32
         ld e, 2
         ld d, 0
@@ -189,6 +196,31 @@ task_a:
         ld (copy_ok), a
         ld (cs_ok), a
 
+        ; Overlap one open from each console. The disk thread pauses
+        ; after accepting this call so task B can queue its own open.
+        ld a, 1
+        ld (pair_hold), a
+        ld (pair_go), a
+        ld hl, name_hello
+        call set_fcb
+        ld c, 15
+        ld de, fcb_work
+        call bdos_call
+        inc a
+        jp z, fail_h
+        ld a, (pair_seen)
+        or a
+        jp z, fail_h
+pair_wait_b:
+        ld a, (pair_b_ok)
+        or a
+        jr nz, pair_b_ready
+        call yield
+        jr pair_wait_b
+pair_b_ready:
+        ld a, 1
+        ld (pair_ok), a
+
         ld hl, name_temp
         call set_fcb
         ld c, 22
@@ -283,6 +315,63 @@ task_a:
         jp z, fail_j
         ld a, 1
         ld (cd_ok), a
+        di
+        call task_canary_addr
+        ld (hl), 0
+        ld a, 1
+        ld (canary_expect), a
+        call task_canary_check
+        ei
+        ld a, (ovf_ok)
+        or a
+        jp z, fail_h
+        call page_prove
+        ld a, 1
+        ld (trap_go), a
+trap_wait:
+        ld a, (trap_ok)
+        or a
+        jr nz, trap_done
+        call yield
+        jr trap_wait
+trap_done:
+        ld a, 1
+        ld (com_mode), a
+        ld (com_go), a
+        ld a, 6
+        out (PORT_PHASE), a
+com_wait_b:
+        ld a, (com_dead)
+        or a
+        jr nz, com_launch
+        call yield
+        jr com_wait_b
+com_launch:
+        ld c, FN_COM
+        call syscall
+com_wait_x:
+        ld a, (com_exits)
+        cp 3
+        jr z, com_done
+        call yield
+        jr com_wait_x
+com_done:
+        ld a, (com_b_ok)
+        or a
+        jp z, fail_z
+        ld a, (com_c_ok)
+        or a
+        jp z, fail_z
+        ld a, (com_b_stk)
+        cp BBR_B
+        jp nz, fail_z
+        ld a, (com_c_stk)
+        cp BBR_C
+        jp nz, fail_z
+        ld a, 1
+        ld (com_ok), a
+        xor a
+        ld (com_mode), a
         call report
         ld a, 1
         out (PORT_STOP), a
@@ -345,6 +434,22 @@ task_b:
         ld a, 3
         ld (b_phase), a
 b_count_lp:
+        ld a, (pair_go)
+        or a
+        jr z, b_count_body
+        ld a, (pair_b_ok)
+        or a
+        jr nz, b_count_body
+        ld hl, name_onlyb
+        call set_fcb
+        ld c, 15
+        ld de, fcb_work
+        call bdos_call
+        inc a
+        jp z, fail_b
+        ld a, 1
+        ld (pair_b_ok), a
+b_count_body:
         ld a, (a_phase)
         cp 4
         jr nc, b_dir
@@ -386,10 +491,22 @@ b_dir:
         ld a, 5
         ld (b_phase), a
 b_hang:
+        ld a, (com_go)
+        or a
+        jr z, b_hang_y
+        jp 0
+b_hang_y:
         call yield
         jr b_hang
 
 task_c:
+        ld a, (trap_go)
+        or a
+        jr z, task_c_spin
+        ld a, 0x80
+        out0 (ITC), a
+        jp 0
+task_c_spin:
         ld hl, c_count
         call inc_word
         call yield
@@ -425,6 +542,52 @@ fail_i:
 fail_j:
         ld e, 'J'
         jp nu_fail
+fail_z:
+        ld e, 'Z'
+        jp nu_fail
+
+; RST, BIOS, and NMI. TRAP is task C: ticks cannot raise the pin.
+page_prove:
+        rst $08
+        rst $10
+        rst $18
+        rst $20
+        rst $28
+        rst $30
+        rst $38
+        ld a, (rst_hits)
+        cp 7
+        jp nz, fail_z
+        ld hl, (1)
+        ld de, bios_wboot
+        or a
+        sbc hl, de
+        jp nz, fail_z
+        ld hl, (1)
+        ld de, 3
+        add hl, de
+        call call_hl
+        ld c, 'P'
+        ld hl, (1)
+        ld de, 9
+        add hl, de
+        call call_hl
+        ld hl, (1)
+        ld de, 36
+        add hl, de
+        call call_hl
+        cp 1
+        jp nz, fail_z
+        call 0x0066
+        ld a, (nmi_hits)
+        or a
+        jp z, fail_z
+        ld a, 1
+        ld (page_ok), a
+        ret
+
+call_hl:
+        jp (hl)
 
 bdos_call:
         call 0x0005
@@ -584,23 +747,15 @@ ce_lp:
 
 ck_hello:
         ld hl, 0x0080
-        ld de, 0
         ld b, 64
+        ld c, 0x5A
 ck_lp:
         ld a, (hl)
-        add a, e
-        ld e, a
-        ld a, d
-        adc a, 0
-        ld d, a
+        cp c
+        ret nz
+        inc c
         inc hl
         djnz ck_lp
-        ld a, d
-        cp 0x1E
-        ret nz
-        ld a, e
-        cp 0x60
-        ret nz
         ld a, (0x00C0)
         or a
         ret
@@ -688,6 +843,26 @@ report:
         ld hl, s_bonly
         call puts
         ld a, (bonly_ok)
+        call putdec8
+        ld hl, s_pair
+        call puts
+        ld a, (pair_ok)
+        call putdec8
+        ld hl, s_ovf
+        call puts
+        ld a, (ovf_ok)
+        call putdec8
+        ld hl, s_page
+        call puts
+        ld a, (page_ok)
+        call putdec8
+        ld hl, s_trap
+        call puts
+        ld a, (trap_ok)
+        call putdec8
+        ld hl, s_com
+        call puts
+        ld a, (com_ok)
         call putdec8
         ld a, 10
         call putc
@@ -796,4 +971,94 @@ s_cd:           defm " CD="
                 defb 0
 s_bonly:        defm " BONLY="
                 defb 0
+s_pair:         defm " PAIR="
+                defb 0
+s_ovf:          defm " OVF="
+                defb 0
+s_page:         defm " PAGE="
+                defb 0
+s_trap:         defm " TRAP="
+                defb 0
+s_com:          defm " COM="
+                defb 0
 s_pass:         defb 'P','A','S','S',10,0
+
+; Hand-assembled COM. Spawn copies these bytes to 0x0100, so every
+; address inside the image is 0x0100 plus the displacement from com_image.
+defc COM_MSG         = 0x0100 + com_msg - com_image
+defc COM_LINE        = 0x0100 + com_line - com_image
+
+com_image:
+        ld sp, CCP_ORG - 1
+        ld a, (0x005C)
+        or a
+        jp nz, com_bad
+        ld hl, CCP_ORG - 0x210
+        in0 a, (BBR)
+        ld (hl), a
+        ld c, FN_YIELD
+        call syscall
+        in0 a, (BBR)
+        ld b, a
+        ld a, (hl)
+        cp b
+        jp nz, com_bad
+        ld c, 10
+        ld de, COM_LINE
+        call 5
+        ld a, (COM_LINE + 1)
+        cp 1
+        jp nz, com_bad
+        ld a, (COM_LINE + 2)
+        cp 'Z'
+        jp nz, com_bad
+        ld c, 9
+        ld de, COM_MSG
+        call 5
+        ld hl, 1024
+com_kb:
+        push hl
+        ld c, 2
+        ld e, 'A'
+        call 5
+        pop hl
+        dec hl
+        ld a, h
+        or l
+        jr nz, com_kb
+        ; The last byte can still be sitting in the TX ring. Leaving
+        ; now kills the task before the ISR writes it to the port.
+        in0 a, (BBR)
+        cp BBR_B
+        jr z, com_drain_b
+com_drain_c:
+        ld a, (asci0TxCount)
+        or a
+        jr nz, com_drain_c
+        jr com_drained
+com_drain_b:
+        ld a, (asci1TxCount)
+        or a
+        jr nz, com_drain_b
+com_drained:
+        in0 a, (BBR)
+        cp BBR_B
+        jr z, com_mark_b
+        ld (com_c_stk), a
+        ld a, 1
+        ld (com_c_ok), a
+        jp 0
+com_mark_b:
+        ld (com_b_stk), a
+        ld a, 1
+        ld (com_b_ok), a
+        jp 0
+com_bad:
+        ld e, 'Q'
+        jp nu_fail
+com_msg:
+        defm "COM$"
+com_line:
+        defb 8, 0
+        defs 8, 0
+com_end:
