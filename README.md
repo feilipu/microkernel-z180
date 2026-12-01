@@ -1,3 +1,36 @@
+# Z180 microkernel for CP/M 2.2
+
+An interrupt-driven realtime nucleus for the Z8S180 that runs CP/M 2.2 programs: one dispatcher, banked memory, a single disk owner. Host-proven under emulation; hardware bring-up pending.
+
+## Why this exists
+
+Single-board Z180 machines (SC131, YAZ180) run one program per bank under ROM monitors or HBIOS today. CP/M 2.2 programs expect a whole machine each: their own page zero, their own TPA, BDOS at `CALL 5`. This kernel gives each program that whole machine — a private 60 KB bank with the same layout in every bank — while running one shared resident system underneath: one dispatcher, one disk server, serial consoles counted apart from memory banks. The model is MP/M II's (one resident OS, many banks, consoles ≠ banks) with a FreeRTOS-shaped switch and ready lists, fitted to a CPU with no memory protection and 4 KB of common memory. The full argument is `microkernel-z180-design.md`; the adversarial review it survived is `microkernel-z180-review.md`.
+
+## Hardware required
+
+- **Prototype: SC131** (Small Computer Central). Socketed DIL flash programmed out of circuit, 512 KB flash + 512 KB SRAM, SD card on the clocked serial port, two ASCI serial ports at 115200 8N1. Seven CP/M banks plus the system bank. The build targets the doubled 36.864 MHz clock with one memory wait — but only on a 33 MHz-rated part; read the CPU marking first (`docs/bench-inventory.md`).
+- **Later board: YAZ180** — 12 application banks, PPIDE disk instead of SD, plus APU and I2C servers waiting behind the two-console milestone. Not required before then.
+- **Bench:** serial console, SD card, chip puller, and the patience to read three part markings. Nothing in this tree burns hardware by itself; the first burn is `docs/first-burn.md`.
+
+## Sources and licences
+
+This tree is MIT (`LICENSE`). It builds on, and would not exist without:
+
+- **z88dk** — CRT, preambles, ASCI and CSI/O drivers, minifat, assembler and `z88dk-ticks` host proofs. What is linked versus adapted, and the opt-in target gaps filed upstream, are `docs/reuse.md` and `docs/z88dk-additions.md`.
+- **CPM-IDE** — the CP/M 2.2 BDOS this kernel presents, and mini-FAT, the behavior oracle and first disk backend. The BDOS contract it must meet is its `docs/bdos.md`.
+- **FreeRTOS (Z180 port)** — reference for the register switch and the list/queue shapes only; timers, heap, and the HBIOS gate stay out.
+- **FUZIX** — reference for the 60 KB/4 KB split and the map-kernel/map-process pattern only.
+- **seL4** — discipline reference (small nucleus, passive servers) only; no code.
+- **YAZ180 / YABIOS** — the bank plan, board rules, and MP/M personality this kernel will host later.
+
+Those trees carry their own licences; only the files in this repository are MIT. Absolute `/home/phillip/src/...` paths in build files point at the author's reference layout — see `docs/reuse.md` for the mapping and adjust to yours.
+
+## Status
+
+All nine software increments plus integration, restructure, toolchain, and section work are host-proven (`make check` green) and on the main line. What remains is the bench: inventory, first burn, and the soak tests only hardware can give. `docs/bench-inventory.md` is the next step.
+
+---
+
 # Z180 microkernel for the SC131
 
 A CP/M 2.2 machine on a Z8S180. The prototype board is the SC131. Its flash is a socketed DIL part, programmed out of circuit. The design target is a doubled clock and one memory wait, after the CPU marking is read (`microkernel-z180-design.md:3`).
