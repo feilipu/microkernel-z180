@@ -18,12 +18,15 @@ rm -f "$PROOF/model-banner.txt" "$PROOF/native-banner.txt" \
     "$BUILD/asm.err" "$PROOF/syms.env"
 
 python3 "$HERE/z88dk_adapt.py" "$BUILD"
+rm -f "$BUILD"/loader.bin "$BUILD"/loader_*.bin
 ( cd "$ROOT" && z88dk-z80asm -mz180 -b -m -s -I. -I../startup -I/home/phillip/src/z88dk/lib -Obuild loader.asm ) 2>"$BUILD/asm.err"
 if [ -s "$BUILD/asm.err" ]; then
     echo "assembler warnings or errors:" >&2
     cat "$BUILD/asm.err" >&2
     exit 1
 fi
+python3 "$REPO/mk/section_image.py" --build "$BUILD" --stem loader --length 0 \
+    --at code_bank0=0 --at code_common=0xF000
 
 BIN="$BUILD/loader.bin"
 MAP="$BUILD/loader.map"
@@ -142,6 +145,31 @@ def syms_of(text):
     return found
 
 syms = syms_of(map_path.read_text())
+
+def need_at(name, addr):
+    need(syms.get(name) == addr, f"{name} {syms.get(name)}")
+
+need_at("__code_bank0_head", 0)
+need_at("__code_common_head", 0xF000)
+need(syms.get("__code_user_head") == syms.get("__code_bank0_tail"),
+     f"code_user {syms.get('__code_user_head')} "
+     f"code_bank0 tail {syms.get('__code_bank0_tail')}")
+need(syms.get("app_image") == syms.get("sys_image_end"),
+     f"app_image {syms.get('app_image')} sys_image_end {syms.get('sys_image_end')}")
+need(syms.get("app_image_end", 0x10000) <= 0xF000,
+     f"app_image_end {syms.get('app_image_end')}")
+for name in ("loader_main", "bounce", "bbr_commit", "bbr_app", "bbr_back"):
+    addr = syms.get(name)
+    need(addr is not None and addr >= 0xF000, f"{name} {addr} below common")
+ca1_end = syms.get("ca1_end")
+need(ca1_end is not None and ca1_end <= 0xFFDE - 128, f"ca1_end {ca1_end}")
+live = []
+for name, addr in syms.items():
+    if name.startswith("__") and name.endswith("_size") and name != "__size" and addr:
+        sec = name[2:-5]
+        if sec not in ("code_bank0", "code_user", "code_common"):
+            live.append(sec)
+need(not live, "unexpected section " + ",".join(live))
 
 def phys(bbr, logical):
     page = (logical >> 12) & 0xF

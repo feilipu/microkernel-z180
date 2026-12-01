@@ -96,6 +96,31 @@ def at(name):
     need(name in syms, f"missing {name}")
     return syms.get(name)
 
+for name, addr in (
+    ("__code_reset_head", 0),
+    ("__bss_bank0_head", 0x200),
+    ("__bss_bank0_tail", 0x400),
+    ("__code_bank0_head", 0x400),
+    ("__data_asci0_rx_head", 0xF000),
+    ("__data_asci0_tx_head", 0xF100),
+    ("__data_asci1_rx_head", 0xF200),
+    ("__data_asci1_tx_head", 0xF300),
+    ("__code_common_head", 0xF380),
+    ("__data_canary_head", 0xFF5D),
+    ("__code_vectors_head", 0xFFE0),
+    ("__code_vectors_tail", 0x10000),
+):
+    got = syms.get(name)
+    need(got == addr, f"{name} {got}")
+cursor = syms.get("__code_bank0_tail")
+for name in ("code_lib", "code_driver", "code_clib", "code_l", "bss_compiler"):
+    head = syms.get(f"__{name}_head")
+    tail = syms.get(f"__{name}_tail")
+    need(head == cursor, f"{name} head {head} cursor {cursor}")
+    cursor = tail
+need(cursor is not None and cursor <= 0xF000, f"packed library ends {cursor}")
+need(syms.get("__code_common_tail", 0x10000) <= 0xFF5D, "code_common past the canary")
+
 for name in ("install_ei", "kmode_ei", "task_resume_ei", "resume_iret_ei", "idle_ei"):
     addr = at(name)
     if addr is not None:

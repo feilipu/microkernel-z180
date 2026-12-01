@@ -16,7 +16,7 @@ $(BUILD)/proof.bin: $(HERE)proof.asm $(HERE)nucleus.asm $(HERE)z180.inc \
 		$(HERE)disk.asm $(HERE)client.asm $(HERE)ramdisk.asm \
 		$(HERE)sdtime.asm $(HERE)sdconst.inc \
 		$(HERE)host/z88dk_adapt.py $(HERE)host/mkfat.py \
-		$(HERE)../mk/z88dk_link.py
+		$(HERE)../mk/z88dk_link.py $(HERE)../mk/section_image.py
 	mkdir -p $(BUILD)
 	python3 $(HERE)host/z88dk_adapt.py $(BUILD)
 	python3 $(HERE)../mk/z88dk_link.py --set disk --here $(HERE) --build $(BUILD) --ceiling 0xF000

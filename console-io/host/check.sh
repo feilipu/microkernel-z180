@@ -6,6 +6,7 @@ set -eu
 
 HERE=$(dirname "$(readlink -f "$0")")
 ROOT=$(dirname "$HERE")
+REPO=$(dirname "$ROOT")
 PROOF_ROOT="${PROOF_ROOT:-/home/phillip/firstmate/data/mk-restructure}"
 BUILD="$PROOF_ROOT/console-io/build"
 PROOF="$PROOF_ROOT/console-io"
@@ -16,12 +17,23 @@ rm -f "$PROOF/banner.txt" "$PROOF/ticks.err" "$PROOF/host-io.txt" \
     "$PROOF/echo.bin" "$PROOF/progress.txt" "$BUILD/asm.err"
 
 python3 "$HERE/z88dk_adapt.py" "$BUILD"
+rm -f "$BUILD"/proof.bin "$BUILD"/proof_*.bin
 ( cd "$ROOT" && z88dk-z80asm -mz180 -b -m -s -I. -I"$BUILD" -O"$BUILD" proof.asm ) 2>"$BUILD/asm.err"
 if [ -s "$BUILD/asm.err" ]; then
     echo "assembler warnings or errors:" >&2
     cat "$BUILD/asm.err" >&2
     exit 1
 fi
+python3 "$REPO/mk/section_image.py" --build "$BUILD" --stem proof --length 65536 \
+    --at code_reset=0 --before code_reset=0x300 \
+    --at bss_bank0=0x300 --tail bss_bank0=0x436 \
+    --at data_asci0_rx=0xF000 --tail data_asci0_rx=0xF100 \
+    --at data_asci0_tx=0xF100 --tail data_asci0_tx=0xF180 \
+    --at data_asci1_rx=0xF200 --tail data_asci1_rx=0xF300 \
+    --at data_asci1_tx=0xF300 --tail data_asci1_tx=0xF380 \
+    --at code_common=0xF380 --before code_common=0xFF5D \
+    --at data_canary=0xFF5D --tail data_canary=0xFF5E \
+    --at code_vectors=0xFFE0 --tail code_vectors=0x10000
 
 BIN="$BUILD/proof.bin"
 MAP="$BUILD/proof.map"
@@ -73,6 +85,23 @@ for line in map_path.read_text().splitlines():
 def at(name):
     need(name in syms, f"missing {name}")
     return syms.get(name)
+
+for name, addr in (
+    ("__code_reset_head", 0),
+    ("__bss_bank0_head", 0x300),
+    ("__bss_bank0_tail", 0x436),
+    ("__data_asci0_rx_head", 0xF000),
+    ("__data_asci0_tx_head", 0xF100),
+    ("__data_asci1_rx_head", 0xF200),
+    ("__data_asci1_tx_head", 0xF300),
+    ("__code_common_head", 0xF380),
+    ("__data_canary_head", 0xFF5D),
+    ("__code_vectors_head", 0xFFE0),
+    ("__code_vectors_tail", 0x10000),
+):
+    got = syms.get(name)
+    need(got == addr, f"{name} {got}")
+need(syms.get("__code_common_tail", 0x10000) <= 0xFF5D, "code_common past the canary")
 
 for name in ("startup_ei", "kmode_ei", "task_resume_ei", "resume_iret_ei"):
     addr = at(name)

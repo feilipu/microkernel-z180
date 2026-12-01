@@ -17,10 +17,12 @@
         INCLUDE "z180.inc"
         INCLUDE "sdconst.inc"
 
-        ; code_reset, code_lib, and code_common. Library sections are
-        ; placed by mk/z88dk_link.py. The stock preambles are not linked:
-        ; docs/z88dk-additions.md preamble-mmu, preamble-timer,
-        ; preamble-device-init.
+        ; The stock preambles are not linked. docs/z88dk-additions.md
+        ; preamble-mmu, preamble-timer, preamble-device-init.
+        ; code_lib, code_driver, code_clib, code_l, and bss_compiler
+        ; are introduced here with no ORG so the published objects
+        ; append after code_bank0. mk/z88dk_link.py lists this file
+        ; first. It does not assign those origins.
 
         SECTION code_reset
         ORG 0
@@ -43,27 +45,49 @@ start:
         im 2
         jp proof_main
 
-        defs CODE_ORIGIN - $, 0
+        SECTION bss_bank0
+        ORG KDATA
 
-        SECTION code_lib
+        defs CODE_ORIGIN - KDATA
+
+        SECTION code_bank0
         ORG CODE_ORIGIN
 
 ; Bank-resident disk server. The copy places this in both banks.
-; mini-FAT and CSI/O are the z88dk objects linked by mk/z88dk_link.py.
+; mini-FAT and CSI/O follow in the sections named below.
         INCLUDE "ramdisk.asm"
         INCLUDE "sdtime.asm"
         INCLUDE "disk.asm"
         INCLUDE "client.asm"
 
-        SECTION code_common
+        SECTION code_lib
+        SECTION code_driver
+        SECTION code_clib
+        SECTION code_l
+        SECTION bss_compiler
+
+        SECTION data_asci0_rx
         ORG CA1_ORIGIN
 
 asci0RxBuffer:  defs 0x100, 0
+
+        SECTION data_asci0_tx
+        ORG CA1_ORIGIN + 0x100
+
 asci0TxBuffer:  defs 0x080, 0
-        ; $ is the offset in this section. The ORG is applied at link time.
-        defs (0xF200 - CA1_ORIGIN) - $, 0
+
+        SECTION data_asci1_rx
+        ORG CA1_ORIGIN + 0x200
+
 asci1RxBuffer:  defs 0x100, 0
+
+        SECTION data_asci1_tx
+        ORG CA1_ORIGIN + 0x300
+
 asci1TxBuffer:  defs 0x080, 0
+
+        SECTION code_common
+        ORG CA1_ORIGIN + 0x380
 
         INCLUDE "asci.inc"
         INCLUDE "nucleus.asm"
@@ -345,10 +369,14 @@ frame_bbr:      defb 0
 
 common_code_end:
 
-        defs (KERNEL_CANARY - CA1_ORIGIN) - $, 0
+        SECTION data_canary
+        ORG KERNEL_CANARY
+
         defb CANARY_KERNEL
 
-        defs (VEC_BASE - CA1_ORIGIN) - $, 0
+        SECTION code_vectors
+        ORG VEC_BASE
+
         defw spur_isr
         defw spur_isr
         defw prt0_isr
@@ -365,4 +393,3 @@ common_code_end:
         defw spur_isr
         defw spur_isr
         defw spur_isr
-        defs (0x10000 - CA1_ORIGIN) - $, 0

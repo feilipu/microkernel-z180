@@ -5,6 +5,7 @@ set -eu
 
 HERE=$(dirname "$(readlink -f "$0")")
 ROOT=$(dirname "$HERE")
+REPO=$(dirname "$ROOT")
 PROOF_ROOT="${PROOF_ROOT:-/home/phillip/firstmate/data/mk-restructure}"
 BUILD="$ROOT/build"
 PROOF="$PROOF_ROOT/kernel-switch"
@@ -15,12 +16,21 @@ mkdir -p "$BUILD" "$PROOF"
 rm -f "$PROOF/banner.txt" "$PROOF/ticks.err" "$BUILD/asm.err"
 
 # Source path stays relative so -O does not mirror an absolute prefix.
+rm -f "$BUILD"/proof.bin "$BUILD"/proof_*.bin
 ( cd "$ROOT" && z88dk-z80asm -mz180 -b -m -s -I. -Obuild proof.asm ) 2>"$BUILD/asm.err"
 if [ -s "$BUILD/asm.err" ]; then
     echo "assembler warnings or errors:" >&2
     cat "$BUILD/asm.err" >&2
     exit 1
 fi
+python3 "$REPO/mk/section_image.py" --build "$BUILD" --stem proof --length 65536 \
+    --at code_reset=0 --before code_reset=0x200 \
+    --at bss_bank0=0x200 --tail bss_bank0=0x208 \
+    --at code_common=0xF000 --before code_common=0xFBFF \
+    --at code_vec_a=0xFC00 --tail code_vec_a=0xFC02 \
+    --at code_vec_b=0xFD00 --tail code_vec_b=0xFD02 \
+    --at data_canary=0xFF5D --tail data_canary=0xFF5E \
+    --at code_vectors=0xFFE0 --tail code_vectors=0x10000
 
 BIN="$BUILD/proof.bin"
 MAP="$BUILD/proof.map"
@@ -65,6 +75,21 @@ for line in map_path.read_text().splitlines():
 
 def at(name):
     return syms.get(name)
+
+for name, addr in (
+    ("__code_reset_head", 0),
+    ("__bss_bank0_head", 0x200),
+    ("__bss_bank0_tail", 0x208),
+    ("__code_common_head", 0xF000),
+    ("__code_vec_a_head", 0xFC00),
+    ("__code_vec_b_head", 0xFD00),
+    ("__data_canary_head", 0xFF5D),
+    ("__code_vectors_head", 0xFFE0),
+    ("__code_vectors_tail", 0x10000),
+):
+    need(syms.get(name) == addr, f"{name} {syms.get(name):#x}" if syms.get(name) is not None else f"{name} missing")
+need(syms.get("__code_reset_tail", 0x10000) <= 0x200, "code_reset meets bss")
+need(syms.get("__code_common_tail", 0x10000) < 0xFC00, "code_common meets vec_a")
 
 need(len(blob) == 65536, f"image {len(blob)} bytes")
 for name in ("yield", "yield_bbr_system", "yield_kernel_sp", "yield_flag_set",

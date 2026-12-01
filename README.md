@@ -61,7 +61,7 @@ The machine described by the diagram is `drives-consoles/`. When an earlier dire
 | CPM-IDE line ranges that are copied | `drives-consoles/host/z88dk_adapt.py` `BDOS_RANGES` and the disk ranges under it |
 | FAT image the proof mounts | `drives-consoles/host/mkfat.py` |
 
-Common memory in the full image starts at `0xF000`: the rings, then `asci.inc`, then `drives-consoles/nucleus.asm` (`drives-consoles/proof.asm:61–69`). `BANK_0` below the stub includes `ramdisk.asm`, `bdos_disk.inc`, `disk.asm`, `spawn.asm`, and `tasks.asm` (`drives-consoles/proof.asm:45–49`). `mk/z88dk_link.py` places the z88dk classic minifat objects after that bank code and below the stub. The per-bank stub is `drives-consoles/bdos.asm`, included so that it ends at `0xF000`.
+Common memory in the full image starts at `0xF000`: the rings, then `asci.inc`, then `drives-consoles/nucleus.asm` (`drives-consoles/proof.asm:66–89`). `BANK_0` code at `0x0400` includes `ramdisk.asm`, `bdos_disk.inc`, `disk.asm`, `spawn.asm`, and `tasks.asm` (`drives-consoles/proof.asm:47–54`). Published minifat follows that code because `proof.asm` introduces `code_lib` and `bss_compiler` with no `ORG`, and `mk/z88dk_link.py` lists `proof.asm` first. The per-bank stub is `drives-consoles/bdos.asm` in `code_bdos`, placed so it ends at `0xF000`. The section table is `docs/sections.md`.
 
 ## Layers
 
@@ -84,24 +84,24 @@ Common Area 1 is the top 4 KB, `CBAR = 0xF0`, logical `0xF000`–`0xFFFF` (`micr
 
 The stock `+scz180` startup writes `CBAR = 0xE0`. This tree links a custom block that writes `CBAR = 0xF0` (`microkernel-z180-design.md:19`, `microkernel-z180-design.md:196`).
 
-The host proof of the card is `disk-filesystem`: `sdtime.asm` plus the linked +scz180 CSI/O sources (`disk-filesystem/proof.asm:52–54`, `mk/z88dk_link.py:43–50`). The `drives-consoles` image links `ramdisk.asm` as the sector backend (`drives-consoles/proof.asm:45`) and links the minifat subset the BDOS calls (`mk/z88dk_link.py:53–60`).
+The host proof of the card is `disk-filesystem`: `sdtime.asm` plus the linked +scz180 CSI/O sources (`disk-filesystem/proof.asm:58–59`, `mk/z88dk_link.py:55–69`). The `drives-consoles` image links `ramdisk.asm` as the sector backend (`drives-consoles/proof.asm:50`) and links the minifat subset the BDOS calls (`mk/z88dk_link.py:71–78`).
 
 ## Tools
 
 The proofs call these programs by name:
 
 - `z88dk-z80asm` (`startup/Makefile:3`, and the same variable in each later Makefile)
-- `z88dk-ticks` (`startup/host/check.sh:10`)
+- `z88dk-ticks` (`startup/host/check.sh:11`)
 - `python3` (`bank-loader/host/check.sh:20`, the later adapt scripts, and `mk/z88dk_link.py`)
 
 The build reads two trees, both by absolute path:
 
-- `/home/phillip/src/z88dk` (`bank-loader/Makefile:7`, `bank-loader/host/z88dk_adapt.py:18`, `mk/z88dk_link.py:21`)
+- `/home/phillip/src/z88dk` (`bank-loader/Makefile:7`, `bank-loader/host/z88dk_adapt.py:18`, `mk/z88dk_link.py:30`)
 - `/home/phillip/src/CPM-IDE` (`cpm-personality/host/z88dk_adapt.py:193`, `drives-consoles/host/z88dk_adapt.py:224`)
 
 Card-wait constants are `disk-filesystem/sdconst.inc`. The file list `mk/z88dk_link.py` passes to the assembler is also the list in `docs/z88dk-additions.md`.
 
-`startup`, `bank-loader`, `kernel-switch`, and `interrupt-entry` assemble into `<component>/build/` (`startup/Makefile:5`). `tick-scheduler` through `drives-consoles` assemble into `/home/phillip/firstmate/data/mk-restructure/<component>/build` (`tick-scheduler/Makefile:8`, `console-io/Makefile:8`, `cpm-personality/Makefile:10`, `disk-filesystem/Makefile:9`, `drives-consoles/Makefile:9`). `PROOF_ROOT` overrides that directory (`Makefile:11–12`). Each `host/check.sh` writes its banner and ticks log under the same root (`startup/host/check.sh:9`, and the `PROOF=` line at the top of each later `check.sh`).
+`startup`, `bank-loader`, `kernel-switch`, and `interrupt-entry` assemble into `<component>/build/` (`startup/Makefile:5`). `tick-scheduler` through `drives-consoles` assemble into `/home/phillip/firstmate/data/mk-restructure/<component>/build` (`tick-scheduler/Makefile:8`, `console-io/Makefile:8`, `cpm-personality/Makefile:10`, `disk-filesystem/Makefile:9`, `drives-consoles/Makefile:9`). `PROOF_ROOT` overrides that directory (`Makefile:11–12`). Each `host/check.sh` writes its banner and ticks log under the same root (`startup/host/check.sh:10`, and the `PROOF=` line at the top of each later `check.sh`).
 
 ## Build everything and run every proof
 

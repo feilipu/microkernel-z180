@@ -52,6 +52,9 @@ defc __ASCI0_RX_SIZE    = 0x100
 defc __ASCI0_TX_SIZE    = 0x80
 defc STAT0_TIE          = 0x01
 
+        ; sys_image is the BANK_0 copy. app_image is the user-bank copy.
+        ; Both start in the flash window. The copier is code_common.
+        SECTION code_bank0
         ORG 0
 
 sys_image:
@@ -177,6 +180,8 @@ sys_page1:
         defb 0x10, 0x01, 0x11, 0x21
 sys_image_end:
 
+        SECTION code_user
+
 app_image:
 app_entry:
         ld a, MARK_APP
@@ -194,7 +199,8 @@ app_text:
         defs 16, 0x3B
 app_image_end:
 
-        defs CA1_ORIGIN - $, 0
+        SECTION code_common
+        ORG CA1_ORIGIN
 
 ; The rest of the image is Common Area 1. BBR writes below are fetched
 ; from this area, so the bank switch does not take the next opcode from
@@ -641,18 +647,15 @@ defc asm_asci0_need = asm_asci0_init
 
 ca1_end:
 
+        ; Same-section checks. An ASSERT sees a label as the section
+        ; offset, so a common-area label is not yet CA1_ORIGIN plus
+        ; that offset. The host proof checks those absolute addresses
+        ; from the map, including app_image at the end of code_bank0.
         ASSERT (sys_image == 0)
         ASSERT (sys_image_end <= WINDOW_END)
-        ASSERT (app_image >= sys_image_end)
-        ASSERT (app_image_end <= WINDOW_END)
         ASSERT (app_image_end - app_image > BOUNCE_MAX)
         ASSERT (sys_image_end - sys_image > BOUNCE_MAX)
-        ASSERT (bounce >= CA1_ORIGIN)
         ASSERT (bounce_end == bounce + BOUNCE_MAX)
-        ASSERT (ca1_end <= STACK_TOP - STACK_BYTES)
+        ASSERT (ca1_end <= (STACK_TOP - STACK_BYTES) - CA1_ORIGIN)
         ASSERT (bbr_reset < CA1_ORIGIN)
-        ASSERT (bbr_commit >= CA1_ORIGIN)
-        ASSERT (bbr_app >= CA1_ORIGIN)
-        ASSERT (bbr_back >= CA1_ORIGIN)
-        ASSERT (loader_main >= CA1_ORIGIN)
         ASSERT (KEY_SUM == 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8)

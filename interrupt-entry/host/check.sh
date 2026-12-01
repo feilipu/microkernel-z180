@@ -6,6 +6,7 @@ set -eu
 
 HERE=$(dirname "$(readlink -f "$0")")
 ROOT=$(dirname "$HERE")
+REPO=$(dirname "$ROOT")
 PROOF_ROOT="${PROOF_ROOT:-/home/phillip/firstmate/data/mk-restructure}"
 BUILD="$ROOT/build"
 PROOF="$PROOF_ROOT/interrupt-entry"
@@ -14,12 +15,19 @@ TICKS=z88dk-ticks
 mkdir -p "$BUILD" "$PROOF"
 rm -f "$PROOF/banner.txt" "$PROOF/ticks.err" "$PROOF/host-io.txt" "$BUILD/asm.err"
 
+rm -f "$BUILD"/proof.bin "$BUILD"/proof_*.bin
 ( cd "$ROOT" && z88dk-z80asm -mz180 -b -m -s -I. -Obuild proof.asm ) 2>"$BUILD/asm.err"
 if [ -s "$BUILD/asm.err" ]; then
     echo "assembler warnings or errors:" >&2
     cat "$BUILD/asm.err" >&2
     exit 1
 fi
+python3 "$REPO/mk/section_image.py" --build "$BUILD" --stem proof --length 65536 \
+    --at code_reset=0 --before code_reset=0x200 \
+    --at bss_bank0=0x200 --tail bss_bank0=0x204 \
+    --at code_common=0xF000 --before code_common=0xFF5C \
+    --at data_canary=0xFF5D --tail data_canary=0xFF5E \
+    --at code_vectors=0xFFE0 --tail code_vectors=0x10000
 
 BIN="$BUILD/proof.bin"
 MAP="$BUILD/proof.map"
@@ -105,6 +113,20 @@ for line in map_path.read_text().splitlines():
 def at(name):
     need(name in syms, f"missing {name}")
     return syms.get(name)
+
+for name, addr in (
+    ("__code_reset_head", 0),
+    ("__bss_bank0_head", 0x200),
+    ("__bss_bank0_tail", 0x204),
+    ("__code_common_head", 0xF000),
+    ("__data_canary_head", 0xFF5D),
+    ("__code_vectors_head", 0xFFE0),
+    ("__code_vectors_tail", 0x10000),
+):
+    got = syms.get(name)
+    need(got == addr, f"{name} {got}")
+need(syms.get("__code_reset_tail", 0x10000) <= 0x200, "code_reset meets bss")
+need(syms.get("__code_common_tail", 0x10000) < 0xFF5D, "code_common meets the canary")
 
 order = ["task_entry_sp", "task_entry_flag", "tick_enable", "kmode_ei", "kmode_ei2",
          "task_resume_ei", "startup_ei"]

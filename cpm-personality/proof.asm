@@ -10,6 +10,11 @@
 ;   CCP_ORG-0xEFFF  per-bank CCP plus the BDOS stub and the 611-byte block.
 ;   0xF000-0xFFFF   common area. One physical copy.
 ;
+; Ready lists and TCBs are written in the system bank at the same
+; logical addresses as code_task. They are not a section: a second
+; section there would overlap the per-bank program. User banks keep
+; the program. The system bank overwrites it after the copy.
+;
 ; Task A (BBR 0x90, ASCI0) runs functions 1, 2, 6, 9, 10, 11, 12 and
 ; the drive, user, and DMA calls. Task B (BBR 0xA0, ASCI1) keeps its
 ; own drive, user, and DMA. Warm boot recopies ccp..0xF000 with
@@ -18,6 +23,7 @@
         INCLUDE "z180.inc"
         INCLUDE "bank.inc"
 
+        SECTION code_reset
         ORG 0
 
 start:
@@ -38,13 +44,17 @@ start:
         im 2
         jp proof_main
 
-        defs COM_ORIGIN - $, 0
+        SECTION code_user
+        ORG COM_ORIGIN
 
 ; The COM lives in the bank image. Warm boot does not copy below ccp,
-; so this program and its result record survive.
+; so this program and its result record survive. Bytes after this nop
+; through RES_ORIGIN are the stitch hole.
 
         nop
-        defs RES_ORIGIN - $, 0
+
+        SECTION data_user
+        ORG RES_ORIGIN
 
 res_magic:      defb 0
 res_drive:      defb 0
@@ -70,7 +80,8 @@ line_buf:       defb 8, 0
                 defs 8, 0
 msg_ok:         defm "OK$"
 
-        defs 0x0300 - $, 0
+        SECTION code_task
+        ORG 0x0300
 
 ; C = function, DE = argument. Page zero is jp _cpm_bdos_fbase.
 task_a:
@@ -530,17 +541,33 @@ s_busrb:        defm " BUSRB="
 s_bdma2:        defm " BDMAB="
                 defb 0
 
-        defs CCP_ORG - $, 0
+        SECTION code_bdos
+        ORG CCP_ORG
 
         INCLUDE "bdos.asm"
 
-        defs CA1_ORIGIN - $, 0
+        SECTION data_asci0_rx
+        ORG CA1_ORIGIN
 
 asci0RxBuffer:  defs 0x100, 0
+
+        SECTION data_asci0_tx
+        ORG CA1_ORIGIN + 0x100
+
 asci0TxBuffer:  defs 0x080, 0
-        defs 0xF200 - $, 0
+
+        SECTION data_asci1_rx
+        ORG CA1_ORIGIN + 0x200
+
 asci1RxBuffer:  defs 0x100, 0
+
+        SECTION data_asci1_tx
+        ORG CA1_ORIGIN + 0x300
+
 asci1TxBuffer:  defs 0x080, 0
+
+        SECTION code_common
+        ORG CA1_ORIGIN + 0x380
 
         INCLUDE "asci.inc"
         INCLUDE "nucleus.asm"
@@ -897,10 +924,14 @@ frame_bbr:      defb 0
 
 common_code_end:
 
-        defs KERNEL_CANARY - $, 0
+        SECTION data_canary
+        ORG KERNEL_CANARY
+
         defb CANARY_KERNEL
 
-        defs VEC_BASE - $, 0
+        SECTION code_vectors
+        ORG VEC_BASE
+
         defw spur_isr
         defw spur_isr
         defw prt0_isr
@@ -917,4 +948,3 @@ common_code_end:
         defw spur_isr
         defw spur_isr
         defw spur_isr
-        defs 0x10000 - $, 0

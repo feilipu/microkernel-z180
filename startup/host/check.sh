@@ -4,6 +4,7 @@ set -eu
 
 HERE=$(dirname "$(readlink -f "$0")")
 ROOT=$(dirname "$HERE")
+REPO=$(dirname "$ROOT")
 PROOF_ROOT="${PROOF_ROOT:-/home/phillip/firstmate/data/mk-restructure}"
 BUILD="$ROOT/build"
 PROOF="$PROOF_ROOT/startup"
@@ -13,12 +14,17 @@ mkdir -p "$BUILD" "$PROOF"
 rm -f "$PROOF/host-io.txt" "$PROOF/banner.txt" "$PROOF/ticks.err" "$BUILD/asm.err"
 
 # Source path stays relative so -O does not mirror an absolute prefix.
+rm -f "$BUILD"/smoke.bin "$BUILD"/smoke_*.bin
 ( cd "$ROOT" && z88dk-z80asm -mz180 -b -m -s -I. -Obuild smoke.asm ) 2>"$BUILD/asm.err"
 if [ -s "$BUILD/asm.err" ]; then
     echo "assembler warnings or errors:" >&2
     cat "$BUILD/asm.err" >&2
     exit 1
 fi
+python3 "$REPO/mk/section_image.py" --build "$BUILD" --stem smoke --length 65536 \
+    --at code_boot=0 --before code_boot=0xEFFF \
+    --at bss_common=0xF000 \
+    --at code_vectors=0xFFE0 --tail code_vectors=0xFFF2
 
 BIN="$BUILD/smoke.bin"
 MAP="$BUILD/smoke.map"
@@ -64,6 +70,10 @@ for line in map_path.read_text().splitlines():
 need(syms.get("ca1_base") == 0xF000, f"ca1_base {syms.get('ca1_base')}")
 need(syms.get("vec_base") == 0xFFE0, f"vec_base {syms.get('vec_base')}")
 need(syms.get("code_end", 0x10000) < 0xF000, f"code_end {syms.get('code_end')}")
+need(syms.get("__code_boot_head") == 0, f"code_boot {syms.get('__code_boot_head')}")
+need(syms.get("__bss_common_head") == 0xF000, f"bss_common {syms.get('__bss_common_head')}")
+need(syms.get("__code_vectors_head") == 0xFFE0, f"code_vectors {syms.get('__code_vectors_head')}")
+need(syms.get("__code_vectors_tail") == 0xFFF2, f"vectors tail {syms.get('__code_vectors_tail')}")
 end = syms.get("ca1_data_end")
 need(end is not None, "ca1_data_end missing")
 free = None

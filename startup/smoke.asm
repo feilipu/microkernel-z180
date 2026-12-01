@@ -27,6 +27,8 @@
 
         INCLUDE "z180.inc"
 
+        ; Flash-resident program. BBR stays 0. This is not BANK_0.
+        SECTION code_boot
         ORG 0
 
 start:
@@ -607,7 +609,8 @@ hz_num: defb HZ_NUM_0, HZ_NUM_1, HZ_NUM_2, HZ_NUM_3
 
 code_end:
 
-        defs CA1_ORIGIN - $, 0
+        SECTION bss_common
+        ORG CA1_ORIGIN
 
 ca1_base:
 tick_count:     defw 0
@@ -634,7 +637,8 @@ mplicand:       defs 4
 sh_src:         defs 4
 ca1_data_end:
 
-        defs VEC_BASE - $, 0
+        SECTION code_vectors
+        ORG VEC_BASE
 
 vec_base:
         defw spur_isr
@@ -646,6 +650,5 @@ vec_base:
         defw spur_isr
         defw asci0_isr
         defw spur_isr
-        defs 0x10000 - $, 0
 
 defc CA1_FREE = STACK_TOP - STACK_BYTES - ca1_data_end

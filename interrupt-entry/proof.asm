@@ -15,6 +15,7 @@
 
         INCLUDE "z180.inc"
 
+        SECTION code_reset
         ORG 0
 
 start:
@@ -35,7 +36,13 @@ start:
         im 2
         jp proof_main
 
-        defs CA1_ORIGIN - $, 0
+        SECTION bss_bank0
+        ORG TCB1
+
+        defs 4
+
+        SECTION code_common
+        ORG CA1_ORIGIN
 
         INCLUDE "entry.asm"
 
@@ -752,10 +759,14 @@ pat_iy:         defw 0
 
 common_code_end:
 
-        defs KERNEL_CANARY - $, 0
+        SECTION data_canary
+        ORG KERNEL_CANARY
+
         defb CANARY_KERNEL
 
-        defs VEC_BASE - $, 0
+        SECTION code_vectors
+        ORG VEC_BASE
+
         defw spur_isr
         defw spur_isr
         defw prt0_isr
@@ -772,4 +783,3 @@ common_code_end:
         defw spur_isr
         defw spur_isr
         defw spur_isr
-        defs 0x10000 - $, 0

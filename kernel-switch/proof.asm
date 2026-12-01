@@ -21,6 +21,7 @@
 ; covers PHI_HZ * 60 T-states. host/check.sh refuses a shorter run.
 defc CHECKS_EACH = 230000
 
+        SECTION code_reset
         ORG 0
 
 start:
@@ -53,7 +54,13 @@ start:
 
         jp proof_main
 
-        defs CA1_ORIGIN - $, 0
+        SECTION bss_bank0
+        ORG TCB1
+
+        defs (TCB2 + TCB_SIZE) - TCB1
+
+        SECTION code_common
+        ORG CA1_ORIGIN
 
         INCLUDE "switch.asm"
 
@@ -696,16 +703,24 @@ pat_i:          defb 0
 
 common_code_end:
 
-        defs VEC_A - $, 0
+        SECTION code_vec_a
+        ORG VEC_A
+
         defw kernel_mode_isr
 
-        defs VEC_B - $, 0
+        SECTION code_vec_b
+        ORG VEC_B
+
         defw kernel_mode_isr
 
-        defs KERNEL_CANARY - $, 0
+        SECTION data_canary
+        ORG KERNEL_CANARY
+
         defb CANARY_KERNEL
 
-        defs VEC_BASE - $, 0
+        SECTION code_vectors
+        ORG VEC_BASE
+
 vec_base:
         defw kernel_mode_isr
         defw spur_isr
@@ -723,4 +738,3 @@ vec_base:
         defw spur_isr
         defw spur_isr
         defw spur_isr
-        defs 0x10000 - $, 0

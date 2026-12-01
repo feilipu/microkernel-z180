@@ -16,7 +16,7 @@ $(BUILD)/proof.bin: $(HERE)proof.asm $(HERE)nucleus.asm $(HERE)z180.inc \
 		$(HERE)disk.asm $(HERE)bdos.asm $(HERE)tasks.asm $(HERE)spawn.asm \
 		$(HERE)ramdisk.asm $(HERE)size.asm \
 		$(HERE)host/z88dk_adapt.py $(HERE)host/mkfat.py $(HERE)host/bank_org.py \
-		$(HERE)../mk/z88dk_link.py
+		$(HERE)../mk/z88dk_link.py $(HERE)../mk/section_image.py
 	mkdir -p $(BUILD)
 	python3 $(HERE)host/z88dk_adapt.py $(BUILD)
 	( cd $(HERE) && $(Z80ASM) -mz180 -b -m -s -I. -I$(BUILD) -O$(BUILD) size.asm )
