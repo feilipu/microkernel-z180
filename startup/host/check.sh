@@ -14,8 +14,30 @@ mkdir -p "$BUILD" "$PROOF"
 rm -f "$PROOF/host-io.txt" "$PROOF/banner.txt" "$PROOF/ticks.err" "$BUILD/asm.err"
 
 # Source path stays relative so -O does not mirror an absolute prefix.
+# The helper list matches startup/Makefile. +scz180's config_private.inc
+# selects l_z180_mulu_32_32x32, l_small_divu_32_32x32, and l_small_lsr_dehl.
+Z88DK=/home/phillip/src/z88dk
 rm -f "$BUILD"/smoke.bin "$BUILD"/smoke_*.bin
-( cd "$ROOT" && z88dk-z80asm -mz180 -b -m -s -I. -Obuild smoke.asm ) 2>"$BUILD/asm.err"
+( cd "$ROOT" && z88dk-z80asm -mz180 -b -m -s -I. \
+    -I"$Z88DK/libsrc/target/scz180/obj" -Obuild \
+    smoke.asm \
+    "$Z88DK/libsrc/math/integer/l_mulu_32_32x32.asm" \
+    "$Z88DK/libsrc/math/integer/z180/l_z180_mulu_32_32x32.asm" \
+    "$Z88DK/libsrc/math/integer/z180/l_z180_mulu_32_16x16.asm" \
+    "$Z88DK/libsrc/math/integer/l_divu_32_32x32.asm" \
+    "$Z88DK/libsrc/math/integer/small/l_small_divu_32_32x32.asm" \
+    "$Z88DK/libsrc/math/integer/l_divu_32_32x16.asm" \
+    "$Z88DK/libsrc/math/integer/small/l_small_divu_32_32x16.asm" \
+    "$Z88DK/libsrc/l/util/5-z80/long/l_lsr_dehl.asm" \
+    "$Z88DK/libsrc/l/util/5-z80/long/small/l_small_lsr_dehl.asm" \
+    "$Z88DK/libsrc/error/z80/error_divide_by_zero_mc.asm" \
+    "$Z88DK/libsrc/error/z80/error_edom_mc.asm" \
+    "$Z88DK/libsrc/error/z80/errno_mc.asm" \
+    "$Z88DK/libsrc/error/z80/error_mc.asm" \
+    "$Z88DK/libsrc/error/z80/_errno.asm" \
+    "$Z88DK/libsrc/error/z80/error_lznc.asm" \
+    "$Z88DK/libsrc/error/z80/error_znc.asm" \
+    ) 2>"$BUILD/asm.err"
 if [ -s "$BUILD/asm.err" ]; then
     echo "assembler warnings or errors:" >&2
     cat "$BUILD/asm.err" >&2

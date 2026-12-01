@@ -8,6 +8,8 @@ Generated fragments are build products. `.gitignore` covers every component `bui
 
 New. `startup/smoke.asm` is the smoke image. `startup/z180.inc` is the register file for that image (`startup/z180.inc:1–3`). The stock `+scz180` preamble is not linked (`startup/smoke.asm:3–7`). There is no adapt script. The three preamble gaps are `preamble-mmu`, `preamble-timer`, and `preamble-device-init` in `docs/z88dk-additions.md`.
 
+Reused, by passing the published sources to `z88dk-z80asm -mz180`. The include path adds `libsrc/target/scz180/obj` so the helpers see that target's `__CLIB_OPT_IMATH = 0` (`startup/Makefile:7–24`, `startup/host/check.sh:16–40`). The HZ product, the divide-by-64, and the quotient are the calls in the Arithmetic section.
+
 ## bank-loader
 
 Reused, through `bank-loader/host/z88dk_adapt.py`:
@@ -63,6 +65,30 @@ Reused. The ASCI generation and the BDOS disk half, plus the minifat subset that
 
 New. `drives-consoles/spawn.asm` accepts or refuses an image (`drives-consoles/spawn.asm:1–8`). `drives-consoles/tasks.asm` is the two consoles and the directory work (`drives-consoles/tasks.asm:1–2`). `drives-consoles/disk.asm` and `drives-consoles/bdos.asm` are this image's call path around the copied ROM. `drives-consoles/nucleus.asm` is the disk waiter and the per-port console block (`drives-consoles/nucleus.asm:1–4`).
 
+## Arithmetic
+
+One software multiply and one software divide lived in this tree. Both were in `startup/smoke.asm`, on the path that turns the measured loop count into `HZ`. They are calls now. Nothing else in the nine images was a multiply, divide, or variable shift.
+
+`startup/Makefile` and `startup/host/check.sh` assemble these files with `-mz180` and `-I` pointed at `/home/phillip/src/z88dk/libsrc/target/scz180/obj`. That directory's `config_private.inc` sets `__CLIB_OPT_IMATH` to 0 and `__CLIB_OPT_IMATH_SELECT` to 0, which is what a +scz180 program links.
+
+Replaced:
+
+- The 16-step shift-and-add `mul32_16` (32-bit memory multiplicand times HL). The call is `l_mulu_32_32x32` (`startup/smoke.asm:174–181`). With `__CLIB_OPT_IMATH = 0` on Z180 that name is `l_z180_mulu_32_32x32` (`libsrc/math/integer/l_mulu_32_32x32.asm`, `libsrc/math/integer/z180/l_z180_mulu_32_32x32.asm`). The body uses the `mlt` opcode. A 16-bit factor takes the half-width entry `l_z180_mulu_32_16x16` in `libsrc/math/integer/z180/l_z180_mulu_32_16x16.asm`. `LOOP_T` is 93. The iteration count does not fit in 16 bits, so the 32-bit entry runs.
+- Six one-bit memory shifts, which were the divide-by-64. The call is `l_lsr_dehl` with A = 6 (`startup/smoke.asm:182–183`). The selected body is `l_small_lsr_dehl` (`libsrc/l/util/5-z80/long/l_lsr_dehl.asm`, `libsrc/l/util/5-z80/long/small/l_small_lsr_dehl.asm`).
+- The 32-step restoring divider `div32`. The call is `l_divu_32_32x32` (`startup/smoke.asm:184–194` and the `100 / 3` check at `startup/smoke.asm:214–229`). The selected body is `l_small_divu_32_32x32` (`libsrc/math/integer/l_divu_32_32x32.asm`, `libsrc/math/integer/small/l_small_divu_32_32x32.asm`). A divisor that fits in 16 bits, including the 3 in the self-check, jumps to `l_small_divu_32_32x16` (`libsrc/math/integer/small/l_small_divu_32_32x16.asm`). The HZ divisor is the shifted product and does not fit in 16 bits, so the 32-bit loop runs.
+
+Those objects also reference a divide-by-zero tail and a shift-count tail. The link pulls them in. They are `libsrc/error/z80/error_divide_by_zero_mc.asm`, `error_edom_mc.asm`, `errno_mc.asm`, `error_mc.asm`, `_errno.asm`, `error_lznc.asm`, and `error_znc.asm`. This image does not take either tail. The self-check divisor is 3, the HZ divisor is the measured product, and the shift count is 6. `_errno` is the two-byte `bss_error` packed in the flash image (`docs/sections.md`).
+
+Kept. A helper does not fit:
+
+- Decimal digits. `pdec16` (`startup/smoke.asm:339`) and `putdec` (`disk-filesystem/proof.asm:298`, `drives-consoles/tasks.asm:720`) subtract 10000, then 1000, then 100, then 10. The quotient of each step is 0 through 9, and every banner field this tree prints is below 10000, so the first subtract fails once. `l_divu_16_16x16` (`libsrc/math/integer/l_divu_16_16x16.asm`) is a general division. One failing `sbc hl, de` is fewer T-states than the call and that routine. The printers also drop leading zeros and always emit the units digit. That is the banner text.
+- A constant factor of 16 or 32. `slot_addr` is the slot index times 16, four `add hl, hl` (`disk-filesystem/nucleus.asm:634–641`, `drives-consoles/nucleus.asm:832–839`). `cmp_ent` is the directory index times 32, five `add hl, hl` (`drives-consoles/tasks.asm:556–564`). The Z180 has no barrel shift. `l_lsl_hl` (`libsrc/l/util/5-z80/integer/l_lsl_hl.asm`) is a counted loop plus a call. The four or five adds are the instructions that loop would execute.
+- A hex nibble split. `phex8` and `puthex8` rotate four times (`startup/smoke.asm:321`, and the same four `rrca` in each later proof). That is not a variable shift.
+- `sbc hl, de` in the nucleus and the proofs compares two values or subtracts two tick counts. It is not a quotient.
+- Byte sums (the loader key, the RX sum, the directory checksum) add. They are not a multiply.
+- The CPM-IDE ranges copied into `cpm-personality` and `drives-consoles` keep that ROM's own arithmetic. The generated ASCI bodies keep the driver's. Neither is a second copy of a z88dk math helper.
+- The PRT reload and the baud divisor are constants in each component's `z180.inc`. The image does not divide at run time to make them.
+
 ## `.gitignore`
 
 Every component's in-tree build directory is ignored:
@@ -79,4 +105,4 @@ disk-filesystem/build/
 drives-consoles/build/
 ```
 
-Those nine lines are `.gitignore`. `startup`, `bank-loader`, `kernel-switch`, and `interrupt-entry` assemble into `<component>/build/` (`startup/Makefile:5`, `bank-loader/Makefile:6`, `kernel-switch/Makefile:5`, `interrupt-entry/Makefile:5`). `tick-scheduler`, `console-io`, `cpm-personality`, `disk-filesystem`, and `drives-consoles` assemble into `/home/phillip/firstmate/data/mk-restructure/<component>/build` (`tick-scheduler/Makefile:8`, `console-io/Makefile:8`, `cpm-personality/Makefile:10`, `disk-filesystem/Makefile:9`, `drives-consoles/Makefile:9`). The ignore lines for the last five cover a build that is pointed at `<component>/build/` inside the tree. The generated fragments (`page0.inc`, `asci.inc`, `bank.inc`, the `bdos_*.inc` copies, maps, and binaries) are written into whichever directory that build uses (`bank-loader/host/z88dk_adapt.py:3–5`, `console-io/host/z88dk_adapt.py:3–5`, `drives-consoles/host/z88dk_adapt.py:248–259`). `disk-filesystem/sdconst.inc` is a source file. Minifat and CSI/O objects are assembler output under that same build directory (`mk/z88dk_link.py:7–8`).
+Those nine lines are `.gitignore`. `startup`, `bank-loader`, `kernel-switch`, and `interrupt-entry` assemble into `<component>/build/` (`startup/Makefile:6`, `bank-loader/Makefile:6`, `kernel-switch/Makefile:5`, `interrupt-entry/Makefile:5`). `tick-scheduler`, `console-io`, `cpm-personality`, `disk-filesystem`, and `drives-consoles` assemble into `/home/phillip/firstmate/data/mk-restructure/<component>/build` (`tick-scheduler/Makefile:8`, `console-io/Makefile:8`, `cpm-personality/Makefile:10`, `disk-filesystem/Makefile:9`, `drives-consoles/Makefile:9`). The ignore lines for the last five cover a build that is pointed at `<component>/build/` inside the tree. The generated fragments (`page0.inc`, `asci.inc`, `bank.inc`, the `bdos_*.inc` copies, maps, and binaries) are written into whichever directory that build uses (`bank-loader/host/z88dk_adapt.py:3–5`, `console-io/host/z88dk_adapt.py:3–5`, `drives-consoles/host/z88dk_adapt.py:248–259`). `disk-filesystem/sdconst.inc` is a source file. Minifat and CSI/O objects are assembler output under that same build directory (`mk/z88dk_link.py:7–8`).

@@ -18,11 +18,15 @@ Flash-resident. `BBR` stays 0. This is not BANK_0.
 
 | Section | Head | Tail |
 | --- | --- | --- |
-| `code_boot` | `0x0000` | before `0xF000` (`0x0419` on this image) |
-| `bss_common` | `0xF000` | `ca1_data_end` (`0xF031`) |
+| `code_boot` | `0x0000` | `code_end` (`0x0321`) |
+| `code_math` | that tail | `0x044F` |
+| `code_l` | `0x044F` | `0x0463` |
+| `code_error` | `0x0463` | `0x0488` |
+| `bss_error` | `0x0488` | `0x048A` |
+| `bss_common` | `0xF000` | `ca1_data_end` (`0xF017`) |
 | `code_vectors` | `0xFFE0` | `0xFFF2` (9 words) |
 
-The image is 65536 bytes. Bytes after the nine vector words are the stitch hole.
+`code_math`, `code_l`, `code_error`, and `bss_error` have no `ORG`. `startup/smoke.asm` introduces them after `code_boot` and before the common-area `ORG`, so the z88dk integer helpers pack there. `code_clib` and `bss_clib` are introduced in that same run and are empty. `bss_error` is `_errno`, two bytes in the flash image. The divider writes it only for a zero divisor, and this image's divisors are not zero. The image is 65536 bytes. Bytes after the nine vector words are the stitch hole.
 
 ## bank-loader
 

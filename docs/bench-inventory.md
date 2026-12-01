@@ -10,7 +10,7 @@ The board the design names is the SC131 (`microkernel-z180-design.md:3`, `microk
 
 ## Clock go / no-go
 
-Read the CPU line first. The smoke image turns the doubler on (`startup/smoke.asm:45–50`). The doubled clock is a go only when the fitted CPU is not a 20 MHz part (`microkernel-z180-design.md:586`, `microkernel-z180-design.md:200`).
+Read the CPU line first. The smoke image turns the doubler on (`startup/smoke.asm:62–67`). The doubled clock is a go only when the fitted CPU is not a 20 MHz part (`microkernel-z180-design.md:586`, `microkernel-z180-design.md:200`).
 
 1. Power off. Lift the PLCC only if the marking is hidden; otherwise read it in the socket. The speed grade is the number after `Z8S180` on the top line.
 2. If that number is **20** (`Z8S18020VSC` or `Z8S18020VSG`): write **NO-GO**. Stop. Do not burn `startup/build/smoke.bin`. A 20 MHz part stays at the crystal (`microkernel-z180-design.md:375`, `microkernel-z180-design.md:562`). This tree has no image with the doubler left off.

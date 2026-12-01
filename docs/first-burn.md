@@ -1,8 +1,8 @@
 # First burn — startup smoke image
 
-Burn this only after `docs/bench-inventory.md` says **GO** and the oscillator can says 18.432 MHz. The image writes the doubler (`startup/smoke.asm:45–50`). A 20 MHz part does not get that image (`microkernel-z180-design.md:375`).
+Burn this only after `docs/bench-inventory.md` says **GO** and the oscillator can says 18.432 MHz. The image writes the doubler (`startup/smoke.asm:62–67`). A 20 MHz part does not get that image (`microkernel-z180-design.md:375`).
 
-The image is a custom startup. It writes `CBAR = 0xF0` once and leaves `BBR` at `0x00` so execution stays in flash (`startup/smoke.asm:1–9`, `startup/smoke.asm:52–56`). The stock `+scz180` block is not in the binary (`startup/host/check.sh:73–77`).
+The image is a custom startup. It writes `CBAR = 0xF0` once and leaves `BBR` at `0x00` so execution stays in flash (`startup/smoke.asm:1–9`, `startup/smoke.asm:69–73`). The stock `+scz180` block is not in the binary (`startup/host/check.sh:106–110`).
 
 ## Build the image
 
@@ -12,9 +12,9 @@ From the repository root, with `z88dk-z80asm` on `PATH`:
 make -C startup
 ```
 
-That writes `startup/build/smoke.bin` (`startup/Makefile:9–13`). The origin is 0 (`startup/smoke.asm:27`). The image is 65536 bytes because the vector table is padded through `0xFFFF` (`startup/smoke.asm:644–646`).
+That writes `startup/build/smoke.bin` (`startup/Makefile:30–37`). The origin is 0 (`startup/smoke.asm:44`). The image is 65536 bytes because the vector table is padded through `0xFFFF` (`startup/smoke.asm:518–530`).
 
-`make -C startup check` is the host proof of that same file (`startup/Makefile:15–16`). It does not talk to a programmer. Run it before you erase anything. Its last line is `PASS` (`startup/host/check.sh:121`).
+`make -C startup check` is the host proof of that same file (`startup/Makefile:39–40`). It does not talk to a programmer. Run it before you erase anything. Its last line is `PASS` (`startup/host/check.sh:154`).
 
 ## Known-good image
 
@@ -32,24 +32,24 @@ The design does not name a programmer model. Use the programmer you already use 
 
 ## What the terminal shows
 
-Port A, the ASCI0 FTDI connector. 115200 baud, 8 data bits, no parity, 1 stop bit (`microkernel-z180-design.md:379`). The divisor is `36864000 / 10 / 2 / 16` with `CNTLB` set to divide by 2 (`startup/z180.inc:53–54`, `startup/smoke.asm:96–97`).
+Port A, the ASCI0 FTDI connector. 115200 baud, 8 data bits, no parity, 1 stop bit (`microkernel-z180-design.md:379`). The divisor is `36864000 / 10 / 2 / 16` with `CNTLB` set to divide by 2 (`startup/z180.inc:53–54`, `startup/smoke.asm:113–114`).
 
-Lines end in LF (`0x0A`). The image does not send CR (`startup/smoke.asm:271–272`, `startup/smoke.asm:289–290`).
+Lines end in LF (`0x0A`). The image does not send CR (`startup/smoke.asm:280–281`, `startup/smoke.asm:298–299`).
 
-Power on. Two lines, then the CPU disables interrupts and halts (`startup/smoke.asm:194–196`, `startup/smoke.asm:570–572`). A quiet terminal after those two lines is the halt, which is the end of the image.
+Power on. Two lines, then the CPU disables interrupts and halts (`startup/smoke.asm:210–212`, `startup/smoke.asm:452–454`). A quiet terminal after those two lines is the halt, which is the end of the image.
 
 The fixed text is:
 
 ```
-CBAR=F0 CBR=F0 BBR=00 I=FF IL=E0 HZ=256 FREE=3885 LED=1 ITER=00030547
+CBAR=F0 CBR=F0 BBR=00 I=FF IL=E0 HZ=256 FREE=3911 LED=1 ITER=00030547
 OVRN=0 RX=64 SUM=2016
 ```
 
-`ITER=00030547` is the loop count from a `z88dk-ticks` run whose pass length is the emulator constant `LOOP_T = 93` (`startup/z180.inc:67–70`). The host checker requires `HZ=256`, `FREE=3885`, `LED=1`, and `OVRN=0 RX=64 SUM=2016`. It does not pin `ITER` (`startup/host/check.sh:80–85`). On the board, `HZ` is computed from the measured loops (`startup/smoke.asm:156–181`). A banner with `HZ=256` and the other fixed fields is the silicon pass for this image. `FREE` is 3885 for this source: `0xFFDE - 128 - 0xF031` (`startup/z180.inc:64–65`, `startup/smoke.asm:632`, `startup/smoke.asm:648`).
+`ITER=00030547` is the loop count from a `z88dk-ticks` run whose pass length is the emulator constant `LOOP_T = 93` (`startup/z180.inc:67–70`). The host checker requires `HZ=256`, `FREE=3911`, `LED=1`, and `OVRN=0 RX=64 SUM=2016`. It does not pin `ITER` (`startup/host/check.sh:113–118`). On the board, `HZ` is computed from the measured loops (`startup/smoke.asm:146–195`). A banner with `HZ=256` and the other fixed fields is the silicon pass for this image. `FREE` is 3911 for this source: `0xFFDE - 128 - 0xF017` (`startup/z180.inc:64–65`, `startup/smoke.asm:516`, `startup/smoke.asm:532`).
 
-`LED=1` is one toggle of port `0x0E` bit 2 before the banner (`startup/z180.inc:59–60`, `startup/smoke.asm:508–519`). The toggle happens every 128 ticks while the timer interrupt is still enabled, which is 0.5 s at 256 Hz. This image halts after the flood line, so the LED changes once and then holds.
+`LED=1` is one toggle of port `0x0E` bit 2 before the banner (`startup/z180.inc:59–60`, `startup/smoke.asm:396–401`). The toggle happens every 128 ticks while the timer interrupt is still enabled, which is 0.5 s at 256 Hz. This image halts after the flood line, so the LED changes once and then holds.
 
-A line that is only `MATH` is the divider self-check (`100 / 3` must be 33). That path prints `MATH` and stops before the banner (`startup/smoke.asm:198–224`). That is a software failure of this image, not a wait-state miss.
+A line that is only `MATH` is the divider self-check (`100 / 3` must be 33). That path prints `MATH` and stops before the banner (`startup/smoke.asm:214–233`). That is a software failure of this image, not a wait-state miss.
 
 ## Garbage banner
 
@@ -59,7 +59,7 @@ The shipped wait value is one memory wait and three I/O waits: `DCNTL_SMOKE = DC
 
 ## Fallback rebuild
 
-This edit is for the socket. It is not a commit, and it is not the image `make check` accepts. The host proof requires the log line `DCNTL=60` (`startup/host/check.sh:95`).
+This edit is for the socket. It is not a commit, and it is not the image `make check` accepts. The host proof requires the log line `DCNTL=60` (`startup/host/check.sh:128`).
 
 1. Power off. Put the known-good device back if the board is your only way to reach a terminal you still trust. You are about to assemble on the host, not on the board.
 2. In `startup/z180.inc`, add the bit the local header does not define, and point the smoke value at two waits:
@@ -71,7 +71,7 @@ defc DCNTL_SMOKE        = DCNTL_MWI1 | DCNTL_IWI1
 
    `0x80` is `DCNTL_MWI1` from the z88dk SC131 header. `DCNTL_IWI1` stays `0x20` (`startup/z180.inc:44`). Leave the comment trail honest: this value is two memory waits and three I/O waits.
 
-3. Leave the doubler writes in place. `startup/smoke.asm:47–50` still stores `CMR_X2` and `CCR_XTAL_X2`. Do not clear those registers.
+3. Leave the doubler writes in place. `startup/smoke.asm:64–67` still stores `CMR_X2` and `CCR_XTAL_X2`. Do not clear those registers.
 4. Rebuild the binary only:
 
 ```

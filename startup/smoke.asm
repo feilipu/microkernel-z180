@@ -17,7 +17,7 @@
 ; the instruction stream.
 ;
 ; Layout of the 4 KB common area:
-;   ca1_base .. ca1_data_end-1   counters, read-back, math workspace
+;   ca1_base .. ca1_data_end-1   counters and read-back
 ;   ca1_data_end .. STACK_TOP-STACK_BYTES-1
 ;                                free bytes printed in the banner
 ;   STACK_TOP-STACK_BYTES .. STACK_TOP-1
@@ -26,6 +26,18 @@
 ;   0xFFE0 .. 0xFFFF             IM2 table, I = 0xFF, IL = 0xE0
 
         INCLUDE "z180.inc"
+
+        ; HZ math. +scz180 sets __CLIB_OPT_IMATH = 0, so these names are
+        ; the Z180 MLT multiply and the small divider and shifter:
+        ;   libsrc/math/integer/l_mulu_32_32x32.asm
+        ;     -> libsrc/math/integer/z180/l_z180_mulu_32_32x32.asm
+        ;   libsrc/math/integer/l_divu_32_32x32.asm
+        ;     -> libsrc/math/integer/small/l_small_divu_32_32x32.asm
+        ;   libsrc/l/util/5-z80/long/l_lsr_dehl.asm
+        ;     -> libsrc/l/util/5-z80/long/small/l_small_lsr_dehl.asm
+        EXTERN l_mulu_32_32x32
+        EXTERN l_divu_32_32x32
+        EXTERN l_lsr_dehl
 
         ; Flash-resident program. BBR stays 0. This is not BANK_0.
         SECTION code_boot
@@ -159,29 +171,28 @@ meas_done:
         ld a, b
         ld (iter_save+3), a
 
-        ld hl, iter_save
-        ld de, mplicand
-        ld bc, 4
-        ldir
+        ; dehl = iter_save, dehl' = LOOP_T. Product comes back in dehl.
+        ld hl, (iter_save)
+        ld de, (iter_save+2)
+        exx
         ld hl, LOOP_T
-        call mul32_16
-        ld hl, prod
-        ld de, sh_src
-        ld bc, 4
-        ldir
-        ld b, 6
-shr_elapsed:
-        call shr32_sh
-        djnz shr_elapsed
-        ld hl, hz_num
-        ld de, dividend
-        ld bc, 4
-        ldir
-        ld hl, sh_src
-        ld de, divisor
-        ld bc, 4
-        ldir
-        call div32
+        ld de, 0
+        exx
+        call l_mulu_32_32x32
+        ld a, 6
+        call l_lsr_dehl
+        ; Divisor is in dehl. Park it, load the numerator, and swap so
+        ; dehl is the divisor and dehl' is the dividend.
+        push hl
+        push de
+        exx
+        pop de
+        pop hl
+        ld hl, (hz_num)
+        ld de, (hz_num+2)
+        exx
+        call l_divu_32_32x32
+        ld (hz_quot), hl
 
         call print_banner
 
@@ -201,26 +212,19 @@ flood_done:
         jp smoke_done
 
 ; 100 / 3 = 33. A wrong divider prints MATH and stops before the banner.
+; dehl = 3, dehl' = 100.
 math_self_check:
-        ld hl, math_n
-        ld de, dividend
-        ld bc, 4
-        ldir
-        ld hl, math_d
-        ld de, divisor
-        ld bc, 4
-        ldir
-        call div32
-        ld a, (quot+1)
-        or a
+        ld hl, 100
+        ld de, 0
+        exx
+        ld hl, 3
+        ld de, 0
+        call l_divu_32_32x32
+        ld a, d
+        or e
+        or h
         jr nz, math_bad
-        ld a, (quot+2)
-        or a
-        jr nz, math_bad
-        ld a, (quot+3)
-        or a
-        jr nz, math_bad
-        ld a, (quot)
+        ld a, l
         cp 33
         ret z
 math_bad:
@@ -251,7 +255,7 @@ print_banner:
         call phex8
         ld hl, s_hz
         call puts
-        ld hl, (quot)
+        ld hl, (hz_quot)
         call pdec16
         ld hl, s_free
         call puts
@@ -372,133 +376,6 @@ pdec_emit:
         pop hl
         ret
 
-; mplicand[4] * HL -> prod[4]
-mul32_16:
-        xor a
-        ld (prod), a
-        ld (prod+1), a
-        ld (prod+2), a
-        ld (prod+3), a
-        ld b, 16
-mul_bit:
-        srl h
-        rr l
-        push bc
-        push hl
-        jr nc, mul_shift
-        ld hl, prod
-        ld de, mplicand
-        ld b, 4
-        and a
-mul_add:
-        ld a, (de)
-        adc a, (hl)
-        ld (hl), a
-        inc hl
-        inc de
-        djnz mul_add
-mul_shift:
-        ld hl, mplicand
-        sla (hl)
-        inc hl
-        rl (hl)
-        inc hl
-        rl (hl)
-        inc hl
-        rl (hl)
-        pop hl
-        pop bc
-        djnz mul_bit
-        ret
-
-shr32_sh:
-        ld hl, sh_src+3
-        srl (hl)
-        dec hl
-        rr (hl)
-        dec hl
-        rr (hl)
-        dec hl
-        rr (hl)
-        ret
-
-div32:
-        xor a
-        ld (quot), a
-        ld (quot+1), a
-        ld (quot+2), a
-        ld (quot+3), a
-        ld (rem), a
-        ld (rem+1), a
-        ld (rem+2), a
-        ld (rem+3), a
-        ld b, 32
-div_bit:
-        push bc
-        ld hl, dividend
-        sla (hl)
-        inc hl
-        rl (hl)
-        inc hl
-        rl (hl)
-        inc hl
-        rl (hl)
-        ld hl, rem
-        rl (hl)
-        inc hl
-        rl (hl)
-        inc hl
-        rl (hl)
-        inc hl
-        rl (hl)
-        ld hl, quot
-        sla (hl)
-        inc hl
-        rl (hl)
-        inc hl
-        rl (hl)
-        inc hl
-        rl (hl)
-        call rem_lt_div
-        jr c, div_skip
-        ld hl, rem
-        ld de, divisor
-        ld b, 4
-        and a
-div_sub:
-        ld a, (de)
-        ld c, a
-        ld a, (hl)
-        sbc a, c
-        ld (hl), a
-        inc hl
-        inc de
-        djnz div_sub
-        ld a, (quot)
-        or 1
-        ld (quot), a
-div_skip:
-        pop bc
-        djnz div_bit
-        ret
-
-rem_lt_div:
-        ld hl, rem+3
-        ld de, divisor+3
-        ld b, 4
-rlt_loop:
-        ld a, (de)
-        cp (hl)
-        jr nz, rlt_diff
-        dec hl
-        dec de
-        djnz rlt_loop
-        and a
-        ret
-rlt_diff:
-        ccf
-        ret
-
 prt0_isr:
         push af
         push hl
@@ -603,11 +480,18 @@ s_sum:  defm " SUM="
 s_math: defm "MATH"
         defb 10, 0
 
-math_n: defb 100, 0, 0, 0
-math_d: defb 3, 0, 0, 0
 hz_num: defb HZ_NUM_0, HZ_NUM_1, HZ_NUM_2, HZ_NUM_3
 
 code_end:
+
+        ; Helpers have no ORG. Introducing the sections here packs them
+        ; after code_boot and before the common-area ORG.
+        SECTION code_clib
+        SECTION code_math
+        SECTION code_l
+        SECTION code_error
+        SECTION bss_clib
+        SECTION bss_error
 
         SECTION bss_common
         ORG CA1_ORIGIN
@@ -628,13 +512,7 @@ rb_il:          defb 0
 iter_save:      defs 4
 tick_mark:      defb 0
 flood_deadline: defb 0
-dividend:       defs 4
-divisor:        defs 4
-quot:           defs 4
-rem:            defs 4
-prod:           defs 4
-mplicand:       defs 4
-sh_src:         defs 4
+hz_quot:        defw 0
 ca1_data_end:
 
         SECTION code_vectors

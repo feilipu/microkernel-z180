@@ -134,7 +134,7 @@ The build reads two trees, both by absolute path:
 
 Card-wait constants are `disk-filesystem/sdconst.inc`. The file list `mk/z88dk_link.py` passes to the assembler is also the list in `docs/z88dk-additions.md`.
 
-`startup`, `bank-loader`, `kernel-switch`, and `interrupt-entry` assemble into `<component>/build/` (`startup/Makefile:5`). `tick-scheduler` through `drives-consoles` assemble into `/home/phillip/firstmate/data/mk-restructure/<component>/build` (`tick-scheduler/Makefile:8`, `console-io/Makefile:8`, `cpm-personality/Makefile:10`, `disk-filesystem/Makefile:9`, `drives-consoles/Makefile:9`). `PROOF_ROOT` overrides that directory (`Makefile:11–12`). Each `host/check.sh` writes its banner and ticks log under the same root (`startup/host/check.sh:10`, and the `PROOF=` line at the top of each later `check.sh`).
+`startup`, `bank-loader`, `kernel-switch`, and `interrupt-entry` assemble into `<component>/build/` (`startup/Makefile:6`). `tick-scheduler` through `drives-consoles` assemble into `/home/phillip/firstmate/data/mk-restructure/<component>/build` (`tick-scheduler/Makefile:8`, `console-io/Makefile:8`, `cpm-personality/Makefile:10`, `disk-filesystem/Makefile:9`, `drives-consoles/Makefile:9`). `PROOF_ROOT` overrides that directory (`Makefile:11–12`). Each `host/check.sh` writes its banner and ticks log under the same root (`startup/host/check.sh:10`, and the `PROOF=` line at the top of each later `check.sh`).
 
 ## Build everything and run every proof
 
@@ -152,28 +152,28 @@ One image, by itself:
 make -C drives-consoles check
 ```
 
-That target builds the image and runs `host/check.sh` (`startup/Makefile:15–16`, and the same `check: all` rule in each later Makefile). `host/check.sh` assembles again, so the proof is the build.
+That target builds the image and runs `host/check.sh` (`startup/Makefile:39–40`, and the same `check: all` rule in each later Makefile). `host/check.sh` assembles again, so the proof is the build.
 
 `make clean` removes each image's build directory (`Makefile:50–59`). For tick-scheduler through drives-consoles that directory is under `/home/phillip/firstmate/data/mk-restructure/`.
 
 ## What PASS looks like
 
-A proof has passed when `host/check.sh` exits 0. The script prints `FAIL` and exits 1 when any check misses (`startup/host/check.sh:117–122`). Later scripts do the same with their own `print("FAIL")` / `print("PASS")` pair, except disk-filesystem, whose success line is `MINIFAT_READ_OK` (`disk-filesystem/host/check.sh:208`), and drives-consoles, whose success line is `INC9_OK` (`drives-consoles/host/check.sh:207`).
+A proof has passed when `host/check.sh` exits 0. The script prints `FAIL` and exits 1 when any check misses (`startup/host/check.sh:149–154`). Later scripts do the same with their own `print("FAIL")` / `print("PASS")` pair, except disk-filesystem, whose success line is `MINIFAT_READ_OK` (`disk-filesystem/host/check.sh:208`), and drives-consoles, whose success line is `INC9_OK` (`drives-consoles/host/check.sh:207`).
 
-`z88dk-ticks` appends a cycle count as the last stdout line unless the command passes `-no-cycles`. startup and bank-loader pass `-no-cycles` (`startup/host/check.sh:33–34`, `bank-loader/host/check.sh:91–92`). The later images keep the count. The checker treats that last line as an integer and checks the program lines above it (`kernel-switch/host/check.sh:146–153`).
+`z88dk-ticks` appends a cycle count as the last stdout line unless the command passes `-no-cycles`. startup and bank-loader pass `-no-cycles` (`startup/host/check.sh:61–62`, `bank-loader/host/check.sh:91–92`). The later images keep the count. The checker treats that last line as an integer and checks the program lines above it (`kernel-switch/host/check.sh:146–153`).
 
 The banners below are the text the checker requires. Hex fields the checker parses are shown as they must match.
 
 ### startup
 
-The program prints two LF-terminated lines. The checker requires these substrings (`startup/host/check.sh:81–86`):
+The program prints two LF-terminated lines. The checker requires these substrings (`startup/host/check.sh:113–118`):
 
 ```
-CBAR=F0 CBR=F0 BBR=00 I=FF IL=E0 HZ=256 FREE=3885 LED=1 ITER=<8 hex digits>
+CBAR=F0 CBR=F0 BBR=00 I=FF IL=E0 HZ=256 FREE=3911 LED=1 ITER=<8 hex digits>
 OVRN=0 RX=64 SUM=2016
 ```
 
-`FREE` is `0xFFDE - 128 - ca1_data_end`. With `ca1_data_end` at `0xF031` that is 3885 (`startup/z180.inc:64–65`, `startup/smoke.asm:635`, `startup/smoke.asm:651`, `startup/host/check.sh:71`). The checker also requires the host log `ICR=C0`, `DCNTL=60`, `CMR=80`, `CCR=80`, `RLDR=7199`, `CNTLB=01`, `HOST_OVRN=0`, `FLOOD_SENT=64`, `LED0=04` (`startup/host/check.sh:94–107`).
+`FREE` is `0xFFDE - 128 - ca1_data_end`. With `ca1_data_end` at `0xF017` that is 3911 (`startup/z180.inc:64–65`, `startup/smoke.asm:516`, `startup/smoke.asm:532`, `startup/host/check.sh:99–104`). The checker also requires the host log `ICR=C0`, `DCNTL=60`, `CMR=80`, `CCR=80`, `RLDR=7199`, `CNTLB=01`, `HOST_OVRN=0`, `FLOOD_SENT=64`, `LED0=04` (`startup/host/check.sh:126–139`).
 
 The checker's own last line is `PASS`.
 
