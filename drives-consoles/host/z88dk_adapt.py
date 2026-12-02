@@ -6,6 +6,8 @@ byte, interrupt epilogue is ret. Those edits are asci-rx-wake,
 asci-isr-return, and asci-buffer-org in docs/z88dk-additions.md.
 mini-FAT is linked from the z88dk tree by mk/z88dk_link.py. This
 script does not copy it. The disk ROM is CPM-IDE common/cpm22bdos.asm.
+port_grown_size applies the e2d17b2 grown-size publish and zero_gap fill
+when that file is still the older text.
 """
 
 import pathlib
@@ -394,6 +396,87 @@ def extract_range(lines, start, end, head, tail, name):
     return body
 
 
+# CPM-IDE e2d17b2. The fill used to reload A with 0 after `or c`, which
+# drops the remaining count when the assembler turns `ld a,0` into
+# `xor a`. The store is an immediate 0 so A stays that count. A grown
+# size used to wait for a new chain, a full extent, or close. Another
+# file drops the one-file cache, and the next write reloads io_size
+# from the directory. A stale size makes zero_gap erase the bytes
+# written since that size.
+FILL_OLD = """\
+    xor     a                       ;zero
+zg_z:
+    ld      (hl+),a                 ;clear one byte and step
+    dec     bc                      ;one fewer
+    ld      a,b                     ;bytes left
+    or      c                       ;Z when the slice is done
+    ld      a,0                     ;A stays 0; flags stay from the OR
+    jr      nz,zg_z                 ;more of this slice
+"""
+
+FILL_NEW = """\
+zg_z:
+    ld      (hl),0                  ;clear one byte; A is the count
+    inc     hl                      ;step
+    dec     bc                      ;one fewer
+    ld      a,b                     ;bytes left
+    or      c                       ;Z when the slice is done
+    jr      nz,zg_z                 ;more of this slice
+"""
+
+NOTE_OLD = """\
+; Size becomes the end of this record when that is past the old size.
+; The directory is written when the chain is new, and when a sequential
+; write fills an extent. Sync failure is A = 3.
+"""
+
+NOTE_NEW = """\
+; Size becomes the end of this record when that is past the old size.
+; A grown size is published before this call returns. The open cache
+; remembers one file. Another file drops io_size, and the next write
+; reloads the directory. A stale size makes zero_gap erase every byte
+; from that size up to the new record. A rewrite that does not grow
+; still waits, except a new chain and a sequential write of CR 127.
+; Sync failure is A = 3.
+"""
+
+PUBLISH_OLD = """\
+    ldi                             ;size byte 3
+du_keep:
+"""
+
+PUBLISH_NEW = """\
+    ldi                             ;size byte 3
+    jr      du_do                   ;directory size matches the bytes on disk
+
+du_keep:
+"""
+
+FILL_MARK = "    ld      (hl),0                  ;clear one byte; A is the count"
+PUBLISH_MARK = "    jr      du_do                   ;directory size matches the bytes on disk"
+
+
+def port_grown_size(disk):
+    have_fill = FILL_MARK in disk
+    have_pub = PUBLISH_MARK in disk
+    if have_fill and have_pub and FILL_OLD not in disk and NOTE_OLD not in disk:
+        return disk
+    if have_fill or have_pub:
+        raise SystemExit("bdos disk port is half-applied")
+    if (
+        disk.count(FILL_OLD) != 1
+        or disk.count(NOTE_OLD) != 1
+        or disk.count(PUBLISH_OLD) != 1
+    ):
+        raise SystemExit("bdos disk port anchors missing or not unique")
+    disk = disk.replace(FILL_OLD, FILL_NEW, 1)
+    disk = disk.replace(NOTE_OLD, NOTE_NEW, 1)
+    disk = disk.replace(PUBLISH_OLD, PUBLISH_NEW, 1)
+    if disk.count(FILL_MARK) != 1 or disk.count(PUBLISH_MARK) != 1:
+        raise SystemExit("bdos disk port did not land")
+    return disk
+
+
 def extract_bdos(build):
     lines = CPM_BDOS.read_text().splitlines()
     for name, start, end, head, tail in BDOS_RANGES:
@@ -438,11 +521,15 @@ def extract_bdos(build):
     disk = (
         "; Copied from CPM-IDE common/cpm22bdos.asm lines 731-2271 and 2461-4024.\n"
         "; Do not edit. ed_line is the stub's copy, not a second one.\n"
+        "; port_grown_size applies CPM-IDE e2d17b2 when this copy is older:\n"
+        "; a grown size is published before the write returns, and the\n"
+        "; zero_gap fill stores 0 without using A.\n"
         + externs
         + disk_head
         + "\n"
         + disk_tail
     )
+    disk = port_grown_size(disk)
     if "\nfn_reset:" not in disk or "\nfn_size:" not in disk or "\nromfns:" not in disk:
         raise SystemExit("disk ROM fragment is missing romfns, fn_reset, or fn_size")
     if "\ned_line:" in disk:

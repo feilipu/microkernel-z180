@@ -222,6 +222,7 @@ except ValueError:
     need(False, f"N {merged.get('N')}")
 need(nfiles >= 40, f"N {merged.get('N')}")
 need(merged.get("COPY") == "1", f"COPY {merged.get('COPY')}")
+need(merged.get("GROW") == "1", f"GROW {merged.get('GROW')}")
 need(merged.get("S1") == "0001", f"S1 {merged.get('S1')}")
 need(merged.get("S2") == "0001", f"S2 {merged.get('S2')}")
 need(merged.get("CS") == "1", f"CS {merged.get('CS')}")

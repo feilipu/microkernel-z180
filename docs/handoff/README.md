@@ -28,7 +28,7 @@ sha256sum rom/sc131.bin
 The digest must be:
 
 ```
-e91ed2d67d11966d7d03f75234ff27d12a6e67e3e56e02caaae11b5725f08374
+8f433ccbe6b2713732104817f8cf95ef8eaa4523a876b516c91a7f9117773411
 ```
 
 A mismatch means you do not have the committed image. Do not burn the file you have.
@@ -75,7 +75,7 @@ minipro -p 'SST39SF040@DIP32' -m rom/sc131.bin
 
 Expected results:
 
-- `sha256sum` prints `e91ed2d67d11966d7d03f75234ff27d12a6e67e3e56e02caaae11b5725f08374`.
+- `sha256sum` prints `8f433ccbe6b2713732104817f8cf95ef8eaa4523a876b516c91a7f9117773411`.
 - `minipro -L` lists `SST39SF040@DIP32`.
 - `-D` shows manufacturer `0xBF` and device `0xB7` (`0xBFB7`).
 - `-w` and `-m` exit 0. The verify line is a success, not `Verification failed`.

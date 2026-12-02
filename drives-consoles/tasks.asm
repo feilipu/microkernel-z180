@@ -195,6 +195,7 @@ task_a:
         ld a, 1
         ld (copy_ok), a
         ld (cs_ok), a
+        call prove_grow
 
         ; Overlap one open from each console. The disk thread pauses
         ; after accepting this call so task B can queue its own open.
@@ -545,6 +546,15 @@ fail_j:
 fail_z:
         ld e, 'Z'
         jp nu_fail
+fail_o:
+        ld e, 'O'
+        jp nu_fail
+fail_t:
+        ld e, 'T'
+        jp nu_fail
+fail_u:
+        ld e, 'U'
+        jp nu_fail
 
 ; RST, BIOS, and NMI. TRAP is task C: ticks cannot raise the pin.
 page_prove:
@@ -767,6 +777,261 @@ reload_rec:
         ldir
         ret
 
+; A grown write publishes the directory size before it returns.
+; Function 35 reads that size, not the open cache. GROW's second
+; record is past the first cluster's 128 bytes, so the directory must
+; already say 2 records. SIDE is a different file: it drops the cache,
+; and the next GROW write reloads the directory. A stale 128-byte size
+; would make zero_gap erase the second record. GAP is closed at one
+; record after three were stored, then a random write at record 2 has
+; to zero the hole and publish 3 records.
+prove_grow:
+        ld hl, name_grow
+        call set_fcb
+        ld c, 22
+        ld de, fcb_work
+        call bdos_call
+        inc a
+        jp z, fail_o
+        ld a, 0x11
+        call fill_dma
+        xor a
+        ld (fcb_work+32), a
+        ld c, 21
+        ld de, fcb_work
+        call bdos_call
+        or a
+        jp nz, fail_o
+        ld a, 0x22
+        call fill_dma
+        ld c, 21
+        ld de, fcb_work
+        call bdos_call
+        or a
+        jp nz, fail_o
+        ld hl, name_grow
+        call set_fcb
+        ld c, 35
+        ld de, fcb_work
+        call bdos_call
+        or a
+        jp nz, fail_o
+        ld a, 2
+        call ck_nrec
+        jp nz, fail_o
+
+        ld hl, name_side
+        call set_fcb
+        ld c, 22
+        ld de, fcb_work
+        call bdos_call
+        inc a
+        jp z, fail_t
+        ld a, 0x77
+        call fill_dma
+        xor a
+        ld (fcb_work+32), a
+        ld c, 21
+        ld de, fcb_work
+        call bdos_call
+        or a
+        jp nz, fail_t
+        ld hl, name_grow
+        call set_fcb
+        ld a, 2
+        ld (fcb_work+32), a
+        ld a, 0x66
+        call fill_dma
+        ld c, 21
+        ld de, fcb_work
+        call bdos_call
+        or a
+        jp nz, fail_t
+        ld hl, name_grow
+        call set_fcb
+        ld c, 15
+        ld de, fcb_work
+        call bdos_call
+        inc a
+        jp z, fail_t
+        xor a
+        ld (fcb_work+32), a
+        ld c, 20
+        ld de, fcb_work
+        call bdos_call
+        or a
+        jp nz, fail_t
+        ld a, 0x11
+        call ck_rec
+        jp nz, fail_t
+        ld c, 20
+        ld de, fcb_work
+        call bdos_call
+        or a
+        jp nz, fail_t
+        ld a, 0x22
+        call ck_rec
+        jp nz, fail_t
+        ld c, 20
+        ld de, fcb_work
+        call bdos_call
+        or a
+        jp nz, fail_t
+        ld a, 0x66
+        call ck_rec
+        jp nz, fail_t
+
+        ld hl, name_gap
+        call set_fcb
+        ld c, 22
+        ld de, fcb_work
+        call bdos_call
+        inc a
+        jp z, fail_u
+        ld a, 0x11
+        call fill_dma
+        xor a
+        ld (fcb_work+32), a
+        ld c, 21
+        ld de, fcb_work
+        call bdos_call
+        or a
+        jp nz, fail_u
+        ld c, 21
+        ld de, fcb_work
+        call bdos_call
+        or a
+        jp nz, fail_u
+        ld c, 21
+        ld de, fcb_work
+        call bdos_call
+        or a
+        jp nz, fail_u
+        ld a, 1
+        ld (fcb_work+15), a
+        xor a
+        ld (fcb_work+12), a
+        ld (fcb_work+14), a
+        ld c, 16
+        ld de, fcb_work
+        call bdos_call
+        inc a
+        jp z, fail_u
+        ld hl, name_gap
+        call set_fcb
+        ld c, 35
+        ld de, fcb_work
+        call bdos_call
+        or a
+        jp nz, fail_u
+        ld a, 1
+        call ck_nrec
+        jp nz, fail_u
+        ld hl, name_gap
+        call set_fcb
+        ld c, 15
+        ld de, fcb_work
+        call bdos_call
+        inc a
+        jp z, fail_u
+        ld a, 2
+        ld (fcb_work+33), a
+        xor a
+        ld (fcb_work+34), a
+        ld (fcb_work+35), a
+        ld a, 0x22
+        call fill_dma
+        ld c, 34
+        ld de, fcb_work
+        call bdos_call
+        or a
+        jp nz, fail_u
+        ld hl, name_gap
+        call set_fcb
+        ld c, 35
+        ld de, fcb_work
+        call bdos_call
+        or a
+        jp nz, fail_u
+        ld a, 3
+        call ck_nrec
+        jp nz, fail_u
+        ld hl, name_gap
+        call set_fcb
+        ld c, 15
+        ld de, fcb_work
+        call bdos_call
+        inc a
+        jp z, fail_u
+        xor a
+        ld (fcb_work+32), a
+        ld c, 20
+        ld de, fcb_work
+        call bdos_call
+        or a
+        jp nz, fail_u
+        ld a, 0x11
+        call ck_rec
+        jp nz, fail_u
+        ld c, 20
+        ld de, fcb_work
+        call bdos_call
+        or a
+        jp nz, fail_u
+        xor a
+        call ck_rec
+        jp nz, fail_u
+        ld c, 20
+        ld de, fcb_work
+        call bdos_call
+        or a
+        jp nz, fail_u
+        ld a, 0x22
+        call ck_rec
+        jp nz, fail_u
+        ld a, 1
+        ld (grow_ok), a
+        ret
+
+; A = fill byte. 128 bytes at the current DMA.
+fill_dma:
+        ld hl, (bdos_dma)
+        ld b, 128
+fd_lp:
+        ld (hl), a
+        inc hl
+        djnz fd_lp
+        ret
+
+; A = expected byte. Z when all 128 DMA bytes match.
+ck_rec:
+        ld hl, (bdos_dma)
+        ld b, 128
+        ld c, a
+ckr_lp:
+        ld a, (hl)
+        cp c
+        ret nz
+        inc hl
+        djnz ckr_lp
+        xor a
+        ret
+
+; A = record count. Z when function 35 stored that count in r0 and
+; r1 = r2 = 0.
+ck_nrec:
+        ld hl, fcb_work+33
+        cp (hl)
+        ret nz
+        inc hl
+        ld a, (hl)
+        or a
+        ret nz
+        inc hl
+        ld a, (hl)
+        or a
+        ret
+
 cmp_saved:
         ld hl, 0x0080
         ld de, saved_rec
@@ -811,6 +1076,10 @@ report:
         ld hl, s_copy
         call puts
         ld a, (copy_ok)
+        call putdec8
+        ld hl, s_grow
+        call puts
+        ld a, (grow_ok)
         call putdec8
         ld hl, s_s1
         call puts
@@ -940,6 +1209,9 @@ name_onlyb:     defb 'O','N','L','Y','B',' ',' ',' ','T','X','T'
 name_copy:      defb 'C','O','P','Y',' ',' ',' ',' ','T','X','T'
 name_temp:      defb 'T','E','M','P',' ',' ',' ',' ','T','X','T'
 name_temp2:     defb 'T','E','M','P','2',' ',' ',' ','T','X','T'
+name_grow:      defb 'G','R','O','W',' ',' ',' ',' ','T','X','T'
+name_side:      defb 'S','I','D','E',' ',' ',' ',' ','T','X','T'
+name_gap:       defb 'G','A','P',' ',' ',' ',' ',' ','T','X','T'
 
 s_fail:         defm "FAIL "
                 defb 0
@@ -956,6 +1228,8 @@ s_oth:          defm " OTH="
 s_n:            defm " N="
                 defb 0
 s_copy:         defm " COPY="
+                defb 0
+s_grow:         defm " GROW="
                 defb 0
 s_s1:           defm " S1="
                 defb 0

@@ -447,6 +447,7 @@ srch_ok:        defb 0
 hello_ok:       defb 0
 copy_ok:        defb 0
 cs_ok:          defb 0
+grow_ok:        defb 0
 bd_ok:          defb 0
 cd_ok:          defb 0
 bonly_ok:       defb 0

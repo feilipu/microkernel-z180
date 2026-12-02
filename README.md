@@ -244,10 +244,10 @@ The program banner contains a line that is exactly `PASS`, and a line `T4=1024 T
 The program banner contains a line that is exactly `PASS` (`drives-consoles/host/check.sh:173`). Required fields (`drives-consoles/host/check.sh:182–200`):
 
 ```
-SPAWN=FF FIT=00 CAN=C3 HELLO=1 OTH=0 N=<at least 40> COPY=1 S1=0001 S2=0001 CS=1 SRCH=1 BD=1 CD=1 BONLY=1 PAIR=1 OVF=1 PAGE=1 TRAP=1 COM=1
+SPAWN=FF FIT=00 CAN=C3 HELLO=1 OTH=0 N=<at least 40> COPY=1 GROW=1 S1=0001 S2=0001 CS=1 SRCH=1 BD=1 CD=1 BONLY=1 PAIR=1 OVF=1 PAGE=1 TRAP=1 COM=1
 ```
 
-`SPAWN=FF` is the refusal (`spawn_image` returns `A = 0xFF` and writes nothing). `PAGE`, `TRAP`, and `COM` are the page-zero, trap-handler, and two-COM proofs. The checker's success line is `INC9_OK`. The banner's last number is the z88dk-ticks tail after `jp 0`. `MAX_CYCLES` in that image's host-io file is the host duration.
+`SPAWN=FF` is the refusal (`spawn_image` returns `A = 0xFF` and writes nothing). `GROW=1` is `prove_grow`: a write past the old end shows the new record count before close, a second file does not make the next write erase the earlier records, and a hole reads back as zeros. `PAGE`, `TRAP`, and `COM` are the page-zero, trap-handler, and two-COM proofs. The checker's success line is `INC9_OK`. The banner's last number is the z88dk-ticks tail after `jp 0`. `MAX_CYCLES` in that image's host-io file is the host duration.
 
 ### bank-switch
 

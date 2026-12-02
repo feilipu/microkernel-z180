@@ -194,7 +194,7 @@ The sector backend `drives-consoles` links is `ramdisk.asm`. That image does not
 | z88dk ASCI0 init and putc, buffers | `asci_ca1.inc` | `bank-loader` only |
 | z88dk SCZ180 ASCI interrupt, getc, putc, init, both ports | `asci.inc` | `console-io` and every later image |
 | CPM-IDE `cpm22bdos.asm` lines 170–217, 411–597, 2278–2459 | `bdos_fbase.inc`, `bdos_char.inc`, `bdos_edit.inc` | `cpm-personality` and `drives-consoles`, in the user-bank stub |
-| CPM-IDE `cpm22bdos.asm` lines 731–2271 and 2461–4024 | `bdos_disk.inc` | `drives-consoles`, in `BANK_0` |
+| CPM-IDE `cpm22bdos.asm` lines 731–2271 and 2461–4024, then the e2d17b2 grown-size publish and `zero_gap` fill | `bdos_disk.inc` | `drives-consoles`, in `BANK_0` |
 | z88dk classic minifat, the file list in `docs/z88dk-additions.md` | linked objects | `disk-filesystem`, and the BDOS subset in `drives-consoles`, in `BANK_0` |
 | z88dk `libsrc/target/scz180/device/csio/z180/csio_sd_*.asm` and `libsrc/l/util/8-8080/l_mirror.asm` | linked objects | `disk-filesystem` |
 | `disk-filesystem/sdconst.inc` | source file (`diskio-bounded-wait`) | `disk-filesystem` (`sdtime.asm` reads the constants) |
