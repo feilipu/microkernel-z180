@@ -1,3 +1,4 @@
+rom/build/
 startup/build/
 bank-loader/build/
 kernel-switch/build/

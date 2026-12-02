@@ -1,0 +1,120 @@
+# Burning the SC131 ROM
+
+Program `rom/sc131.bin` onto a socketed DIL `SST39SF040`. The file is 524288 bytes. Device address 0 is byte 0 of the file. The part is 512K x 8, physical `0x00000`–`0x7FFFF` (`microkernel-z180-design.md:377`). Offsets inside the file are `docs/rom-layout.md`.
+
+Do this with the board powered off. The programmer session is out of circuit. The design does not name a programmer model (`docs/first-burn.md:31`). The command line below is minipro, which drives a TL866A, TL866CS, TL866II+, or T48. If `minipro` is not installed, stop and report that. Do not invent a second command.
+
+## Device profile
+
+The part is 5 V flash. Do not select a 12 V EPROM profile.
+
+| Field | Value |
+| --- | --- |
+| Device | `SST39SF040` |
+| Package | DIP32, the 32-pin DIL in U1 |
+| minipro name | `SST39SF040@DIP32` |
+| File | `rom/sc131.bin` |
+| File format | raw binary |
+| Device start | `0` |
+| Buffer start | `0` |
+| Size | `524288` |
+| JEDEC ID | manufacturer `0xBF`, device `0xB7` |
+
+Confirm the name before the first write:
+
+```
+minipro -L SST39SF040
+```
+
+The list must include `SST39SF040@DIP32`. A PLCC or TSOP line is a different package. Do not use it for this DIL part.
+
+## Socket handling
+
+The rollback is a second device, or a file read of the only device. The stock image is RomWBW (`docs/first-burn.md:21–29`).
+
+1. Power the board off and leave it off until the last step of this file.
+2. If you have two `SST39SF040` devices, leave the one that already boots RomWBW in a labeled bag. Program the other one.
+3. If you have one device, read it before you erase it:
+
+```
+minipro -p 'SST39SF040@DIP32' -r known-good-romwbw.bin
+```
+
+   The file must be 524288 bytes. Keep it. That read is the only rollback until it exists.
+4. Seat the device in the programmer, pin 1 to pin 1. A chip in backwards comes back as a bad ID, not as a ROM.
+
+## Identify, write, verify
+
+```
+minipro -p 'SST39SF040@DIP32' -D
+minipro -p 'SST39SF040@DIP32' -w rom/sc131.bin
+minipro -p 'SST39SF040@DIP32' -m rom/sc131.bin
+```
+
+`-D` reads the chip ID. Both ID bytes must be `0xBF` and `0xB7`. minipro prints that pair as one word. `0xBFB7` is this part. `0xFFFF` or `0x0000` is an empty socket, a chip in backwards, or a pin that is not making contact. Stop. Do not write.
+
+`-w` erases, programs from address 0, and checks the device. `-m` is a separate verify of the whole file. Both must finish without an error. Program the whole file. A write of only the first 64 KB leaves the directory slot erased, so offset `0x70000` is `0xFF` instead of `SC131ROM`.
+
+On the host, before you erase anything, the file you are about to write must be the committed image:
+
+```
+sha256sum rom/sc131.bin
+```
+
+The digest is `e91ed2d67d11966d7d03f75234ff27d12a6e67e3e56e02caaae11b5725f08374` (`docs/rom-layout.md`). A different digest is a different file. Do not burn it under this procedure unless you are on the two-wait fallback below and you just built that file yourself.
+
+## What a bad burn looks like
+
+A verify failure is a burn failure. minipro exits non-zero and names an address, of the form `Verification failed at address 0x....`. The device is not the file. Leave the board off. Reseat the chip in the programmer once, pin 1 to pin 1, and run `-m` again. A second failure means that device stays out of U1. Put the known-good device back, or program `known-good-romwbw.bin` onto a device and seat that one (`docs/first-burn.md:29`).
+
+A verify that says OK, followed by a read-back that differs from the file, is the same failure. Check it this way if you want the bytes rather than the programmer's summary:
+
+```
+minipro -p 'SST39SF040@DIP32' -r readback.bin
+cmp rom/sc131.bin readback.bin
+```
+
+`cmp` is silent when the files match. A line from `cmp` is the first address that did not program.
+
+A good verify and a garbage serial banner are not a bad burn. The bytes matched the file. The banner path is the next section, and the recovery for a garbage banner is the two-wait image, not a second copy of this same file.
+
+## First power
+
+Seat the device you just verified in U1, pin 1 to pin 1 of the socket. The known-good RomWBW device stays out of the socket.
+
+Port A, the ASCI0 FTDI connector. 115200 baud, 8 data bits, no parity, 1 stop bit (`docs/first-burn.md:35`). Lines end in LF. The image does not send CR.
+
+Power on. The image at offset 0 is the smoke image. The loader at `0x10000` does not run. Two lines, then the CPU halts. A quiet terminal after those two lines is the halt (`docs/first-burn.md:39–46`).
+
+The host example is:
+
+```
+CBAR=F0 CBR=F0 BBR=00 I=FF IL=E0 HZ=256 FREE=3911 LED=1 ITER=00030547
+OVRN=0 RX=64 SUM=2016
+```
+
+`ITER=00030547` is the host loop count. The board prints its own eight hex digits. The host checker requires `HZ=256` and `RX=64`. On the board, `HZ` is a host diagnostic (`docs/first-burn.md:48`). The silicon pass is a readable banner, `CBAR=F0 CBR=F0 BBR=00 I=FF IL=E0`, `FREE=3911`, `LED=1`, `OVRN=0`, and `RX` at or above 64. Write down `ITER` and `HZ`.
+
+A line that is only `MATH` is the divider self-check. That is a software failure of this image. Power off and put the known-good device back (`docs/first-burn.md:52`).
+
+`LED=1` is one toggle of port `0x0E` bit 2. The LED then holds (`docs/first-burn.md:50`).
+
+## Two-wait fallback
+
+Use this only when verify succeeded and the terminal, already at 115200 8N1, does not show the two lines above. The meaning is a mis-fetch from the 70 ns flash. The doubler stays on (`docs/first-burn.md:56–59`).
+
+1. Power off. Put the known-good device back in U1 if that is how you reach a terminal you trust.
+2. Edit `startup/z180.inc` as `docs/first-burn.md:64–72` shows: `DCNTL_SMOKE` becomes `DCNTL_MWI1 | DCNTL_IWI1` (`0xA0`). Leave the doubler writes in `startup/smoke.asm` in place.
+3. Rebuild the whole ROM. Do not paste bytes into `rom/sc131.bin`.
+
+```
+make rom
+```
+
+   This edit changes the reset region and the loader region. Both include `startup/z180.inc` (`docs/rom-layout.md`). The `drives-consoles` system region does not include that file. `make rom` still rebuilds every region from the current sources, so the file stays one pack.
+4. `sha256sum rom/sc131.bin` will not match the digest above. That is this rebuild. Record the new digest.
+5. `make -C rom check` fails on purpose against the committed one-wait file. Do not use that failure as a signal to restore the one-wait value before you burn. Compare the programmer read-back to this local `rom/sc131.bin`.
+6. Program that file with the same `-w` and `-m` commands, onto a device that is not the known-good RomWBW. Seat it. Power on. The banner you want is a readable `CBAR=F0` line with `BBR=00`, `FREE=3911`, `LED=1`, `OVRN=0`, and `RX` at or above 64. The doubler stayed on, so the baud does not move. `HZ` may move, because `LOOP_T` was counted without this extra wait. Do not fail the burn only because `HZ` is not 256 (`docs/first-burn.md:84`).
+7. Restore `startup/z180.inc` to `DCNTL_SMOKE = DCNTL_MWI0 | DCNTL_IWI1` before the next `make check` (`docs/first-burn.md:85–91`).
+
+If the two-wait image is also garbage, stop. Put the known-good device back. Do not try a third wait value, and do not drop the clock to 18.432 MHz (`docs/first-burn.md:93`).

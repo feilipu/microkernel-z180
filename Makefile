@@ -11,7 +11,7 @@ HERE := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 PROOF_ROOT ?= /home/phillip/firstmate/data/mk-restructure
 export PROOF_ROOT
 
-.PHONY: all check clean \
+.PHONY: all check clean rom \
 	check-startup check-bank-loader check-kernel-switch \
 	check-interrupt-entry check-tick-scheduler check-console-io \
 	check-cpm-personality check-disk-filesystem check-drives-consoles
@@ -47,7 +47,12 @@ check-disk-filesystem: check-cpm-personality
 check-drives-consoles: check-disk-filesystem
 	$(MAKE) -C $(HERE)drives-consoles check
 
+# Socket image. rom/sc131.bin. This target does not run the host proofs.
+rom:
+	$(MAKE) -C $(HERE)rom
+
 clean:
+	$(MAKE) -C $(HERE)rom clean
 	$(MAKE) -C $(HERE)startup clean
 	$(MAKE) -C $(HERE)bank-loader clean
 	$(MAKE) -C $(HERE)kernel-switch clean
