@@ -1,6 +1,6 @@
 # SC131 ROM layout
 
-The file is `rom/sc131.bin`. It is 524288 bytes, the whole `SST39SF040` (`microkernel-z180-design.md:377`). Physical addresses and file offsets are the same numbers. `make rom` builds it (`Makefile:50–52`, `rom/Makefile:16–27`). `rom/pack.py` is the only writer. It copies three built images, one slice of the loader, and `0xFF` padding, then writes a directory. It does not assemble code and it does not edit a byte inside a landed image.
+The file is `rom/sc131.bin`. It is 524288 bytes, the whole `SST39SF040` (`microkernel-z180-design.md:377`). Physical addresses and file offsets are the same numbers. `make rom` builds it (`Makefile:55–57`, `rom/Makefile:16–27`). `rom/pack.py` is the only writer. It copies three built images, one slice of the loader, and `0xFF` padding, then writes a directory. It does not assemble code and it does not edit a byte inside a landed image.
 
 Reset fetches physical 0 with `BBR` at 0 (`microkernel-z180-design.md:272`, `startup/smoke.asm:9`). The first 64 KB is therefore `startup/build/smoke.bin`, unchanged. That image halts (`docs/first-burn.md:39`). It does not jump to the loader. The other slots are on the chip so one file is the handoff. With `BBR` left at 0 the bank window is physical `0x00000`–`0x0EFFF`. Nothing in this ROM sets `BBR` to reach `0x10000` or above. First power runs the smoke image and stops.
 
@@ -116,7 +116,7 @@ A span's payload is the first `payload` bytes of its slot. The rest of the slot 
 
 ## What is not in the ROM
 
-`kernel-switch`, `interrupt-entry`, `tick-scheduler`, `console-io`, `cpm-personality`, and `disk-filesystem` are host proofs. Each of those images is 64 KB. Nine 64 KB images do not fit in 512 KB. A later image already carries the earlier mechanisms (`README.md:64`). The socket image keeps the reset image, the loader, the one application payload, and the `drives-consoles` machine.
+`kernel-switch`, `interrupt-entry`, `tick-scheduler`, `console-io`, `cpm-personality`, and `disk-filesystem` are host proofs. Each of those images is 64 KB. Ten 64 KB images do not fit in 512 KB. A later image already carries the earlier mechanisms (`README.md:64`). `bank-switch` is the host proof of console switching, per-bank drive maps, and one-bank relog. It is not packed into `rom/sc131.bin`. The socket image keeps the reset image, the loader, the one application payload, and the `drives-consoles` machine.
 
 ## Rebuild
 

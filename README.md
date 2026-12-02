@@ -27,7 +27,7 @@ Those trees carry their own licences; only the files in this repository are MIT.
 
 ## Status
 
-The nine host images cover the software paths their proofs exercise (`make check`). Still outside those proofs: the SD block transfer and the `diskio_sd.c` glue (the card-ready wait is host-proven), an illegal-opcode TRAP and the NMI pin (the handlers run when the proof calls them), and a 20 MHz image with the doubler left off. Those stay on the bench or a later increment. `docs/bench-inventory.md` is the next step.
+The ten host images cover the software paths their proofs exercise (`make check`). Still outside those proofs: the SD block transfer and the `diskio_sd.c` glue (the card-ready wait is host-proven), an illegal-opcode TRAP and the NMI pin (the handlers run when the proof calls them), and a 20 MHz image with the doubler left off. Those stay on the bench or a later increment. `docs/bench-inventory.md` is the next step.
 
 ---
 
@@ -45,7 +45,7 @@ The procedure — boot, task life cycle, syscall, interrupt, disk — is `docs/m
 
 ## Former directory names
 
-The nine images used to be named in build order. The directory is now the component.
+The first nine images used to be named in build order. The directory is now the component.
 
 | Directory | Former name | What this image is |
 | --- | --- | --- |
@@ -58,12 +58,13 @@ The nine images used to be named in build order. The directory is now the compon
 | `cpm-personality` | inc7 | Per-bank CP/M console stub. Warm boot copies with cycle-steal DMA. |
 | `disk-filesystem` | inc8 | One disk server. Mini-FAT mount, named read, 1024-tick card timeout. |
 | `drives-consoles` | inc9 | BDOS disk calls, drive letters, a second console, and a spawn refusal. |
+| `bank-switch` | — | Console attach, a per-bank drive map, and one-bank relog. Host proof only. |
 
-Increment 0 is a bench checklist with no code (`microkernel-z180-design.md:584–586`, `docs/bench-inventory.md`). Increment 10 is written down and not built (`microkernel-z180-design.md:662–668`).
+Increment 0 is a bench checklist with no code (`microkernel-z180-design.md:584–586`, `docs/bench-inventory.md`). Increment 10 is written down and not built (`microkernel-z180-design.md:662–668`). `bank-switch` is the host image after drives-consoles. It is not that increment.
 
 Each directory builds and proves one complete image. A later image carries its own copy of the earlier mechanisms. `bank-loader` is the image that includes another directory's source: `startup/z180.inc` (`bank-loader/Makefile:17`).
 
-The machine described by the diagram is `drives-consoles/`. When an earlier directory has the same filename, that file is the proof that introduced the mechanism. The copy the full machine runs is the file in `drives-consoles/`.
+The machine described by the diagram is `drives-consoles/`. When an earlier directory has the same filename, that file is the proof that introduced the mechanism. The copy the socket image runs is the file in `drives-consoles/`. `bank-switch/` is the later host image for console attach, the per-bank drive map, and one-bank relog (`docs/console-and-disks.md`). `rom/sc131.bin` still packs `drives-consoles`.
 
 ## Find a line
 
@@ -93,6 +94,12 @@ The machine described by the diagram is `drives-consoles/`. When an earlier dire
 | `BBR` values, priorities, syscall numbers | `drives-consoles/z180.inc` |
 | CPM-IDE line ranges that are copied | `drives-consoles/host/z88dk_adapt.py` `BDOS_RANGES` and the disk ranges under it |
 | FAT image the proof mounts | `drives-consoles/host/mkfat.py` |
+| Console lead-in, attach, detach, relog | `bank-switch/policy.asm` |
+| Per-bank drive map and the one-writer table | `bank-switch/disk.asm` `drive_map` and `ow_take` |
+| Detached `CONST`, `CONIN`, and `CONOUT` | `bank-switch/nucleus.asm` `sys_const` |
+| Shared file, private C:, wedged bank | `bank-switch/tasks.asm` |
+| FIFO order of a Ctrl-^ burst | `bank-switch/host/rx_order.py` |
+| Operator answers for switch, disks, and relog | `docs/console-and-disks.md` |
 
 Common memory in the full image starts at `0xF000`: the rings, then `asci.inc`, then `drives-consoles/nucleus.asm` (`drives-consoles/proof.asm:66–89`). `BANK_0` code at `0x0400` includes `ramdisk.asm`, `bdos_disk.inc`, `disk.asm`, `spawn.asm`, and `tasks.asm` (`drives-consoles/proof.asm:47–54`). Published minifat follows that code because `proof.asm` introduces `code_lib` and `bss_compiler` with no `ORG`, and `mk/z88dk_link.py` lists `proof.asm` first. The per-bank stub is `drives-consoles/bdos.asm` in `code_bdos`, placed so it ends at `0xF000`. The section table is `docs/sections.md`.
 
@@ -134,7 +141,7 @@ The build reads two trees, both by absolute path:
 
 Card-wait constants are `disk-filesystem/sdconst.inc`. The file list `mk/z88dk_link.py` passes to the assembler is also the list in `docs/z88dk-additions.md`.
 
-`startup`, `bank-loader`, `kernel-switch`, and `interrupt-entry` assemble into `<component>/build/` (`startup/Makefile:6`). `tick-scheduler` through `drives-consoles` assemble into `/home/phillip/firstmate/data/mk-restructure/<component>/build` (`tick-scheduler/Makefile:8`, `console-io/Makefile:8`, `cpm-personality/Makefile:10`, `disk-filesystem/Makefile:9`, `drives-consoles/Makefile:9`). `PROOF_ROOT` overrides that directory (`Makefile:11–12`). Each `host/check.sh` writes its banner and ticks log under the same root (`startup/host/check.sh:10`, and the `PROOF=` line at the top of each later `check.sh`).
+`startup`, `bank-loader`, `kernel-switch`, and `interrupt-entry` assemble into `<component>/build/` (`startup/Makefile:6`). `tick-scheduler` through `drives-consoles` assemble into `/home/phillip/firstmate/data/mk-restructure/<component>/build` (`tick-scheduler/Makefile:8`, `console-io/Makefile:8`, `cpm-personality/Makefile:10`, `disk-filesystem/Makefile:9`, `drives-consoles/Makefile:9`). `bank-switch` defaults to `/home/phillip/firstmate/data/mk-bank-switch/bank-switch/build` (`bank-switch/Makefile:7–9`). `PROOF_ROOT` overrides that directory (`Makefile:11–12`). A top-level `make` exports `PROOF_ROOT`, and that value replaces the component default. Each `host/check.sh` writes its banner and ticks log under the same root (`startup/host/check.sh:10`, and the `PROOF=` line at the top of each later `check.sh`).
 
 ## Build everything and run every proof
 
@@ -144,7 +151,7 @@ From the repository root:
 make
 ```
 
-`all` depends on `check`, and `check` depends on `check-drives-consoles` (`Makefile:19–21`). Each proof depends on the previous one (`Makefile:23–48`), so the proofs run as startup, bank-loader, kernel-switch, interrupt-entry, tick-scheduler, console-io, cpm-personality, disk-filesystem, drives-consoles. A failing recipe is not followed by the next image (`Makefile:2–3`).
+`all` depends on `check`, and `check` depends on `check-bank-switch` (`Makefile:21–23`). Each proof depends on the previous one (`Makefile:25–53`), so the proofs run as startup, bank-loader, kernel-switch, interrupt-entry, tick-scheduler, console-io, cpm-personality, disk-filesystem, drives-consoles, bank-switch. A failing recipe is not followed by the next image (`Makefile:2–3`).
 
 One image, by itself:
 
@@ -154,11 +161,11 @@ make -C drives-consoles check
 
 That target builds the image and runs `host/check.sh` (`startup/Makefile:39–40`, and the same `check: all` rule in each later Makefile). `host/check.sh` assembles again, so the proof is the build.
 
-`make clean` removes each image's build directory (`Makefile:50–59`). For tick-scheduler through drives-consoles that directory is under `/home/phillip/firstmate/data/mk-restructure/`.
+`make clean` removes each image's build directory (`Makefile:59–70`). For tick-scheduler through drives-consoles that directory is under `/home/phillip/firstmate/data/mk-restructure/`. `bank-switch` cleans the directory named by its `PROOF_ROOT`.
 
 ## What PASS looks like
 
-A proof has passed when `host/check.sh` exits 0. The script prints `FAIL` and exits 1 when any check misses (`startup/host/check.sh:149–154`). Later scripts do the same with their own `print("FAIL")` / `print("PASS")` pair, except disk-filesystem, whose success line is `MINIFAT_READ_OK` (`disk-filesystem/host/check.sh:208`), and drives-consoles, whose success line is `INC9_OK` (`drives-consoles/host/check.sh:207`).
+A proof has passed when `host/check.sh` exits 0. The script prints `FAIL` and exits 1 when any check misses (`startup/host/check.sh:149–154`). Later scripts do the same with their own `print("FAIL")` / `print("PASS")` pair, except disk-filesystem, whose success line is `MINIFAT_READ_OK` (`disk-filesystem/host/check.sh:208`), drives-consoles, whose success line is `INC9_OK` (`drives-consoles/host/check.sh:207`), and bank-switch, whose success line is `BANK_SWITCH_OK` (`bank-switch/host/check.sh:246`).
 
 `z88dk-ticks` appends a cycle count as the last stdout line unless the command passes `-no-cycles`. startup and bank-loader pass `-no-cycles` (`startup/host/check.sh:61–62`, `bank-loader/host/check.sh:91–92`). The later images keep the count. The checker treats that last line as an integer and checks the program lines above it (`kernel-switch/host/check.sh:146–153`).
 
@@ -241,6 +248,16 @@ SPAWN=FF FIT=00 CAN=C3 HELLO=1 OTH=0 N=<at least 40> COPY=1 S1=0001 S2=0001 CS=1
 ```
 
 `SPAWN=FF` is the refusal (`spawn_image` returns `A = 0xFF` and writes nothing). `PAGE`, `TRAP`, and `COM` are the page-zero, trap-handler, and two-COM proofs. The checker's success line is `INC9_OK`. The banner's last number is the z88dk-ticks tail after `jp 0`. `MAX_CYCLES` in that image's host-io file is the host duration.
+
+### bank-switch
+
+The program banner contains a line `F=<n>` and a line that is exactly `PASS`. The ticks count is the last line. `F=` is at least 4 (`bank-switch/host/check.sh:227–234`). The checker also requires (`bank-switch/host/check.sh:198–216`):
+
+```
+EVT_AWAY=2 EVT_BACK=1 RELOG_BANK=83 MARK=5 STAGE=3 A_COUNT=32 B_COUNT>=8
+```
+
+`A_COUNT` equals `LAST_AS`. Bank 1's counter moves by at least 4 while the console is on bank 2. The bytes after the return snapshot contain at least `F=` `A` bytes. `RELOG_BANK=83` is bank 3 restarted (`0x80` plus 3). The one-writer sentence is present twice, and `policy.asm` names the Ctrl-^ lead-in (`bank-switch/host/check.sh:88–90`). The checker's success line is `BANK_SWITCH_OK`.
 
 ## Bench, then the first socket
 

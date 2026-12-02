@@ -1,0 +1,338 @@
+; Per-bank CP/M 2.2 stub for increment 9.
+;
+; ccp is the warm-boot entry. The bytes from here through bdos_block_end
+; are one copy in each bank. Absolute loads in the extracted BDOS hit
+; the bank that BBR currently maps. The disk thread DMA-copies disk_ctx
+; and does not copy the stack below bdos_stack.
+;
+; Functions 13-24 and 33-35 run on the disk thread. 25, 26, and 32 stay
+; in this bank. The included fragments are cpm22bdos.asm, unchanged.
+
+ccp:
+        jp wboot
+
+defc NFUNCTS            = 41
+defc CNTRLC             = 0x03
+defc CNTRLS             = 0x13
+defc BS                 = 0x08
+defc TAB                = 0x09
+defc LF                 = 0x0A
+defc CR                 = 0x0D
+defc DEL                = 0x7F
+defc VER                = 2
+defc REL                = 2
+defc REV                = 0
+defc SNH                = 0
+defc SNL                = 0
+defc CNTRLE             = 5
+defc CNTRLP             = 16
+defc CNTRLR             = 18
+defc CNTRLU             = 21
+defc CNTRLX             = 24
+defc _cpm_iobyte        = 3
+
+        INCLUDE "bdos_fbase.inc"
+
+; Functions 0..40. 38 and 39 return the zero status fbase stored.
+functns:
+        defw wboot, getcon, outcon, getrdr, punch, list, dircio, getiob
+        defw setiob, prtstr, go_line, getcsts, getver, disk_go, disk_go, disk_go
+        defw disk_go, disk_go, disk_go, disk_go, disk_go, disk_go, disk_go, disk_go
+        defw disk_go, getcrnt, putdma, not_ready, not_ready, not_ready, not_ready, not_ready
+        defw getuser, disk_go, disk_go, disk_go, not_ready, not_ready, rtn, rtn
+        defw not_ready
+
+; A warm boot stops the proof, unless a COM is exiting. com_mode
+; kills that task and leaves the other banks running.
+wboot:
+        ld a, (com_mode)
+        or a
+        jr z, wboot_stop
+        ld c, FN_KILL
+        jp syscall
+wboot_stop:
+        ld e, 'W'
+        jp nu_fail
+
+; Function 10 stays in this bank. ed_line is the extracted editor.
+go_line:
+        ld hl, (params)
+        ld c, (hl)
+        ld b, 0
+        inc bc
+        inc bc
+        push bc
+        ld de, bdos_line
+        ldir
+        pop bc
+        push bc
+        call ed_line
+        pop bc
+        ld hl, (params)
+        ex de, hl
+        ld hl, bdos_line
+        ldir
+        ret
+
+not_ready:
+        ld hl, 0x00FF
+        ld (status), hl
+        ret
+
+punch:
+        ret
+list:
+        ret
+
+reader:
+        ld a, 0x1A
+        ret
+
+const:
+        call bind_port
+        ld c, FN_CONST
+        jp syscall
+
+conin:
+        call bind_port
+        ld c, FN_CONIN
+        jp syscall
+
+conout:
+        ld e, c
+        call bind_port
+        ld c, FN_CONOUT
+        jp syscall
+
+; B is the console this bank is attached to. 0 is ASCI0, 1 is ASCI1,
+; 0xFF means the operator has moved the console to another bank.
+; bank_cons lives in common, so the user bank and the nucleus see one copy.
+bind_port:
+        push de
+        in0 a, (BBR)
+        cp BBR_A
+        jr c, bp_none
+        cp 0xF1
+        jr nc, bp_none
+        sub BBR_A
+        srl a
+        srl a
+        srl a
+        srl a
+        ld e, a
+        ld d, 0
+        ld hl, bank_cons
+        add hl, de
+        ld b, (hl)
+        pop de
+        ret
+bp_none:
+        ld b, 0xFF
+        pop de
+        ret
+
+; A is the function. C is the original E. DE is the caller's parameter.
+; Stage into disk_ctx, then let the disk thread run rom_go. Function 18
+; does not stage DE and does not copy an FCB back. Search 17 and 18
+; leave srch_on alone. Other calls clear it.
+disk_go:
+        ; Off from the first staged byte until syscall has entered.
+        ; A tick in that gap runs the disk thread on a torn or
+        ; unpublished disk_ctx. syscall disables again; the kernel
+        ; enables only after in_kernel is set and the request is visible.
+        di
+        ld (fn_save), a
+        cp 18
+        jr z, dg_call
+        cp 17
+        jr z, dg_stage
+        push af
+        xor a
+        ld (srch_on), a
+        pop af
+        cp 13
+        jr z, dg_call
+        cp 14
+        jr z, dg_call
+        cp 24
+        jr z, dg_call
+        cp 21
+        jr z, dg_write
+        cp 34
+        jr z, dg_write
+        jr dg_stage
+
+dg_write:
+        call copy_dma_in
+dg_stage:
+        ld hl, (params)
+        ld de, bdos_fcb
+        ld bc, 36
+        ldir
+dg_call:
+        ld c, FN_DISK
+        call syscall
+        ld a, (fn_save)
+        cp 17
+        jr z, dg_srch
+        cp 18
+        jr z, dg_srch
+        cp 15
+        jr z, dg_open
+        cp 16
+        jr c, dg_ret
+        cp 24
+        jr c, dg_tail
+        cp 33
+        jr c, dg_ret
+        cp 36
+        jr c, dg_tail
+dg_ret:
+        ret
+
+dg_srch:
+        ld a, (status)
+        inc a
+        ret z
+        jp copy_dma_out
+
+dg_open:
+        call fcb_copyback
+        ld a, (status)
+        inc a
+        ret z
+        ld hl, (params)
+        ex de, hl
+        ld hl, bdos_fcb
+        ld bc, 32
+        ldir
+        ret
+
+dg_tail:
+        call fcb_copyback
+        ld a, (fn_save)
+        cp 20
+        jr z, dg_read
+        cp 33
+        jr z, dg_read
+        ret
+
+dg_read:
+        ld a, (status)
+        or a
+        ret nz
+        jp copy_dma_out
+
+copy_dma_in:
+        ld hl, (bdos_dma)
+        ld de, bdos_rec
+        ld bc, 128
+        ldir
+        ret
+
+copy_dma_out:
+        ld hl, (bdos_dma)
+        ex de, hl
+        ld hl, bdos_rec
+        ld bc, 128
+        ldir
+        ret
+
+; EX, S2, RC, then CR and r0..r2. S1 is left alone.
+fcb_copyback:
+        ld hl, (params)
+        ld de, 12
+        add hl, de
+        ex de, hl
+        ld hl, bdos_fcb+12
+        ld a, (hl)
+        ld (de), a
+        inc hl
+        inc de
+        inc de
+        inc hl
+        ld a, (hl)
+        ld (de), a
+        inc hl
+        inc de
+        ld a, (hl)
+        ld (de), a
+        ld hl, (params)
+        ld de, 32
+        add hl, de
+        ex de, hl
+        ld hl, bdos_fcb+32
+        ld bc, 4
+        ldir
+        ret
+
+        INCLUDE "bdos_char.inc"
+        INCLUDE "bdos_edit.inc"
+
+; Console and stack. The 160 bytes under bdos_stack are the BDOS stack.
+; disk_ctx starts above that label so a push cannot land in the DMA block.
+bdos_dpb:
+        defw 128
+        defb 4, 15, 0
+        defw 4095, 511
+        defb 0, 0
+        defw 0, 0
+
+bdos_line:      defs 258, 0
+bdos_usrstack:  defs 2, 0
+params:         defs 2, 0
+autoflag:       defs 1, 0
+auto:           defs 1, 0
+curpos:         defs 1, 0
+prtflag:        defs 1, 0
+outflag:        defs 1, 0
+starting:       defs 1, 0
+charbuf:        defs 1, 0
+                defs 160, 0
+bdos_stack:
+
+; Scratch for one disk call. The disk thread is the only reader.
+ent_buf:        defs 32, 0
+wild_on:        defs 1, 0
+vec_free:       defs 4, 0
+
+; Per-task disk state. Field order of the search and io blocks matches
+; the ROM. io_sclust is immediately followed by io_fptr.
+disk_ctx:
+fn_save:        defs 1, 0
+eparam:         defs 1, 0
+status:         defs 2, 0
+bdos_dma:       defw 0x0080
+bdos_user:      defs 1, 0
+bdos_drive:     defs 1, 0
+bdos_login:     defs 2, 0
+bdos_ro:        defs 2, 0
+srch_on:        defs 1, 0
+srch_ofs:       defs 2, 0
+srch_ext:       defs 2, 0
+srch_idx:       defs 1, 0
+srch_fcb:       defs 36, 0
+io_sclust:      defs 4, 0
+io_fptr:        defs 4, 0
+io_size:        defs 4, 0
+io_end:         defs 4, 0
+io_mark:        defs 4, 0
+io_ofs:         defs 2, 0
+io_mode:        defs 1, 0
+io_alloc:       defs 1, 0
+io_new:         defs 1, 0
+io_cr:          defs 1, 0
+io_ex:          defs 1, 0
+io_s2:          defs 1, 0
+io_offb:        defs 2, 0
+io_sec:         defs 1, 0
+io_lba:         defs 4, 0
+open_ok:        defs 1, 0
+open_name:      defs 11, 0
+open_drv:       defs 1, 0
+bdos_fcb:       defs 36, 0
+bdos_rec:       defs 128, 0
+disk_ctx_end:
+
+stub_canary:    defb 0xC3
+bdos_block_end:

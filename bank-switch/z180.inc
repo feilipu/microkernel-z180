@@ -1,0 +1,181 @@
+; SC131 constants for increment 9. Internal I/O is relocated to 0xC0.
+; The bank window is 0x0000-0xEFFF and common is 0xF000-0xFFFF.
+; CBAR is 0xF0, CBR is 0xF0, and the system BBR is 0x80.
+
+defc ICR_RESET          = 0x3F
+defc IO_BASE            = 0xC0
+
+defc TMDR0L             = 0xCC
+defc RLDR0L             = 0xCE
+defc RLDR0H             = 0xCF
+defc TCR                = 0xD0
+defc IL                 = 0xF3
+defc ITC                = 0xF4
+defc CBR                = 0xF8
+defc BBR                = 0xF9
+defc CBAR               = 0xFA
+
+defc SAR0L              = 0xE0
+defc SAR0H              = 0xE1
+defc SAR0B              = 0xE2
+defc DAR0L              = 0xE3
+defc DAR0H              = 0xE4
+defc DAR0B              = 0xE5
+defc BCR0L              = 0xE6
+defc BCR0H              = 0xE7
+defc DSTAT              = 0xF0
+defc DMODE              = 0xF1
+defc DSTAT_DE0          = 0x40
+
+defc TCR_TIE0           = 0x10
+defc TCR_TDE0           = 0x01
+defc TCR_RUN            = TCR_TIE0 | TCR_TDE0
+
+; PHI = 36.864 MHz. PRT counts PHI/20. Reload 7199 is 256 Hz.
+defc PHI_HZ             = 36864000
+defc CHAR_T             = 3200
+defc PRT_RELOAD         = 7199
+defc TICK_T             = (PRT_RELOAD + 1) * 20
+defc TICK_HZ            = 256
+
+defc CA1_ORIGIN         = 0xF000
+defc VEC_BASE           = 0xFFE0
+defc STACK_TOP          = 0xFFDE
+defc STACK_BYTES        = 128
+defc KERNEL_CANARY      = STACK_TOP - STACK_BYTES - 1
+defc CANARY_KERNEL      = 0x5A
+defc CANARY_TASK        = 0xA5
+
+defc BBR_SYSTEM         = 0x80
+defc BBR_A              = 0x90
+defc BBR_B              = 0xA0
+defc BBR_C              = 0xB0
+defc BBR_SPARE          = 0xC0
+
+; Hole below the filesystem. Ready lists and TCBs are written here
+; after the bank copy, and only while BBR is the system bank.
+defc KDATA              = 0x0200
+defc CODE_ORIGIN        = 0x0400
+
+defc LIST_SIZE          = 10
+defc LIST_COUNT         = 0
+defc LIST_INDEX         = 2
+defc LIST_END           = 4
+defc ITEM_VALUE         = 0
+defc ITEM_NEXT          = 2
+defc ITEM_PREV          = 4
+defc ITEM_OWNER         = 6
+defc ITEM_LIST          = 8
+defc ITEM_SIZE          = 10
+
+defc READY_LISTS        = 4
+defc PRIO_IDLE          = 0
+defc PRIO_USER          = 1
+defc PRIO_DISK          = 2
+defc READY0             = KDATA
+defc READY1             = READY0 + LIST_SIZE
+defc READY2             = READY1 + LIST_SIZE
+defc READY3             = READY2 + LIST_SIZE
+defc READY_TOP          = READY0 + (READY_LISTS - 1) * LIST_SIZE
+
+defc TCB_SP             = 0
+defc TCB_BBR            = 2
+defc TCB_I              = 3
+defc TCB_PRIO           = 4
+defc TCB_STATE          = 5
+defc TCB_SVC            = 6
+defc TCB_RES            = 7
+defc TCB_ITEM           = 8
+defc TCB_BYTES          = 18
+
+defc STATE_READY        = 0
+defc STATE_BLOCKED      = 1
+
+defc TCB_DISK           = 0x0300
+defc TCB_A              = TCB_DISK + TCB_BYTES
+defc TCB_B              = TCB_A + TCB_BYTES
+defc TCB_C              = TCB_B + TCB_BYTES
+defc TCB_IDLE           = TCB_C + TCB_BYTES
+defc TCB_DISK_ITEM      = TCB_DISK + TCB_ITEM
+defc TCB_A_ITEM         = TCB_A + TCB_ITEM
+defc TCB_B_ITEM         = TCB_B + TCB_ITEM
+defc TCB_C_ITEM         = TCB_C + TCB_ITEM
+defc TCB_IDLE_ITEM      = TCB_IDLE + TCB_ITEM
+
+defc VEC_PRT0           = 0xE4
+defc VEC_ASCI0          = 0xEE
+defc VEC_ASCI1          = 0xF0
+
+defc SRC_PRT            = 1
+defc SRC_ASCI0          = 2
+defc SRC_ASCI1          = 3
+defc SRC_SYSCALL        = 4
+
+; C is the function. E is the small argument. B is the console port
+; for the console calls: 0 is ASCI0, 1 is ASCI1.
+defc FN_ACCEPT          = 1
+defc FN_DONE            = 3
+defc FN_CONST           = 4
+defc FN_CONIN           = 5
+defc FN_CONOUT          = 6
+defc FN_DISK            = 7
+defc FN_YIELD           = 8
+; Block the disk thread until another FN_DISK is queued. The in-service
+; disk_waiter is left alone. The pair proof uses this to open a window
+; a lower-priority user can enter.
+defc FN_PAUSE           = 9
+; Stop the calling task. Warm boot and TRAP use this so one bank
+; exits and the others keep running.
+defc FN_KILL            = 10
+; Copy the COM at com_image into banks B and C and ready those tasks.
+defc FN_COM             = 11
+
+defc FRAME_BYTES        = 22
+defc FRAME_A            = 21
+
+defc NEST_LIMIT         = 4
+
+defc PORT_OFF           = 0x20
+defc PORT_HOLD          = 0x21
+defc PORT_PHASE         = 0x22
+defc PORT_STOP          = 0x23
+defc PORT_WAIT          = 0x24
+defc PORT_BANNER        = 0x28
+
+defc PORT_DISK_E        = 0x30
+defc PORT_DISK_D        = 0x31
+defc PORT_DISK_C        = 0x32
+defc PORT_DISK_B        = 0x33
+defc PORT_DISK_L        = 0x34
+defc PORT_DISK_H        = 0x35
+defc PORT_DISK_CMD      = 0x36
+defc PORT_MARK          = 0x37
+
+defc PHASE_IDLE         = 0
+defc PHASE_FLOOD        = 2
+
+; Waiters besides the one disk_waiter currently in service.
+defc Q_SLOTS            = 2
+
+; Proof counters and the console-switch event. Not device registers.
+defc PORT_AS            = 0x25
+defc PORT_BS            = 0x26
+defc PORT_EVT           = 0x27
+
+; Detached-console bytes live in the system-bank hole. Ready lists
+; occupy 0x0200-0x0227. TCBs start at 0x0300. Seven slots of 22 bytes
+; end at 0x02DA.
+defc OUT_BASE           = 0x0240
+defc OUT_STRIDE         = 22
+defc OUT_COUNT          = 0
+defc OUT_FLAG           = 1
+defc OUT_BYTE           = 2
+defc OUT_TCB            = 3
+defc OUT_DATA           = 5
+defc OUT_ROOM           = 16
+defc OUT_FLAG_COUT      = 1
+defc OUT_FLAG_CONIN     = 2
+
+defc BANK_SLOTS         = 7
+defc SW_PREFIX          = 0x1E
+defc SW_RELOG           = 'R'
