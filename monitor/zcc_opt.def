@@ -1,0 +1,5 @@
+; CCP image in the shell. 0x820 bytes, then the console BDOS.
+; The common area still begins at 0xF000.
+
+defc __COMMON_AREA_PHASE_CCP  = 0xE000
+defc __COMMON_AREA_PHASE_BDOS = 0xE820

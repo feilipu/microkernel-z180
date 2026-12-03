@@ -1,0 +1,1291 @@
+; SDHC sector IO and a cold FAT32 volume.
+; The command bytes follow diskio_sd.c. Waits are the 256 Hz PRT,
+; not the unbounded CSI/O spins in the published driver.
+; A sector call returns C on success.
+
+mir_nib:
+        defb 0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15
+
+; A in, A out. Other registers kept.
+mirror:
+        push bc
+        push hl
+        ld b, a
+        and 0x0F
+        ld hl, mir_nib
+        add a, l
+        ld l, a
+        jr nc, mir_lo
+        inc h
+mir_lo:
+        ld c, (hl)
+        ld a, b
+        rrca
+        rrca
+        rrca
+        rrca
+        and 0x0F
+        ld hl, mir_nib
+        add a, l
+        ld l, a
+        jr nc, mir_hi
+        inc h
+mir_hi:
+        ld a, c
+        rlca
+        rlca
+        rlca
+        rlca
+        or (hl)
+        pop hl
+        pop bc
+        ret
+
+; Send A on MOSI. C if the shifter accepted it.
+; TE alone clocks the byte out. RE is a second shift, used by spi_rx.
+; Setting both at once does not capture MISO on this CSI/O.
+spi_tx:
+        call mirror
+        push bc
+        ld b, a
+        ld c, 0
+stx_w:
+        in0 a, (CNTR)
+        and CNTR_TE | CNTR_RE
+        jr z, stx_go
+        dec c
+        jr nz, stx_w
+        pop bc
+        or a
+        ret
+stx_go:
+        in0 a, (CNTR)
+        or CNTR_TE
+        out0 (TRDR), b
+        out0 (CNTR), a
+        pop bc
+        scf
+        ret
+
+; Receive one byte into A. TXS is released while RE is set, and the
+; socket pull-up holds MOSI high. C if the shift finished.
+spi_rx:
+        push bc
+        ld c, 0
+srx_w:
+        in0 a, (CNTR)
+        and CNTR_TE | CNTR_RE
+        jr z, srx_go
+        dec c
+        jr nz, srx_w
+        pop bc
+        or a
+        ret
+srx_go:
+        in0 a, (CNTR)
+        or CNTR_RE
+        out0 (CNTR), a
+        ld c, 0
+srx_b:
+        in0 a, (CNTR)
+        and CNTR_RE
+        jr z, srx_got
+        dec c
+        jr nz, srx_b
+        pop bc
+        or a
+        ret
+srx_got:
+        in0 a, (TRDR)
+        pop bc
+        call mirror
+        scf
+        ret
+
+sd_cs_wait:
+        push bc
+        ld b, 0
+scw:
+        in0 a, (CNTR)
+        and CNTR_TE | CNTR_RE
+        jr z, scw_ok
+        djnz scw
+scw_ok:
+        pop bc
+        ret
+
+sd_cs_off:
+        call sd_cs_wait
+        ld a, SD_CS_OFF
+        out (SD_CS_PORT), a
+        ld a, 0xFF
+        jp spi_tx
+
+sd_cs_on:
+        call sd_cs_wait
+        ld a, SD_CS_ON
+        out (SD_CS_PORT), a
+        ret
+
+sd_clock:
+        in0 a, (CNTR)
+        and 0xF8
+        or l
+        out0 (CNTR), a
+        ret
+
+; HL = start snapshot. DE = limit. C if elapsed >= limit.
+ticks_hit:
+        di
+        push hl
+        ld hl, (tick_count)
+        pop de
+        ld (tick_now), hl
+        ei
+        ld hl, (tick_now)
+        or a
+        sbc hl, de
+        ret
+
+; DE = tick limit. Stores the start. Uses the word at tick_arm.
+arm_ticks:
+        di
+        ld hl, (tick_count)
+        ld (tick_arm), hl
+        ei
+        ld (tick_lim), de
+        ret
+
+; C if the armed wait has expired.
+armed_up:
+        ld hl, (tick_arm)
+        call ticks_hit
+        push hl
+        ld de, (tick_lim)
+        or a
+        sbc hl, de
+        pop hl
+        ccf
+        ret
+
+; Read until 0xFF or the armed limit. C means ready.
+sd_ready:
+        ld de, SD_TICKS_1S
+        call arm_ticks
+sdr_lp:
+        call armed_up
+        jr c, sdr_to
+        call spi_rx
+        jr nc, sdr_to
+        cp 0xFF
+        jr nz, sdr_lp
+        scf
+        ret
+sdr_to:
+        or a
+        ret
+
+; Data token 0xFE. A register read can answer in a few bytes. A sector
+; can take milliseconds, so this waits one second. C if the token arrived.
+sd_token:
+        ld de, SD_TICKS_1S
+        call arm_ticks
+sdt_lp:
+        call armed_up
+        jr c, sdt_to
+        call spi_rx
+        jr nc, sdt_to
+        cp 0xFE
+        jr nz, sdt_lp
+        scf
+        ret
+sdt_to:
+        or a
+        ret
+
+; B = command 0..63. cmd_arg is little-endian. C and A = R1 on success.
+sd_cmd:
+        ld a, b
+        or a
+        jr z, sdc_go
+        call sd_ready
+        jr nc, sdc_fail
+sdc_go:
+        ld a, b
+        or 0x40
+        call spi_tx
+        jr nc, sdc_fail
+        ld a, (cmd_arg+3)
+        call spi_tx
+        jr nc, sdc_fail
+        ld a, (cmd_arg+2)
+        call spi_tx
+        jr nc, sdc_fail
+        ld a, (cmd_arg+1)
+        call spi_tx
+        jr nc, sdc_fail
+        ld a, (cmd_arg)
+        call spi_tx
+        jr nc, sdc_fail
+        ld a, b
+        or a
+        jr z, sdc_crc0
+        cp 8
+        jr z, sdc_crc8
+        ld a, 0xA5
+        jr sdc_crc
+sdc_crc0:
+        ld a, 0x95
+        jr sdc_crc
+sdc_crc8:
+        ld a, 0x87
+sdc_crc:
+        call spi_tx
+        jr nc, sdc_fail
+        call spi_rx
+        jr nc, sdc_fail
+        ld c, 8
+sdc_r1:
+        call spi_rx
+        jr nc, sdc_fail
+        bit 7, a
+        jr z, sdc_ok
+        dec c
+        jr nz, sdc_r1
+sdc_fail:
+        or a
+        ret
+sdc_ok:
+        scf
+        ret
+
+sd_arg0:
+        xor a
+        ld (cmd_arg), a
+        ld (cmd_arg+1), a
+        ld (cmd_arg+2), a
+        ld (cmd_arg+3), a
+        ret
+
+sd_acmd41:
+        call sd_arg0
+        ld b, 55
+        call sd_cmd
+        ret nc
+        cp 0x02
+        jr nc, sdc_fail
+        ld hl, cmd_arg+3
+        ld (hl), 0x40
+        dec hl
+        ld (hl), 0
+        dec hl
+        ld (hl), 0
+        dec hl
+        ld (hl), 0
+        ld b, 41
+        jp sd_cmd
+
+sd_read4:
+        ld hl, secbuf
+        ld b, 4
+sdr4:
+        call spi_rx
+        ret nc
+        ld (hl), a
+        inc hl
+        djnz sdr4
+        scf
+        ret
+
+; C on an SDHC card. Card sector count is left in totsec.
+sd_init:
+        xor a
+        ld (card_ok), a
+        ld (vol_ok), a
+        ld l, CNTR_SS_DIV_160
+        call sd_clock
+        call sd_cs_off
+        ld b, 10
+sdi_clk:
+        ld a, 0xFF
+        call spi_tx
+        jp nc, sdi_fail
+        djnz sdi_clk
+        call sd_cs_on
+        ld de, SD_TICKS_4S
+        call arm_ticks
+sdi_cmd0:
+        call armed_up
+        jp c, sdi_fail
+        call sd_arg0
+        ld b, 0
+        call sd_cmd
+        jr nc, sdi_drain
+        cp 0x01
+        jr z, sdi_cmd8
+sdi_drain:
+        ld a, 0xFD
+        call spi_tx
+        jr nc, sdi_fail
+        ld hl, 520
+sdi_dr:
+        call spi_rx
+        jr nc, sdi_fail
+        dec hl
+        ld a, h
+        or l
+        jr nz, sdi_dr
+        jr sdi_cmd0
+sdi_cmd8:
+        ld b, 8
+        ld hl, cmd_arg
+        ld (hl), 0xAA
+        inc hl
+        ld (hl), 0x01
+        inc hl
+        ld (hl), 0
+        inc hl
+        ld (hl), 0
+        call sd_cmd
+        jr nc, sdi_fail
+        cp 0x01
+        jr nz, sdi_fail
+        call sd_read4
+        jr nc, sdi_fail
+        ld a, (secbuf+2)
+        cp 0x01
+        jr nz, sdi_fail
+        ld a, (secbuf+3)
+        cp 0xAA
+        jr nz, sdi_fail
+        ld de, SD_TICKS_4S
+        call arm_ticks
+sdi_41:
+        call armed_up
+        jr c, sdi_fail
+        call sd_acmd41
+        jr nc, sdi_41
+        or a
+        jr nz, sdi_41
+        call sd_arg0
+        ld b, 58
+        call sd_cmd
+        jr nc, sdi_fail
+        or a
+        jr nz, sdi_fail
+        call sd_read4
+        jr nc, sdi_fail
+        ld a, (secbuf)
+        and 0x40
+        jr z, sdi_fail
+        ld l, CNTR_SS_DIV_20
+        call sd_clock
+        ld a, 1
+        ld (card_ok), a
+        call sd_cs_off
+        scf
+        ret
+sdi_fail:
+        call sd_cs_off
+        or a
+        ret
+
+; CMD9. totsec = (C_SIZE+1) << 10 for CSD version 2.
+sd_capacity:
+        call sd_cs_on
+        call sd_arg0
+        ld b, 9
+        call sd_cmd
+        jr nc, sdc_capx
+        or a
+        jr nz, sdc_capx
+        call sd_token
+        jr nc, sdc_capx
+sdc_body:
+        ld hl, secbuf
+        ld b, 16
+sdc_b:
+        call spi_rx
+        jr nc, sdc_capx
+        ld (hl), a
+        inc hl
+        djnz sdc_b
+        call spi_rx
+        call spi_rx
+        ld a, (secbuf)
+        and 0xC0
+        cp 0x40
+        jr nz, sdc_capx
+        ld a, (secbuf+7)
+        and 0x3F
+        ld (totsec+2), a
+        ld a, (secbuf+8)
+        ld (totsec+1), a
+        ld a, (secbuf+9)
+        ld (totsec), a
+        xor a
+        ld (totsec+3), a
+        ld hl, totsec
+        call u32_inc
+        ld b, 10
+sdc_sh:
+        ld hl, totsec
+        call u32_shl1
+        djnz sdc_sh
+        call sd_cs_off
+        scf
+        ret
+sdc_capx:
+        call sd_cs_off
+        or a
+        ret
+
+; Print the CSD size, then FAT32 if sector 0 or its first MBR partition is one.
+; A SanDisk 16 GB card is 31116288 sectors, 15931539456 bytes.
+disk_show:
+        call put_sectors
+        ld hl, s_sectors
+        call put_str
+        call put_bytes
+        ld hl, s_bytes
+        call put_str
+        call disk_fs
+        ld hl, s_fmt
+        jr c, dsh_p
+        ld hl, s_nofat
+dsh_p:
+        jp put_str
+
+; C if secbuf is a FAT32 boot sector.
+vbr_fat32:
+        ld a, (secbuf+510)
+        cp 0x55
+        jr nz, vf_no
+        ld a, (secbuf+511)
+        cp 0xAA
+        jr nz, vf_no
+        ld hl, secbuf+82
+        ld de, fat_name
+        ld b, 8
+vf_l:
+        ld a, (de)
+        cp (hl)
+        jr nz, vf_no
+        inc hl
+        inc de
+        djnz vf_l
+        scf
+        ret
+vf_no:
+        or a
+        ret
+
+; C if the card has a FAT32 volume at LBA 0, behind MBR type 0x0B or 0x0C,
+; or in the first 16 GPT entries of a protective MBR (type 0xEE).
+disk_fs:
+        ld hl, const0
+        call lba_load
+        call sd_read
+        jr nc, dfs_no
+        call vbr_fat32
+        ret c
+        ld a, (secbuf+510)
+        cp 0x55
+        jr nz, dfs_no
+        ld a, (secbuf+511)
+        cp 0xAA
+        jr nz, dfs_no
+        ld a, (secbuf+450)
+        cp 0x0B
+        jr z, dfs_p
+        cp 0x0C
+        jr z, dfs_p
+        cp 0xEE
+        jp z, disk_gpt
+        jr dfs_no
+dfs_p:
+        ld hl, secbuf+454
+        call lba_load
+        call sd_read
+        jr nc, dfs_no
+        jp vbr_fat32
+dfs_no:
+        or a
+        ret
+
+; Protective MBR. Header is LBA 1. work keeps the entry-array LBA.
+; The first FAT32 boot sector among 16 entries wins.
+disk_gpt:
+        ld hl, const1
+        call lba_load
+        call sd_read
+        jp nc, dfs_no
+        ld hl, secbuf
+        ld de, efi_sig
+        ld b, 8
+dg_sig:
+        ld a, (de)
+        cp (hl)
+        jp nz, dfs_no
+        inc hl
+        inc de
+        djnz dg_sig
+        ld hl, secbuf+76
+        ld b, 4
+dg_hi:
+        ld a, (hl)
+        or a
+        jp nz, dfs_no
+        inc hl
+        djnz dg_hi
+        ld a, (secbuf+84)
+        cp 128
+        jp nz, dfs_no
+        ld a, (secbuf+85)
+        or a
+        jp nz, dfs_no
+        ld a, (secbuf+86)
+        or a
+        jp nz, dfs_no
+        ld a, (secbuf+87)
+        or a
+        jp nz, dfs_no
+        ld hl, work
+        ld de, secbuf+72
+        call u32_copy
+        xor a
+        ld (try_cs), a
+dg_ent:
+        ld hl, lba
+        ld de, work
+        call u32_copy
+        ld a, (try_cs)
+        srl a
+        srl a
+        or a
+        jr z, dg_sec
+        ld b, a
+dg_add:
+        ld hl, lba
+        call u32_inc
+        djnz dg_add
+dg_sec:
+        call sd_read
+        jp nc, dfs_no
+        ld a, (try_cs)
+        and 3
+        ld hl, secbuf
+        jr z, dg_guid
+        ld de, 128
+dg_off:
+        add hl, de
+        dec a
+        jr nz, dg_off
+dg_guid:
+        push hl
+        ld b, 16
+        ld c, 0
+dg_z:
+        ld a, (hl)
+        or c
+        ld c, a
+        inc hl
+        djnz dg_z
+        pop hl
+        ld a, c
+        or a
+        jr z, dg_next
+        push hl
+        ld de, 36
+        add hl, de
+        ld b, 4
+dg_sh:
+        ld a, (hl)
+        or a
+        jr nz, dg_skip
+        inc hl
+        djnz dg_sh
+        pop hl
+        ld de, 32
+        add hl, de
+        call lba_load
+        call sd_read
+        jp nc, dfs_no
+        call vbr_fat32
+        ret c
+        jr dg_next
+dg_skip:
+        pop hl
+dg_next:
+        ld a, (try_cs)
+        inc a
+        ld (try_cs), a
+        cp 16
+        jp c, dg_ent
+        jp dfs_no
+
+; DEHL is not used. lba is little-endian. Buffer is secbuf.
+sd_read:
+        ld hl, cmd_arg
+        ld de, lba
+        call u32_copy
+        call sd_cs_on
+        ld b, 17
+        call sd_cmd
+        jr nc, sdr_x
+        or a
+        jr nz, sdr_x
+        call sd_token
+        jr nc, sdr_x
+sdr_body:
+        ld hl, secbuf
+        ld de, 512
+sdr_b:
+        call spi_rx
+        jr nc, sdr_x
+        ld (hl), a
+        inc hl
+        dec de
+        ld a, d
+        or e
+        jr nz, sdr_b
+        call spi_rx
+        call spi_rx
+        call sd_cs_off
+        scf
+        ret
+sdr_x:
+        call sd_cs_off
+        or a
+        ret
+
+sd_write:
+        ld hl, cmd_arg
+        ld de, lba
+        call u32_copy
+        call sd_cs_on
+        ld b, 24
+        call sd_cmd
+        jr nc, sdw_x
+        or a
+        jr nz, sdw_x
+        call sd_ready
+        jr nc, sdw_x
+        ld a, 0xFE
+        call spi_tx
+        jr nc, sdw_x
+        ld hl, secbuf
+        ld de, 512
+sdw_b:
+        ld a, (hl)
+        call spi_tx
+        jr nc, sdw_x
+        inc hl
+        dec de
+        ld a, d
+        or e
+        jr nz, sdw_b
+        ld a, 0xFF
+        call spi_tx
+        jr nc, sdw_x
+        ld a, 0xFF
+        call spi_tx
+        jr nc, sdw_x
+        call spi_rx
+        jr nc, sdw_x
+        and 0x1F
+        cp 0x05
+        jr nz, sdw_x
+        call sd_cs_off
+        scf
+        ret
+sdw_x:
+        call sd_cs_off
+        or a
+        ret
+
+; (hl) += 1
+u32_inc:
+        push bc
+        ld b, 4
+        scf
+u32i:
+        ld a, (hl)
+        adc a, 0
+        ld (hl), a
+        inc hl
+        djnz u32i
+        pop bc
+        ret
+
+u32_shl1:
+        push bc
+        or a
+        ld b, 4
+u32s:
+        ld a, (hl)
+        rl a
+        ld (hl), a
+        inc hl
+        djnz u32s
+        pop bc
+        ret
+
+u32_shr1:
+        push bc
+        inc hl
+        inc hl
+        inc hl
+        or a
+        ld b, 4
+u32r:
+        ld a, (hl)
+        rr a
+        ld (hl), a
+        dec hl
+        djnz u32r
+        pop bc
+        ret
+
+; (hl) = (hl) - (de). C on borrow.
+u32_sub:
+        push bc
+        push hl
+        ld b, 4
+        or a
+u32sb:
+        ld a, (de)
+        ld c, a
+        ld a, (hl)
+        sbc a, c
+        ld (hl), a
+        inc hl
+        inc de
+        djnz u32sb
+        pop hl
+        pop bc
+        ret
+
+; Copy 4 bytes DE <- wait, HL dest, DE src.
+u32_copy:
+        push bc
+        ld b, 4
+u32c:
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        djnz u32c
+        pop bc
+        ret
+
+; C if (hl) < (de). Z if equal. Both point at the low byte.
+u32_cmp:
+        push bc
+        push hl
+        push de
+        ld bc, 3
+        add hl, bc
+        ex de, hl
+        add hl, bc
+        ex de, hl
+        ld b, 4
+u32k:
+        ld a, (de)
+        cp (hl)
+        jr nz, u32kd
+        dec hl
+        dec de
+        djnz u32k
+        pop de
+        pop hl
+        pop bc
+        xor a
+        ret
+u32kd:
+        ccf
+        pop de
+        pop hl
+        pop bc
+        ret
+
+u32_zero:
+        xor a
+        ld (hl), a
+        inc hl
+        ld (hl), a
+        inc hl
+        ld (hl), a
+        inc hl
+        ld (hl), a
+        dec hl
+        dec hl
+        dec hl
+        ret
+
+; Largest cluster size that is still FAT32, else NC.
+; totsec is already set. Fills csize, fatsz, nclst, database.
+geom_pick:
+        ld a, 64
+        ld (try_cs), a
+geom_sz:
+        ld hl, fatsz
+        ld (hl), 1
+        inc hl
+        ld (hl), 0
+        inc hl
+        ld (hl), 0
+        inc hl
+        ld (hl), 0
+        ld b, 8
+geom_it:
+        push bc
+        call geom_step
+        pop bc
+        jr nc, geom_next
+        djnz geom_it
+        call geom_ok
+        ret c
+geom_next:
+        ld a, (try_cs)
+        srl a
+        ld (try_cs), a
+        or a
+        jr nz, geom_sz
+        or a
+        ret
+
+; One fatsz estimate. C if the arithmetic fitted.
+geom_step:
+        ld hl, work
+        ld de, totsec
+        call u32_copy
+        ld hl, work
+        ld de, fatsz
+        call u32_sub
+        ret c
+        ld hl, work
+        ld de, fatsz
+        call u32_sub
+        ret c
+        ld hl, work
+        ld de, const32
+        call u32_sub
+        ret c
+        ld a, (try_cs)
+        ld b, a
+geom_div:
+        srl b
+        jr z, geom_nd
+        ld hl, work
+        call u32_shr1
+        jr geom_div
+geom_nd:
+        ld hl, nclst
+        ld de, work
+        call u32_copy
+        ld hl, work
+        ld de, nclst
+        call u32_copy
+        ld hl, work
+        ld de, const2
+        call u32_add
+        ld hl, work
+        ld de, const127
+        call u32_add
+        ld b, 7
+geom_need:
+        ld hl, work
+        call u32_shr1
+        djnz geom_need
+        ld hl, fatsz
+        ld de, work
+        call u32_copy
+        scf
+        ret
+
+; C if this csize is a stable FAT32.
+geom_ok:
+        ld hl, nclst
+        ld de, fat32_min
+        call u32_cmp
+        jr c, geom_bad
+        ld hl, nclst
+        ld de, fat32_max
+        call u32_cmp
+        jr c, geom_fit
+        ret nz
+geom_fit:
+        ld hl, fatsz
+        ld a, (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        jr z, geom_bad
+        ld a, (fatsz+2)
+        cp 0x20
+        jr nc, geom_bad
+        ld a, (fatsz+3)
+        or a
+        jr z, geom_take
+geom_bad:
+        or a
+        ret
+geom_take:
+        ld a, (try_cs)
+        ld (vol_csize), a
+        ld hl, 32
+        ld (vol_res), hl
+        ld hl, database
+        ld (hl), 32
+        inc hl
+        xor a
+        ld (hl), a
+        inc hl
+        ld (hl), a
+        inc hl
+        ld (hl), a
+        dec hl
+        dec hl
+        dec hl
+        ld de, fatsz
+        call u32_add
+        ld hl, database
+        ld de, fatsz
+        call u32_add
+        scf
+        ret
+
+; (hl) += (de)
+u32_add:
+        push bc
+        ld b, 4
+        or a
+u32a:
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        djnz u32a
+        dec hl
+        dec hl
+        dec hl
+        dec hl
+        pop bc
+        ret
+
+sec_zero:
+        ld hl, secbuf
+        ld de, secbuf+1
+        ld bc, 511
+        ld (hl), 0
+        ldir
+        ret
+
+; Write secbuf to the LBA in lba.
+put_lba:
+        call sd_write
+        ret
+
+get_lba:
+        call sd_read
+        ret
+
+; lba = the 32-bit value at HL.
+lba_load:
+        ld de, lba
+        ld b, 4
+llb:
+        ld a, (hl)
+        ld (de), a
+        inc hl
+        inc de
+        djnz llb
+        ret
+
+vbr_store:
+        call sec_zero
+        ld hl, secbuf
+        ld (hl), 0xEB
+        inc hl
+        ld (hl), 0x3C
+        inc hl
+        ld (hl), 0x90
+        ld hl, secbuf+3
+        ld de, oem_name
+        ld bc, 8
+        ldir
+        ld hl, secbuf+11
+        ld (hl), 0
+        inc hl
+        ld (hl), 2
+        ld a, (vol_csize)
+        ld (secbuf+13), a
+        ld hl, (vol_res)
+        ld (secbuf+14), hl
+        ld a, 2
+        ld (secbuf+16), a
+        ld a, 0xF8
+        ld (secbuf+21), a
+        ld hl, totsec
+        ld de, secbuf+32
+        ld bc, 4
+        ldir
+        ld hl, fatsz
+        ld de, secbuf+36
+        ld bc, 4
+        ldir
+        ld hl, 2
+        ld (secbuf+44), hl
+        ld hl, 1
+        ld (secbuf+48), hl
+        ld hl, 6
+        ld (secbuf+50), hl
+        ld a, 0x80
+        ld (secbuf+64), a
+        ld a, 0x29
+        ld (secbuf+66), a
+        ld hl, secbuf+71
+        ld de, vol_name
+        ld bc, 11
+        ldir
+        ld hl, secbuf+82
+        ld de, fat_name
+        ld bc, 8
+        ldir
+        ld a, 0x55
+        ld (secbuf+510), a
+        ld a, 0xAA
+        ld (secbuf+511), a
+        ret
+
+fsinfo_store:
+        call sec_zero
+        ld hl, secbuf
+        ld (hl), 0x52
+        inc hl
+        ld (hl), 0x52
+        inc hl
+        ld (hl), 0x61
+        inc hl
+        ld (hl), 0x41
+        ld hl, secbuf+484
+        ld (hl), 0x72
+        inc hl
+        ld (hl), 0x72
+        inc hl
+        ld (hl), 0x41
+        inc hl
+        ld (hl), 0x61
+        ld hl, secbuf+488
+        ld b, 8
+        ld a, 0xFF
+fsi_ff:
+        ld (hl), a
+        inc hl
+        djnz fsi_ff
+        ld a, 0x55
+        ld (secbuf+510), a
+        ld a, 0xAA
+        ld (secbuf+511), a
+        ret
+
+fat_head:
+        call sec_zero
+        ld hl, secbuf
+        ld (hl), 0xF8
+        inc hl
+        ld (hl), 0xFF
+        inc hl
+        ld (hl), 0xFF
+        inc hl
+        ld (hl), 0x0F
+        inc hl
+        ld (hl), 0xFF
+        inc hl
+        ld (hl), 0xFF
+        inc hl
+        ld (hl), 0xFF
+        inc hl
+        ld (hl), 0x0F
+        inc hl
+        ld (hl), 0xFF
+        inc hl
+        ld (hl), 0xFF
+        inc hl
+        ld (hl), 0xFF
+        inc hl
+        ld (hl), 0x0F
+        ret
+
+; Format. card_ok must already be set and totsec filled.
+format_go:
+        ld a, (card_ok)
+        or a
+        ret z
+        call geom_pick
+        ret nc
+        call vbr_store
+        ld hl, const0
+        call lba_load
+        call put_lba
+        ret nc
+        ld hl, const6
+        call lba_load
+        call put_lba
+        ret nc
+        call fsinfo_store
+        ld hl, const1
+        call lba_load
+        call put_lba
+        ret nc
+        ld hl, const7
+        call lba_load
+        call put_lba
+        ret nc
+        call fat_head
+        ld hl, lba
+        ld de, const32
+        call u32_copy
+        call put_lba
+        ret nc
+        ld hl, lba
+        ld de, fatsz
+        call u32_add
+        call put_lba
+        ret nc
+        call sec_zero
+        ld hl, work
+        ld de, fatsz
+        call u32_copy
+        ld hl, work
+        call u32_dec
+        ret c
+fmt_z:
+        ld hl, work
+        ld a, (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        jp z, fmt_root
+        ld hl, lba
+        ld de, const1
+        call u32_sub
+        ; lba was fat1 end. Walk both FATs by a counted loop instead.
+        jr fmt_rest
+fmt_rest:
+        ld hl, lba
+        ld de, const32
+        call u32_copy
+        ld hl, lba
+        call u32_inc
+        ld hl, work
+        ld de, fatsz
+        call u32_copy
+        ld hl, work
+        call u32_dec
+fmt_loop:
+        ld hl, work
+        ld a, (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        jr z, fmt_second
+        call put_lba
+        ret nc
+        ld hl, lba
+        call u32_inc
+        ld hl, work
+        call u32_dec
+        jr fmt_loop
+fmt_second:
+        ld hl, lba
+        ld de, const32
+        call u32_copy
+        ld hl, lba
+        ld de, fatsz
+        call u32_add
+        ld hl, lba
+        call u32_inc
+        ld hl, work
+        ld de, fatsz
+        call u32_copy
+        ld hl, work
+        call u32_dec
+fmt_loop2:
+        ld hl, work
+        ld a, (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        jp z, fmt_root
+        call put_lba
+        ret nc
+        ld hl, lba
+        call u32_inc
+        ld hl, work
+        call u32_dec
+        jr fmt_loop2
+fmt_root:
+        call sec_zero
+        ld hl, database
+        call lba_load
+        ld a, (vol_csize)
+        ld (try_cs), a
+fmt_r:
+        call put_lba
+        ret nc
+        ld hl, lba
+        call u32_inc
+        ld hl, try_cs
+        dec (hl)
+        jr nz, fmt_r
+        ld a, 1
+        ld (vol_ok), a
+        scf
+        ret
+
+u32_dec:
+        push bc
+        ld b, 4
+        or a
+        scf
+u32d:
+        ld a, (hl)
+        sbc a, 0
+        ld (hl), a
+        inc hl
+        djnz u32d
+        dec hl
+        dec hl
+        dec hl
+        dec hl
+        pop bc
+        ret
+
+const0:     defb 0, 0, 0, 0
+const1:     defb 1, 0, 0, 0
+const2:     defb 2, 0, 0, 0
+const6:     defb 6, 0, 0, 0
+const7:     defb 7, 0, 0, 0
+const32:    defb 32, 0, 0, 0
+const127:   defb 127, 0, 0, 0
+fat32_min:  defb 0xF6, 0xFF, 0, 0
+fat32_max:  defb 0xF5, 0xFF, 0xFF, 0x0F
+oem_name:   defm "MSDOS5.0"
+vol_name:   defm "SC131MKVOL "
+fat_name:   defm "FAT32   "
+efi_sig:    defm "EFI PART"

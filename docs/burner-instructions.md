@@ -1,6 +1,10 @@
 # Burning the SC131 ROM
 
-Program `rom/sc131.bin` onto a socketed DIL `SST39SF040`. The file is 524288 bytes. Device address 0 is byte 0 of the file. The part is 512K x 8, physical `0x00000`–`0x7FFFF` (`microkernel-z180-design.md:377`). Offsets inside the file are `docs/rom-layout.md`.
+This file is the procedure for `rom/sc131.bin`. Reset of that file is the smoke image. It is not the shell, and it is not the image in U1. Those two are `docs/monitor.md`.
+
+Program a 524288-byte image onto a socketed DIL `SST39SF040`. Device address 0 is byte 0 of the file. The part is 512K x 8, physical `0x00000`–`0x7FFFF` (`microkernel-z180-design.md:377`). Offsets inside `rom/sc131.bin` are `docs/rom-layout.md`.
+
+minipro 0.7.4 names this DIP32 part `SST39SF040`. `SST39SF040@DIP32` is not in that database. `rc-burn` with no `-p` selects `SST27SF256@DIP28` and will not program this flash. `rc-burn` passes `-y`, so a wrong ID does not stop an erase. Read the ID before any write.
 
 Do this with the board powered off. The programmer session is out of circuit. The design does not name a programmer model (`docs/first-burn.md:31`). The command line below is minipro, which drives a TL866A, TL866CS, TL866II+, or T48. If `minipro` is not installed, stop and report that. Do not invent a second command.
 
@@ -12,7 +16,7 @@ The part is 5 V flash. Do not select a 12 V EPROM profile.
 | --- | --- |
 | Device | `SST39SF040` |
 | Package | DIP32, the 32-pin DIL in U1 |
-| minipro name | `SST39SF040@DIP32` |
+| minipro name | `SST39SF040` |
 | File | `rom/sc131.bin` |
 | File format | raw binary |
 | Device start | `0` |
@@ -26,7 +30,7 @@ Confirm the name before the first write:
 minipro -L SST39SF040
 ```
 
-The list must include `SST39SF040@DIP32`. A PLCC or TSOP line is a different package. Do not use it for this DIL part.
+The list must include the bare name `SST39SF040` with package DIP32. A PLCC or TSOP line is a different package. Do not use it for this DIL part. Do not add `@DIP32` to the name.
 
 ## Socket handling
 
@@ -37,23 +41,23 @@ The rollback is a second device, or a file read of the only device. The stock im
 3. If you have one device, read it before you erase it:
 
 ```
-minipro -p 'SST39SF040@DIP32' -r known-good-romwbw.bin
+minipro -p SST39SF040 -r known-good-romwbw.bin
 ```
 
    The file must be 524288 bytes. Keep it. That read is the only rollback until it exists.
-4. Seat the device in the programmer, pin 1 to pin 1. A chip in backwards comes back as a bad ID, not as a ROM.
+4. Seat the 32-pin DIP in the 40-pin ZIF, notch toward the lever, 32 pins farthest from the lever. The 8 positions nearest the lever stay empty. A chip in backwards trips overcurrent protection. Power the programmer down and reseat it. Do not retry that seating. An empty socket reads chip ID `0xFFFF`.
 
 ## Identify, write, verify
 
 ```
-minipro -p 'SST39SF040@DIP32' -D
-minipro -p 'SST39SF040@DIP32' -w rom/sc131.bin
-minipro -p 'SST39SF040@DIP32' -m rom/sc131.bin
+minipro -p SST39SF040 -D
+minipro -p SST39SF040 -w rom/sc131.bin
+minipro -p SST39SF040 -m rom/sc131.bin
 ```
 
-`-D` reads the chip ID. Both ID bytes must be `0xBF` and `0xB7`. minipro prints that pair as one word. `0xBFB7` is this part. `0xFFFF` or `0x0000` is an empty socket, a chip in backwards, or a pin that is not making contact. Stop. Do not write.
+`-D` reads the chip ID. Both ID bytes must be `0xBF` and `0xB7`. minipro prints that pair as one word. `0xBFB7` is this part. `0xFFFF` is an empty socket or a pin that is not making contact. Overcurrent protection is a chip in backwards. Stop. Do not write. A file that is not 524288 bytes is not a burn image. A write erases the whole device, so a 64 KB file is not a way to leave the rest of the chip untouched.
 
-`-w` erases, programs from address 0, and checks the device. `-m` is a separate verify of the whole file. Both must finish without an error. Program the whole file. A write of only the first 64 KB leaves the directory slot erased, so offset `0x70000` is `0xFF` instead of `SC131ROM`.
+`-w` erases the whole device, programs from address 0, and checks the device. `-m` is a separate verify of the whole file. Both must finish without an error. The file is 524288 bytes. Erase does not keep a tail that was already on the chip.
 
 On the host, before you erase anything, the file you are about to write must be the committed image:
 
@@ -70,7 +74,7 @@ A verify failure is a burn failure. minipro exits non-zero and names an address,
 A verify that says OK, followed by a read-back that differs from the file, is the same failure. Check it this way if you want the bytes rather than the programmer's summary:
 
 ```
-minipro -p 'SST39SF040@DIP32' -r readback.bin
+minipro -p SST39SF040 -r readback.bin
 cmp rom/sc131.bin readback.bin
 ```
 

@@ -1,0 +1,90 @@
+# SC131 shell
+
+The shell is the command line in `monitor/`. Reset enters it, because it is linked at address 0 and runs with `BBR` left at 0 (`monitor/monitor.asm:1–6`, `monitor/monitor.asm:11–14`). It is the place a hung bank returns to. It is not a CP/M command processor.
+
+Three files are easy to mix up.
+
+| What | Where | Reset does |
+| --- | --- | --- |
+| Device in U1 | Polled loader, read back as `sc131-loader-poll.bin`, sha256 `b28d20d6a24579bca58c078368d1b21afb87cdfbe34e8b5a7df4587e92c2bd22` | One `COPY` line, then halt. No prompt. |
+| Shell image, not in the socket | `/Users/phillip/Container/ubuntu-data/rom-backups/sc131-yash.bin`, 524288 bytes, sha256 `7c1e4c068bbfdede7c31d76cc249d33ed565c124bab79db5c4489ba41b12cf2a` | `SC131 yash`, then `> `. |
+| Committed ROM | `rom/sc131.bin`, sha256 `d45f0acddf3dfbe83e17fe9477dcac7f4b09608536ce09caa8acd36833b42f1b` | The smoke image. It halts. It does not enter the shell or the loader (`docs/rom-layout.md`). |
+
+The shell image is the 64 KB monitor at address 0 and `rom/sc131.bin` from `0x10000` to the end (`monitor/host/pack.py`). Packing does not write the socket. Do not burn it unless that was asked for. The rollback for the chip that is in U1 is `rom-backups/known-good-romwbw.bin`, sha256 `8d743d54c1e88dd363e5688f78fb8815e4f4a347fa0d33b5f427d7389abdbb55`.
+
+## For an agent
+
+Build and prove on the Ubuntu container. The repository is `/data/microkernel-z180` there and `/Users/phillip/Container/ubuntu-data/microkernel-z180` on the Mac. Programmer and serial stay on the Mac.
+
+```
+hc exec --on ubuntu --timeout 200 -- bash -lc 'cd /data/microkernel-z180 && PROOF_ROOT=/tmp/mk-mon-proof sh monitor/host/check.sh'
+```
+
+The last line is `PASS`. This proof is not part of `make check`.
+
+`z88dk-ticks -mz180` keeps the built-in Z180 MMU. The host model must not define `memory_read`. `io_out` returns `-1` for the MMU ports (`0x38`, `0x39`, `0x3A`, `0x3F`) so the emulator still sees `CBR`, `BBR`, `CBAR`, and `ICR` (`monitor/host/model.lua`).
+
+The console holder is the existing `rc-screen` session. Do not open a second screen on the FTDI. Do not use `rc-screen --stuff` for raw bytes. Write host-to-board bytes to the PTY slave. Lines from the board end in LF. Take a transcript with `rc-screen --hardcopy`. On macOS, `cat -v` shows the bytes. `cat -A` does not.
+
+Programmer, when a burn has been asked for:
+
+- Part name for minipro 0.7.4 is `SST39SF040`. `SST39SF040@DIP32` is not in that database.
+- `rc-burn` with no `-p` selects `SST27SF256@DIP28`. That is the wrong part.
+- `rc-burn` passes `-y`. A wrong ID does not stop the erase. Read the ID first. `0xBFB7` is this flash. `0xFFFF` is an empty socket. Overcurrent protection means the chip is in backwards. Power the programmer down and reseat it. Do not retry the same seating.
+- A `.bin` must be 524288 bytes. A short file is rejected, and a write erases the whole device.
+- Seat the 32-pin DIP in the 40-pin ZIF with the notch toward the lever. The 32 pins are the ones farthest from the lever. The 8 positions nearest the lever stay empty.
+
+## Banks
+
+`CBAR` is `0xF0`. Logical `0x0000`–`0xEFFF` is the `BBR` bank. Logical `0xF000`–`0xFFFF` is common (`CBR` `0xF0`).
+
+`BBR` `0xF0` aliases that common page. It is not a CP/M bank (`monitor/monitor.asm:3`).
+
+| Number | `BBR` | Use |
+| --- | --- | --- |
+| 0 | `0x00` | This shell, in flash. Refused. |
+| 1–6 | `0x90`, `0xA0`, `0xB0`, `0xC0`, `0xD0`, `0xE0` | Guest banks (`monitor/monitor.asm:412–423`). |
+| 7 | `0x80` | System RAM (`monitor/monitor.asm:424–427`). |
+
+`parse_bank` keeps the bank number. The add that builds `BBR` would otherwise leave that number in `A` (`monitor/monitor.asm:396–428`).
+
+`mkb` writes a page-zero template: `JP` to the break entry at `0x0000`, `JP` to `bdos_unready` at `0x0005`, the same `JP` in the restart slots, and the word at `0x003B` set to `0xF000` (`monitor/monitor.asm:1029`). `rmb` clears the warm lock only. `cpb` copies `0x0000`–`0xEFFF` and the lock, and refuses a copy onto itself.
+
+## Commands
+
+The prompt is LF, `>`, space. Names follow YAZ180 `yabios/main.c` (`monitor/monitor.asm:1`).
+
+| Command | What it does |
+| --- | --- |
+| `mkb n` | Plant page zero and mark the bank warm. Prints `Initialised Bank: n`. |
+| `rmb n` | Clear the warm lock. Prints `Deleted Bank: n`. |
+| `cpb src dest` | Copy the bank. Prints `Cloned Bank: s into Bank: d`. |
+| `initb n [hex]` | Enter the bank at hex, or at `0x0100`. The lock must be warm and byte 0 must be `0xC3`. |
+| `loadb name n [hex]` | Read a root file into the bank. The origin must sit in `0x0100`–`0xEFFF`. |
+| `saveb n name` | Write `0x0100`–`0xEFFF` (`0xEF00` bytes) to a root file. |
+| `md n hex` | Print 16 bytes from the bank. |
+| `format yes` | Cold-format the SD card as FAT32. Any other second token prints usage and does not write. |
+| `xget name` | Receive one root file, XMODEM-128 checksum. |
+| `banks` | Print banks 1–7 as warm (`W`) or cold (`C`). |
+| `halt` | Print `HALT` and stop. |
+| `help` | Print the banner. |
+
+`CALL 5` is `ld a,0xFF` / `ret` (`monitor/monitor.asm:1121–1123`). There is no BDOS and no CCP in this image. A guest that expects `A>` will not find one.
+
+`initb` switches `BBR` from common code, loads `SP` from `0x003B`, sets receive interrupt enable, enables interrupts, and jumps (`monitor/monitor.asm:1115–1119`). Ctrl-^ (`0x1E`) in the ASCI0 service routine jumps to the shell without returning (`monitor/monitor.asm:1151–1158`). Any other received byte is discarded. A guest that runs with interrupts disabled does not see Ctrl-^. Reset still enters the shell, because the shell is the image at physical 0.
+
+## Disk
+
+The card is the SC131 SD on the clocked serial port. Chip select is external port `0x0C`: `0x08` selects, `0x0C` releases (`monitor/z180.inc`). The CSI/O port is bit-reversed against the card. Command framing matches the CPM-IDE SD path. SDSC is refused. The capacity comes from a version-2 CSD, and `C_SIZE` uses bits 5–0 of CSD byte 7.
+
+`format yes` writes a super-floppy FAT32 volume: boot sector at LBA 0 and 6, FSInfo at 1 and 7, two FATs, cluster 2 as the root. Free FAT entries are 0. The first twelve FAT bytes are `F8 FF FF 0F FF FF FF 0F FF FF FF 0F`. The cluster size is the largest of 64, 32, 16, 8, 4, 2, 1 that still yields a FAT32 cluster count. The host proof's card is 67584 sectors and lands on cluster size 1. A 16 GB card lands on 64.
+
+`xget` speaks XMODEM-128 checksum. The receiver sends `NAK` (`0x15`) to start checksum mode. A block is `SOH`, the block number, its complement, 128 data bytes, and the sum. A duplicate block is acknowledged and not written. `CAN` (`0x18`) cancels. Thirty `NAK`s, then the transfer stops. The host side is `sx`. Names are 8.3 in the root directory. Replacing a name frees the old cluster chain, including an end mark of `0x0FFFFFF8`–`0x0FFFFFFF` (`monitor/fatfile.asm:413`).
+
+`xm_getc` saves `HL`. The tick wait uses `HL`, and the packet pointer lives in `HL` across that wait (`monitor/monitor.asm`).
+
+## Proof
+
+`monitor/host/check.sh` assembles the image, runs it under `z88dk-ticks` to `mon_done`, and checks the transcript and the card dump. The scripted card is formatted, receives `HELLO.COM`, receives `SPIN.COM`, replaces `HELLO.COM`, loads each into a bank, enters them, clones a bank, and halts. `HELLO.COM` is `JP 0`, so the page-zero jump returns to the shell. `SPIN.COM` is `EI` / `JR $`, and the model injects Ctrl-^ only after `BBR` is `0xA0` and receive interrupts are enabled.
+
+Do not pass `-b lua`. Do not pass `-w`. `-w` makes ticks exit 1 after a run that reached `-end`. The checker wants exit 0 and no `counter limit` line.

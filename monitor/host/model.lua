@@ -1,0 +1,501 @@
+-- Host card and console for the SC131 shell.
+-- Built-in Z180 MMU is left in place (-mz180 without -b lua).
+-- This file only answers I/O and the PRT / ASCI interrupts.
+
+local CHAR_T = 3520
+
+local IL = 0
+local STAT_IE = 0
+local TCR = 0
+local RLDR = 0
+local BBR = 0
+local next_prt = nil
+local tx = {}
+local fifo = {}
+local sectors = {}
+local selected = false
+local phase = "idle"
+local cmd = {}
+local resp = {}
+local resp_i = 0
+local wdata = false
+local wseen = false
+local wcount = 0
+local wbuf = {}
+local wlba = 0
+local idle_clocks = 0
+local saw_stop = false
+
+local script = {
+    "mkb 7",
+    "md 7 0",
+    "disk",
+    "format yes",
+    "xget HELLO.COM",
+    "xget SPIN.COM",
+    "xget HELLO.COM",
+    "mkb 1",
+    "loadb HELLO.COM 1 100",
+    "md 1 100",
+    "initb 1 100",
+    "cpb 1 3",
+    "md 3 100",
+    "rmb 1",
+    "mkb 2",
+    "loadb SPIN.COM 2 100",
+    "initb 2",
+    "cpm",
+    "halt",
+}
+local script_i = 1
+local xgot = 0
+local cpm_exit_sent = false
+local xstate = "idle"
+local break_arm = false
+local break_sent = false
+
+local function rev(b)
+    local r = 0
+    for _ = 1, 8 do
+        r = (r << 1) | (b & 1)
+        b = b >> 1
+    end
+    return r & 255
+end
+
+local function push_rx(b)
+    fifo[#fifo + 1] = b & 255
+end
+
+local function queue_line(text)
+    for i = 1, #text do
+        push_rx(string.byte(text, i))
+    end
+    push_rx(10)
+end
+
+local function sum_of(s)
+    local n = 0
+    for i = 1, #s do
+        n = (n + string.byte(s, i)) & 255
+    end
+    return n
+end
+
+local function packet(data)
+    local body = data .. string.rep("\0", 128 - #data)
+    local sum = sum_of(body)
+    return string.char(1, 1, 0xFE) .. body .. string.char(sum)
+end
+
+local hello_pkt = packet(string.char(0xC3, 0x00, 0x00))
+local spin_pkt = packet(string.char(0xFB, 0x18, 0xFE))
+
+local function be32(b1, b2, b3, b4)
+    return ((b1 << 24) | (b2 << 16) | (b3 << 8) | b4) & 0xFFFFFFFF
+end
+
+local function zeros(n)
+    return string.rep("\0", n)
+end
+
+local function csd_bytes()
+    local csd = zeros(16)
+    local b = { string.byte(csd, 1, 16) }
+    b[1] = 0x40
+    b[10] = 65
+    local out = {}
+    for i = 1, 16 do
+        out[i] = string.char(b[i])
+    end
+    return table.concat(out)
+end
+
+local function sector_bytes(lba)
+    local s = sectors[lba]
+    if s == nil then
+        return zeros(512)
+    end
+    return s
+end
+
+local function start_resp(bytes)
+    resp = {}
+    for i = 1, #bytes do
+        resp[i] = string.byte(bytes, i)
+    end
+    resp_i = 1
+    phase = "resp"
+    wdata = false
+end
+
+local function on_command()
+    local code = cmd[1] & 0x3F
+    local arg = be32(cmd[2], cmd[3], cmd[4], cmd[5])
+    if code == 0 then
+        if idle_clocks < 10 or not saw_stop then
+            start_resp(string.rep(string.char(0xFF), 9))
+        else
+            start_resp(string.char(0xFF, 0x01))
+        end
+    elseif code == 8 then
+        start_resp(string.char(0xFF, 0x01, 0x00, 0x00, 0x01, 0xAA))
+    elseif code == 55 or code == 41 then
+        start_resp(string.char(0xFF, code == 55 and 0x01 or 0x00))
+    elseif code == 58 then
+        start_resp(string.char(0xFF, 0x00, 0xC0, 0xFF, 0x80, 0x00))
+    elseif code == 9 then
+        start_resp(string.char(0xFF, 0x00, 0xFE) .. csd_bytes() .. string.char(0xFF, 0xFF))
+    elseif code == 17 then
+        start_resp(string.char(0xFF, 0x00, 0xFE) .. sector_bytes(arg) .. string.char(0xFF, 0xFF))
+    elseif code == 24 then
+        start_resp(string.char(0xFF, 0x00))
+        wdata = true
+        wseen = false
+        wcount = 0
+        wbuf = {}
+        wlba = arg
+    else
+        start_resp(string.char(0xFF, 0x04))
+    end
+end
+
+local function card_byte(mosi)
+    if phase == "resp" then
+        local b = resp[resp_i] or 0xFF
+        if resp_i <= #resp then
+            resp_i = resp_i + 1
+        end
+        if resp_i > #resp then
+            phase = wdata and "wdata" or "idle"
+        end
+        return b
+    end
+    if phase == "wdata" then
+        if not wseen then
+            if mosi == 0xFE then
+                wseen = true
+                wcount = 0
+            end
+            return 0xFF
+        end
+        if wcount < 512 then
+            wbuf[wcount + 1] = string.char(mosi)
+            wcount = wcount + 1
+            return 0xFF
+        end
+        if wcount < 514 then
+            wcount = wcount + 1
+            return 0xFF
+        end
+        sectors[wlba] = table.concat(wbuf)
+        phase = "idle"
+        wdata = false
+        return 0x05
+    end
+    if phase == "idle" and (mosi & 0xC0) == 0x40 then
+        cmd = { mosi }
+        phase = "cmd"
+        return 0xFF
+    end
+    if phase == "cmd" then
+        cmd[#cmd + 1] = mosi
+        if #cmd == 6 then
+            on_command()
+        end
+        return 0xFF
+    end
+    return 0xFF
+end
+
+local function note_tx(value)
+    tx[#tx + 1] = value
+    local n = #tx
+    if value == 0x15 and (xstate == "idle" or xstate == "need") then
+        local pkts = { hello_pkt, spin_pkt, hello_pkt }
+        local pkt = pkts[xgot + 1] or hello_pkt
+        for i = 1, #pkt do
+            push_rx(string.byte(pkt, i))
+        end
+        xstate = "sent"
+        return
+    end
+    if value == 0x06 and xstate == "sent" then
+        push_rx(0x04)
+        xstate = "eot"
+        return
+    end
+    if value == 0x06 and xstate == "eot" then
+        xgot = xgot + 1
+        xstate = "idle"
+        return
+    end
+    if not cpm_exit_sent and n >= 3 and tx[n - 2] == 10 and tx[n - 1] == string.byte("A") and tx[n] == string.byte(">") then
+        cpm_exit_sent = true
+        queue_line("exit")
+    end
+    if n >= 3 and tx[n - 2] == 10 and tx[n - 1] == string.byte(">") and tx[n] == string.byte(" ") then
+        if script_i <= #script and xstate == "idle" then
+            local line = script[script_i]
+            script_i = script_i + 1
+            if line == "initb 2" then
+                break_arm = true
+            end
+            queue_line(line)
+        end
+    end
+end
+
+local function dump_card()
+    local path = os.getenv("MK_MON_CARD")
+    if path == nil or path == "" then
+        return
+    end
+    local f = io.open(path, "wb")
+    if f == nil then
+        return
+    end
+    local keys = {}
+    for k in pairs(sectors) do
+        keys[#keys + 1] = k
+    end
+    table.sort(keys)
+    for _, k in ipairs(keys) do
+        local b0 = k & 255
+        local b1 = (k >> 8) & 255
+        local b2 = (k >> 16) & 255
+        local b3 = (k >> 24) & 255
+        f:write(string.char(b0, b1, b2, b3))
+        f:write(sectors[k])
+    end
+    f:close()
+end
+
+function io_out(port, value, cycles)
+    port = port & 255
+    value = value & 255
+    local off = port & 0x3F
+    if off == 0x39 then
+        BBR = value
+        return -1
+    end
+    if off == 0x38 or off == 0x3A or off == 0x3F then
+        return -1
+    end
+    if port == 0xF3 then
+        IL = value
+        return 0
+    end
+    if port == 0xF9 or port == 0x39 then
+        BBR = value
+        return 0
+    end
+    if port == 0xC4 then
+        STAT_IE = value & 0x09
+        return 0
+    end
+    if port == 0xC6 then
+        note_tx(value)
+        io.write(string.char(value))
+        io.flush()
+        if value == 10 then
+            local n = #tx
+            if n >= 5 and tx[n - 4] == string.byte("H") and tx[n - 3] == string.byte("A")
+                and tx[n - 2] == string.byte("L") and tx[n - 1] == string.byte("T") then
+                dump_card()
+            end
+        end
+        return 0
+    end
+    if port == 0xCE then
+        RLDR = (RLDR & 0xFF00) | value
+        return 0
+    end
+    if port == 0xCF then
+        RLDR = (RLDR & 0x00FF) | (value * 256)
+        return 0
+    end
+    if port == 0xD0 then
+        TCR = value
+        if next_prt == nil and (value & 0x11) == 0x11 then
+            next_prt = cycles + ((RLDR + 1) * 20)
+        end
+        return 0
+    end
+    if port == 0x0C then
+        selected = value == 0x08
+        if not selected then
+            phase = "idle"
+            wdata = false
+        end
+        return 0
+    end
+    if port == 0xCB and selected then
+        return 0
+    end
+    if port == 0xCA and selected and (value & 0x30) ~= 0 then
+        return 0
+    end
+    return 0
+end
+
+function io_in(port, cycles)
+    port = port & 255
+    local off = port & 0x3F
+    if off == 0x38 or off == 0x39 or off == 0x3A or off == 0x3F then
+        return nil
+    end
+    if port == 0xF3 then
+        return IL & 255
+    end
+    if port == 0xF9 or port == 0x39 then
+        return BBR & 255
+    end
+    if port == 0xC4 then
+        local v = (STAT_IE & 0x09) | 0x02
+        if #fifo > 0 then
+            v = v | 0x80
+        end
+        return v
+    end
+    if port == 0xC8 then
+        if #fifo == 0 then
+            return 0
+        end
+        return table.remove(fifo, 1)
+    end
+    if port == 0xD0 then
+        return TCR & 255
+    end
+    if port == 0xCC or port == 0xCD then
+        return 0
+    end
+    if port == 0xCA then
+        return 0
+    end
+    if port == 0xCB and selected then
+        return 0
+    end
+    return 0
+end
+
+-- The CPU writes the mirrored byte to TRDR, then starts TE.
+-- io_out sees them as two calls. Remember the last TRDR and exchange on TE.
+local last_trdr = 0xFF
+
+local function preload_fat32()
+    local function sector_from(bytes)
+        local n = #bytes
+        if n < 512 then
+            bytes = bytes .. zeros(512 - n)
+        end
+        return bytes:sub(1, 512)
+    end
+    local mbr = { string.byte(zeros(512), 1, 512) }
+    mbr[451] = 0xEE
+    mbr[455] = 0x01
+    mbr[511] = 0x55
+    mbr[512] = 0xAA
+    local mbr_s = {}
+    for i = 1, 512 do
+        mbr_s[i] = string.char(mbr[i] or 0)
+    end
+    sectors[0] = sector_from(table.concat(mbr_s))
+    local function store(lba, bytes)
+        local s = {}
+        for i = 1, 512 do
+            s[i] = string.char(bytes[i] or 0)
+        end
+        sectors[lba] = sector_from(table.concat(s))
+    end
+    local gpt = { string.byte(zeros(512), 1, 512) }
+    local esig = "EFI PART"
+    for i = 1, 8 do
+        gpt[i] = string.byte(esig, i)
+    end
+    gpt[73] = 2
+    gpt[85] = 128
+    store(1, gpt)
+    local ent = { string.byte(zeros(512), 1, 512) }
+    local guid = {
+        0xA2, 0xA0, 0xD0, 0xEB, 0xE5, 0xB9, 0x33, 0x44,
+        0x87, 0xC0, 0x68, 0xB6, 0xB7, 0x26, 0x99, 0xC7,
+    }
+    for i = 1, 16 do
+        ent[i] = guid[i]
+    end
+    ent[34] = 0x08
+    store(2, ent)
+    local vbr = { string.byte(zeros(512), 1, 512) }
+    vbr[1] = 0xEB
+    vbr[2] = 0x3C
+    vbr[3] = 0x90
+    vbr[12] = 0x00
+    vbr[13] = 0x02
+    local sig = "FAT32   "
+    for i = 1, 8 do
+        vbr[82 + i] = string.byte(sig, i)
+    end
+    vbr[511] = 0x55
+    vbr[512] = 0xAA
+    local vbr_s = {}
+    for i = 1, 512 do
+        vbr_s[i] = string.char(vbr[i] or 0)
+    end
+    sectors[2048] = sector_from(table.concat(vbr_s))
+end
+
+preload_fat32()
+
+local prev_out = io_out
+function io_out(port, value, cycles)
+    port = port & 255
+    value = value & 255
+    if port == 0xCB then
+        last_trdr = value
+    end
+    if port == 0xCA and (value & 0x10) ~= 0 then
+        local mosi = rev(last_trdr)
+        if selected then
+            if mosi == 0xFD then
+                saw_stop = true
+            end
+            card_byte(mosi)
+        elseif mosi == 0xFF then
+            idle_clocks = idle_clocks + 1
+        end
+    end
+    if port == 0xCA and selected and (value & 0x20) ~= 0 then
+        local miso = card_byte(0xFF)
+        last_trdr = rev(miso)
+    end
+    return prev_out(port, value, cycles)
+end
+
+local prev_in = io_in
+function io_in(port, cycles)
+    if (port & 255) == 0xCB and selected then
+        return last_trdr & 255
+    end
+    return prev_in(port, cycles)
+end
+
+function interrupt(cycles)
+    if break_arm and not break_sent and (STAT_IE & 0x08) ~= 0 and BBR == 0xA0 then
+        push_rx(0x1E)
+        break_sent = true
+        return (IL & 0xE0) | 0x0E
+    end
+    local period = (RLDR + 1) * 20
+    if period < 20 then
+        period = 20
+    end
+    if next_prt ~= nil and cycles >= next_prt then
+        next_prt = next_prt + period
+        return (IL & 0xE0) | 0x04
+    end
+    if (STAT_IE & 0x08) ~= 0 and #fifo > 0 then
+        return (IL & 0xE0) | 0x0E
+    end
+    return false
+end

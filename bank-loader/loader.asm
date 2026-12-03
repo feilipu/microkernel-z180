@@ -6,7 +6,7 @@
 ; the checksums match (N2). The stock blocks are not linked. Gaps:
 ; docs/z88dk-additions.md preamble-mmu, preamble-timer,
 ; preamble-device-init, and page0-reset-push.
-; Console output is asm_asci0_init / asm_asci0_putc.
+; Console output is asm_asci0_init, then a polled transmit.
 ; The CSI/O SD driver is not linked: this increment does not talk to the card.
 ;
 ; Flash (physical 0x00000) and the system bank (physical 0x80000) are never
@@ -126,10 +126,13 @@ copy_ca1:
 
         ld sp, STACK_TOP
 
-        ; asm_asci0_init saves DI and restores it. Buffers are in CA1.
-        ; The loader only transmits. RIE would vector IM0 at 0x0038
-        ; with no receiver drain, so clear it after the shipped init.
+        ; asm_asci0_init enables RIE and returns with interrupts on.
+        ; Page zero at 0x0038 is ei / reti and does not drain the
+        ; transmitter, so a TIE from asm_asci0_putc sticks for good.
+        ; This image only transmits. Shut the ASCI interrupts off and
+        ; leave the CPU disabled. putc polls TDRE.
         call asm_asci0_init
+        di
         xor a
         out0 (STAT0), a
         jp loader_main
@@ -558,14 +561,15 @@ puts:
         inc hl
         jr puts
 
+; Polled. asm_asci0_putc sets TIE, and this image has no TX ISR.
 putc:
         push af
-        push hl
-        ld l, a
-        call asm_asci0_putc
-        di
-        pop hl
+putc_wait:
+        in0 a, (STAT0)
+        and STAT0_TDRE
+        jr z, putc_wait
         pop af
+        out0 (TDR0), a
         ret
 
 phex8:

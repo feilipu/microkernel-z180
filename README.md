@@ -1,6 +1,6 @@
 # Z180 microkernel for CP/M 2.2
 
-An interrupt-driven realtime nucleus for the Z8S180 that runs CP/M 2.2 programs: one dispatcher, banked memory, a single disk owner. Host-proven under emulation; hardware bring-up pending.
+An interrupt-driven realtime nucleus for the Z8S180 that runs CP/M 2.2 programs: one dispatcher, banked memory, a single disk owner. The smoke image and the polled loader have run on the SC131. The shell is host-proven and packed, and it is not the image in U1 (`docs/monitor.md`).
 
 ## Why this exists
 
@@ -27,7 +27,7 @@ Those trees carry their own licences; only the files in this repository are MIT.
 
 ## Status
 
-The ten host images cover the software paths their proofs exercise (`make check`). Still outside those proofs: the SD block transfer and the `diskio_sd.c` glue (the card-ready wait is host-proven), an illegal-opcode TRAP and the NMI pin (the handlers run when the proof calls them), and a 20 MHz image with the doubler left off. Those stay on the bench or a later increment. `docs/bench-inventory.md` is the next step.
+The ten host images cover the software paths their proofs exercise (`make check`). The shell in `monitor/` has its own proof, `monitor/host/check.sh`, and it is not part of that `make check`. The packed shell image and the chip that is in U1 are `docs/monitor.md`. Still outside the ten proofs: the SD block transfer and the `diskio_sd.c` glue (the card-ready wait is host-proven), an illegal-opcode TRAP and the NMI pin (the handlers run when the proof calls them), and a 20 MHz image with the doubler left off.
 
 ---
 
@@ -96,6 +96,7 @@ The machine described by the diagram is `drives-consoles/`. When an earlier dire
 | FAT image the proof mounts | `drives-consoles/host/mkfat.py` |
 | Console lead-in, attach, detach, relog | `bank-switch/policy.asm` |
 | Per-bank drive map and the one-writer table | `bank-switch/disk.asm` `drive_map` and `ow_take` |
+| Shell prompt, banks, FAT32 format, XMODEM receive | `monitor/monitor.asm` and `docs/monitor.md` |
 | Detached `CONST`, `CONIN`, and `CONOUT` | `bank-switch/nucleus.asm` `sys_const` |
 | Shared file, private C:, wedged bank | `bank-switch/tasks.asm` |
 | FIFO order of a Ctrl-^ burst | `bank-switch/host/rx_order.py` |

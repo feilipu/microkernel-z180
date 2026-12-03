@@ -1,6 +1,8 @@
 # SC131 ROM layout
 
-The file is `rom/sc131.bin`. It is 524288 bytes, the whole `SST39SF040` (`microkernel-z180-design.md:377`). Physical addresses and file offsets are the same numbers. `make rom` builds it (`Makefile:55–57`, `rom/Makefile:16–27`). `rom/pack.py` is the only writer. It copies three built images, one slice of the loader, and `0xFF` padding, then writes a directory. It does not assemble code and it does not edit a byte inside a landed image.
+This page describes the committed file `rom/sc131.bin`. The device in U1, and the packed shell image, are `docs/monitor.md`. Reset of this committed file is the smoke image. It does not enter the shell.
+
+The file is 524288 bytes, the whole `SST39SF040` (`microkernel-z180-design.md:377`). Physical addresses and file offsets are the same numbers. `make rom` builds it (`Makefile:55–57`, `rom/Makefile:16–27`). `rom/pack.py` is the only writer. It copies three built images, one slice of the loader, and `0xFF` padding, then writes a directory. It does not assemble code and it does not edit a byte inside a landed image.
 
 Reset fetches physical 0 with `BBR` at 0 (`microkernel-z180-design.md:272`, `startup/smoke.asm:9`). The first 64 KB is therefore `startup/build/smoke.bin`, unchanged. That image halts (`docs/first-burn.md:39`). It does not jump to the loader. The other slots are on the chip so one file is the handoff. With `BBR` left at 0 the bank window is physical `0x00000`–`0x0EFFF`. Nothing in this ROM sets `BBR` to reach `0x10000` or above. First power runs the smoke image and stops.
 

@@ -63,23 +63,23 @@ Startup passes `-no-cycles` (`startup/host/check.sh:62`). It has no cycle line. 
 
 ## Exact burn commands
 
-Power the board off. Device profile `SST39SF040@DIP32`. Details and the one-device rollback read are `docs/burner-instructions.md`.
+Power the board off. The minipro 0.7.4 name is `SST39SF040`, not `SST39SF040@DIP32`. Details and the one-device rollback read are `docs/burner-instructions.md`. The device in U1 is the polled loader, not this file. The shell image is `docs/monitor.md`. Do not burn either unless that was the request.
 
 ```
 sha256sum rom/sc131.bin
 minipro -L SST39SF040
-minipro -p 'SST39SF040@DIP32' -D
-minipro -p 'SST39SF040@DIP32' -w rom/sc131.bin
-minipro -p 'SST39SF040@DIP32' -m rom/sc131.bin
+minipro -p SST39SF040 -D
+minipro -p SST39SF040 -w rom/sc131.bin
+minipro -p SST39SF040 -m rom/sc131.bin
 ```
 
 Expected results:
 
 - `sha256sum` prints `d45f0acddf3dfbe83e17fe9477dcac7f4b09608536ce09caa8acd36833b42f1b`.
-- `minipro -L` lists `SST39SF040@DIP32`.
-- `-D` shows manufacturer `0xBF` and device `0xB7` (`0xBFB7`).
+- `minipro -L` lists `SST39SF040` with package DIP32.
+- `-D` shows manufacturer `0xBF` and device `0xB7` (`0xBFB7`). `0xFFFF` is an empty socket. Overcurrent protection is a chip in backwards. Stop.
 - `-w` and `-m` exit 0. The verify line is a success, not `Verification failed`.
-- Optional read-back: `minipro -p 'SST39SF040@DIP32' -r readback.bin` then `cmp rom/sc131.bin readback.bin` prints nothing.
+- Optional read-back: `minipro -p SST39SF040 -r readback.bin` then `cmp rom/sc131.bin readback.bin` prints nothing.
 
 Seat that device in U1, pin 1 to pin 1. Known-good RomWBW stays out of the socket. Port A, 115200 8N2. Power on.
 
@@ -101,8 +101,8 @@ Verify succeeded and the banner is noise, or it is not the `CBAR=F0` line: the d
 ```
 make rom
 sha256sum rom/sc131.bin
-minipro -p 'SST39SF040@DIP32' -w rom/sc131.bin
-minipro -p 'SST39SF040@DIP32' -m rom/sc131.bin
+minipro -p SST39SF040 -w rom/sc131.bin
+minipro -p SST39SF040 -m rom/sc131.bin
 ```
 
 The new digest will not match the committed one-wait digest. Record it. `make -C rom check` fails against the committed file while `DCNTL_SMOKE` is `0xA0`. That failure is expected. Compare the read-back to the file you just built. The banner you want is a readable `CBAR=F0` line with `BBR=00`, `FREE=3911`, `LED=1`, `OVRN=0`, and `RX` at or above 64. The baud does not move. `HZ` may move. Do not fail the burn only because `HZ` is not 256 (`docs/first-burn.md:84`).

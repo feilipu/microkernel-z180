@@ -24,7 +24,7 @@ Do this with the board powered off.
 
 1. If you have two `SST39SF040` devices, leave the one that already boots RomWBW in a labeled bag. Program the other one. That bag is the rollback.
 2. If you have one device, read all 512 KB out to a file named `known-good-romwbw.bin` before you erase it. Keep that file. The chip you are about to erase is the only rollback until the read succeeds.
-3. Program `startup/build/smoke.bin` at address 0 of the device you chose in step 1 or step 2. The file is the first 64 KB. Leave the rest of the 512 KB part erased (`0xFF`).
+3. Program a 524288-byte image whose first 64 KB is `startup/build/smoke.bin`. `rc-burn` rejects a `.bin` that is not the device size, and a write erases the whole device. A 64 KB file is not a burn image. The part name and the ID check are `docs/burner-instructions.md`. The shell image is a different file (`docs/monitor.md`).
 4. Seat that device in U1, pin 1 to pin 1 of the socket. The known-good RomWBW device stays out of the socket.
 5. A failed burn, a silent port, or a garbage banner you do not want to chase: power off, and put the known-good device back in U1. If the known-good copy is a file, program that file back onto a device and seat that device. Recovery is the swap (`microkernel-z180-design.md:366–367`).
 
