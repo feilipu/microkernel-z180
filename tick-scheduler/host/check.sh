@@ -88,7 +88,7 @@ def const(name):
 char_t = const("CHAR_T")
 proof_ticks = const("PROOF_TICKS")
 ready_lists = const("READY_LISTS")
-need(char_t == 3200, f"CHAR_T {char_t}")
+need(char_t == 3520, f"CHAR_T {char_t}")
 need(proof_ticks == 153600, f"PROOF_TICKS {proof_ticks} is not ten minutes at 256 Hz")
 need(ready_lists == 4, f"READY_LISTS {ready_lists}")
 need(const("PRT_RELOAD") == 7199, "reload is not 7199")
@@ -218,7 +218,7 @@ need(io.get("RLDR") == "7199", f"RLDR {io.get('RLDR')}")
 need(io.get("TCR") == "11", f"TCR {io.get('TCR')}")
 need(io.get("STAT0") == "08" and io.get("STAT1") == "08",
      f"STAT {io.get('STAT0')} {io.get('STAT1')}")
-need(io.get("CNTLA0") == "64" and io.get("CNTLA1") == "64",
+need(io.get("CNTLA0") == "65" and io.get("CNTLA1") == "65",
      f"CNTLA {io.get('CNTLA0')} {io.get('CNTLA1')}")
 need(io.get("CNTLB0") == "01" and io.get("CNTLB1") == "01",
      f"CNTLB {io.get('CNTLB0')} {io.get('CNTLB1')}")

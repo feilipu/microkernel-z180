@@ -98,9 +98,30 @@ File: `libsrc/target/scz180/device/asci/z180/asm_asci1_init.asm`.
 
 Current behavior. The header comment says BAUD = 115200 8n1. The `CNTLB1` write is `CNTLB1_PS|CNTLB1_DR|CNTLB1_SS_DIV_2`, which is `0x29`. The instruction comment says 9600 (`36864000 / 30 / 2 / 64`). `asm_asci0_init` writes `SS_DIV_2` alone (`0x01`), which is 115200 at PHI 36.864 MHz.
 
-Needed behavior. Leave the shipped init alone. A program that calls `asm_asci1_init` and never touches `CNTLB1` stays at 9600. This kernel wants 115200 on both ports, so after every `call asm_asci1_init` it executes `ld a,0x01` / `out0 (CNTLB1),a`. The host checks require `CNTLB1=01`.
+Needed behavior. Leave the shipped init alone. A program that calls `asm_asci1_init` and never touches `CNTLB1` stays at 9600. This kernel wants 115200 on both ports, so after every `call asm_asci1_init` it executes `ld a,0x01` / `out0 (CNTLB1),a`. The host checks require `CNTLB1=01`. The frame on both ports is `asci-frame-8n2`, not this baud overwrite.
 
 Safe for existing users. The published routine's bytes do not change. Only this tree's images overwrite the port after the call. Changing the shipped init to `0x01` would move every current +scz180 program that uses ASCI1.
+
+## asci-frame-8n2
+
+Files:
+
+- `libsrc/target/scz180/device/asci/z180/asm_asci0_init.asm`
+- `libsrc/target/scz180/device/asci/z180/asm_asci1_init.asm`
+
+Current behavior. Both inits write `CNTLAx_RE|CNTLAx_TE|CNTLAx_MODE_8N1`. `CNTLA0_MODE_8N1` and `CNTLA1_MODE_8N1` are `0x04` in `config_scz180_public.inc`. The header comment says 8n1. `asm_asci0_init` writes `CNTLB0_SS_DIV_2` (`0x01`). At PHI 36.864 MHz that divisor is 115200: `36864000 / 10 / 2 / 16`. PS = 0 selects `/10`, `SS_DIV_2` selects `/2`, DR = 0 selects `/16`.
+
+Needed behavior. This board's console and second port are 115200 8N2. Leave the shipped files 8N1. The adapt scripts pin `CNTLA0_MODE_8N2` and `CNTLA1_MODE_8N2` (`0x05`) and rewrite the copied init so the `ld a` uses `MODE_8N2`. `bank-loader/host/z88dk_adapt.py` does the same rewrite on the ASCI0 init it copies. Startup, interrupt-entry, and tick-scheduler write `0x05` from their own headers. The bit clock is unchanged: `CNTLB` stays `0x01` on both channels, and the ASCI1 overwrite in `asci1-init-baud` stays.
+
+8N2 is one start bit, eight data bits, no parity, and two stop bits. That is 11 bit times:
+
+```
+3520 = 36864000 / 115200 * 11
+```
+
+8N1 was 10 bit times, 3200 T-states. 3520 is `CHAR_T` and the host model's injection interval. `CNTLA` with receive and transmit enabled and this mode is `0x65` (`0x40|0x20|0x05`). The host checks require `CNTLA=65`.
+
+Safe for existing users. The published init bytes do not change. Only a program built by these adapt scripts, or the three headers above, programs 8N2.
 
 ## page0-reset-push
 

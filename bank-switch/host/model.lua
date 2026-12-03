@@ -12,7 +12,7 @@
 -- Ctrl-^ '3' and Ctrl-^ 'R'. Snapshots are taken in the PORT_EVT
 -- handler, which runs before the guest flushes saved output.
 
-local CHAR0_T = 3200
+local CHAR0_T = 3520
 local FIFO_MAX = 4
 local PRT_DIV = 20
 local DMA_BURST = 4

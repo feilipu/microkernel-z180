@@ -8,7 +8,7 @@
 -- have armed PORT_WAIT, and the phase is no longer the flood, one
 -- byte is injected on each port 30 PRT periods later.
 
-local CHAR0_T = 3200
+local CHAR0_T = 3520
 local FIFO_MAX = 4
 local PRT_DIV = 20
 local DMA_BURST = 4

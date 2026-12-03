@@ -28,8 +28,8 @@ defc CBAR               = 0xFA
 defc CNTLA_RE           = 0x40
 defc CNTLA_TE           = 0x20
 defc CNTLA_EFR          = 0x08
-defc CNTLA_MODE_8N1     = 0x04
-defc CNTLA_8N1          = CNTLA_RE | CNTLA_TE | CNTLA_MODE_8N1
+defc CNTLA_MODE_8N2     = 0x05
+defc CNTLA_8N2          = CNTLA_RE | CNTLA_TE | CNTLA_MODE_8N2
 defc CNTLB_SS_DIV_2     = 0x01
 
 defc STAT_RDRF          = 0x80

@@ -83,11 +83,17 @@ def main():
     parts = [
         "; Generated from the z88dk ASCI0 driver. Do not edit.\n",
         "; SECTION and INCLUDE lines are removed so this assembles inside\n",
-        "; Common Area 1. See bank-loader/host/z88dk_adapt.py.\n",
+        "; Common Area 1. Init frame is 8N2. See bank-loader/host/z88dk_adapt.py.\n",
     ]
     for path in ASCI_FILES:
         parts.append("\n; " + str(path) + "\n")
-        parts.append(strip_driver(path.read_text()))
+        body = strip_driver(path.read_text())
+        if path.name == "asm_asci0_init.asm":
+            body = body.replace("CNTLA0_MODE_8N1", "CNTLA0_MODE_8N2")
+            body = body.replace("8n1", "8n2")
+            if "CNTLA0_MODE_8N2" not in body or "MODE_8N1" in body:
+                raise SystemExit("ASCI0 init was not pinned to 8N2")
+        parts.append(body)
         if not parts[-1].endswith("\n"):
             parts.append("\n")
     (build / "asci_ca1.inc").write_text("".join(parts))

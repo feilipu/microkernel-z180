@@ -17,7 +17,7 @@ Read the CPU line first. The smoke image turns the doubler on (`startup/smoke.as
 3. If that number is **33** (`Z8S18033VSC` or `Z8S18033VSG`): write **GO**. 36.864 MHz is above the 33 MHz catalogue rating, and the design keeps that target.
 4. If you cannot read a 20 or a 33: write **NO-GO**. An unread grade is not a confirmed 33 MHz part.
 
-The oscillator is a separate reading. The image's baud and PRT reload assume 18.432 MHz (`startup/z180.inc:53–56`, `microkernel-z180-design.md:348`). If the can does not say 18.432, write the number you see and do not burn this image.
+The oscillator is a separate reading. The image's baud and PRT reload assume 18.432 MHz (`startup/z180.inc:53–56`, `microkernel-z180-design.md:348`). If the can does not say 18.432, write the number you see and do not burn this image. The terminal on port A matches the image: 115200 baud, 8 data bits, no parity, 2 stop bits. The bit clock is `36864000 / 10 / 2 / 16` (`startup/z180.inc:54`).
 
 ## Cable: `/RTS0` on port A
 

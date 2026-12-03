@@ -3,7 +3,7 @@
 -- both ASCI ports, and the lost-wakeup injection.
 --
 -- PRT reload 7199 is (7199+1)*20 = 144000 T-states. Both ports are
--- 115200 8N1 once CNTLB is 0x01 (3200 T). The stock ASCI1 init leaves
+-- 115200 8N2 once CNTLB is 0x01 (3520 T). The stock ASCI1 init leaves
 -- 9600 in CNTLB1; the image overwrites that before the timed phases.
 -- Only one received byte is visible. The shipped ISR enables after the
 -- RDR read, and z88dk-ticks accepts that interrupt before the next
@@ -18,7 +18,7 @@
 -- the interrupt that lands in the following syscall, because that
 -- syscall's open window is shorter than the poll period.
 
-local CHAR0_T = 3200
+local CHAR0_T = 3520
 local FIFO_MAX = 4
 local PRT_DIV = 20
 local WAKE_GAP = 300000
@@ -122,7 +122,7 @@ local function prt_period()
 end
 
 -- Stock divisors: PS selects /30 instead of /10, DR selects /64 instead
--- of /16. SS_DIV_2 with neither bit is 115200 (3200 T). Both bits is 9600.
+-- of /16. SS_DIV_2 with neither bit is 115200 8N2 (3520 T). Both bits is 9600.
 local function char_period(cntlb)
     local t = CHAR0_T
     if (cntlb & 0x20) ~= 0 then

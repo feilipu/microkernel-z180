@@ -4,7 +4,7 @@
 -- ports, plus the interrupts-off measurement.
 --
 -- PRT reload 7199 is (7199+1)*20 = 144000 T-states, 256 Hz at
--- PHI = 36.864 MHz. A 115200 8N1 character is 3200 T-states.
+-- PHI = 36.864 MHz. A 115200 8N2 character is 3520 T-states.
 -- The receive FIFO is 4 deep; a byte that finds it full sets OVRN.
 --
 -- ticks calls interrupt() only while IFF is on, and it has no Z80
@@ -13,7 +13,7 @@
 -- window at a DI. A window opened by a delivered vector is the accept
 -- path. Both close on the next poll, which is the first time IFF is on.
 
-local CHAR_T = 3200
+local CHAR_T = 3520
 local FIFO_MAX = 4
 local PRT_DIV = 20
 

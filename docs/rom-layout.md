@@ -99,9 +99,9 @@ A span's payload is the first `payload` bytes of its slot. The rest of the slot 
 <!-- BEGIN ROM RECORDS -->
 | Region | Offset | Span | Payload | Sum16 | Sum32 | Span sum32 | Kind | Source |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| reset | 0x00000 | 0x10000 | 0x10000 | 0x0FF2 | 0x00020FF2 | 0x00020FF2 | span | startup/build/smoke.bin |
-| loader | 0x10000 | 0x10000 | 0x0F69B | 0x944B | 0x0002944B | 0x000BEFE6 | span | bank-loader/build/loader.bin |
-| system | 0x20000 | 0x10000 | 0x10000 | 0x4535 | 0x001D4535 | 0x001D4535 | span | drives-consoles/build/proof.bin |
+| reset | 0x00000 | 0x10000 | 0x10000 | 0x0FF3 | 0x00020FF3 | 0x00020FF3 | span | startup/build/smoke.bin |
+| loader | 0x10000 | 0x10000 | 0x0F69B | 0x944C | 0x0002944C | 0x000BEFE7 | span | bank-loader/build/loader.bin |
+| system | 0x20000 | 0x10000 | 0x10000 | 0x4537 | 0x001D4537 | 0x001D4537 | span | drives-consoles/build/proof.bin |
 | app0 | 0x30000 | 0x10000 | 0x00033 | 0x0E9C | 0x00000E9C | 0x00FEDBCF | span | bank-loader/build/loader.bin app_image |
 | app1 | 0x40000 | 0x10000 | 0x00000 | 0x0000 | 0x00000000 | 0x00FF0000 | span | erased 0xFF |
 | app2 | 0x50000 | 0x10000 | 0x00000 | 0x0000 | 0x00000000 | 0x00FF0000 | span | erased 0xFF |
@@ -109,9 +109,9 @@ A span's payload is the first `payload` bytes of its slot. The rest of the slot 
 | ldsys | 0x10000 | 0x00000 | 0x01004 | 0x8132 | 0x00008132 | 0x00000000 | slice | bank-loader/build/loader.bin sys_image |
 | ldapp | 0x11004 | 0x00000 | 0x00033 | 0x0E9C | 0x00000E9C | 0x00000000 | slice | bank-loader/build/loader.bin app_image |
 | hole | 0x11037 | 0x00000 | 0x0DFC9 | 0x0000 | 0x00000000 | 0x00000000 | slice | section_image zero fill |
-| copier | 0x1F000 | 0x00000 | 0x0069B | 0x047D | 0x0002047D | 0x00000000 | slice | bank-loader/build/loader.bin loader_main |
-| body_sum32 | 0x052620DC |
-| sha256 | 8f433ccbe6b2713732104817f8cf95ef8eaa4523a876b516c91a7f9117773411 |
+| copier | 0x1F000 | 0x00000 | 0x0069B | 0x047E | 0x0002047E | 0x00000000 | slice | bank-loader/build/loader.bin loader_main |
+| body_sum32 | 0x052620E0 |
+| sha256 | d45f0acddf3dfbe83e17fe9477dcac7f4b09608536ce09caa8acd36833b42f1b |
 <!-- END ROM RECORDS -->
 
 ## What is not in the ROM

@@ -186,7 +186,7 @@ need(io.get("RLDR") == "7199", f"RLDR {io.get('RLDR')}")
 need(io.get("TCR") == "11", f"TCR {io.get('TCR')}")
 need(io.get("CNTLB0") == "01", f"CNTLB0 {io.get('CNTLB0')}")
 need(io.get("CNTLB1") == "01", f"CNTLB1 {io.get('CNTLB1')}")
-need(io.get("CNTLA0") == "64" and io.get("CNTLA1") == "64",
+need(io.get("CNTLA0") == "65" and io.get("CNTLA1") == "65",
      f"CNTLA {io.get('CNTLA0')} {io.get('CNTLA1')}")
 stat0 = int(io.get("STAT0", "0"), 16)
 stat1 = int(io.get("STAT1", "0"), 16)

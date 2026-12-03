@@ -4,6 +4,8 @@ This is the machine in `drives-consoles/`. The diagram is `docs/components.svg`.
 
 The processor is a Z8S180. Internal I/O is relocated to `0xC0`. The clock the image programs is the doubled 18.432 MHz crystal, 36.864 MHz. The PRT divides that by 20. Reload 7199 is a 256 Hz tick (`drives-consoles/z180.inc:33–38`).
 
+Both ASCI channels are 115200 baud, 8 data bits, no parity, 2 stop bits. The bit clock is `36864000 / 10 / 2 / 16`: PS = 0 is `/10`, `SS_DIV_2` is `/2`, DR = 0 is `/16`, so `CNTLB` is `0x01` on both ports. The frame is 11 bit times, `36864000 / 115200 * 11` = 3520 T-states (`drives-consoles/z180.inc:36`, `CHAR_T`). The adapted init writes `CNTLA_MODE_8N2` (`0x05`). ASCI1's shipped init still loads the 9600 divisor; the image overwrites `CNTLB1` with `0x01` after that call.
+
 ## 1. Address space
 
 `CBAR = 0xF0` splits the 64 KB logical space into two pieces (`drives-consoles/proof.asm:2–10`, `drives-consoles/z180.inc:40–42`):

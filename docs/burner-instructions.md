@@ -61,7 +61,7 @@ On the host, before you erase anything, the file you are about to write must be 
 sha256sum rom/sc131.bin
 ```
 
-The digest is `8f433ccbe6b2713732104817f8cf95ef8eaa4523a876b516c91a7f9117773411` (`docs/rom-layout.md`). A different digest is a different file. Do not burn it under this procedure unless you are on the two-wait fallback below and you just built that file yourself.
+The digest is `d45f0acddf3dfbe83e17fe9477dcac7f4b09608536ce09caa8acd36833b42f1b` (`docs/rom-layout.md`). A different digest is a different file. Do not burn it under this procedure unless you are on the two-wait fallback below and you just built that file yourself.
 
 ## What a bad burn looks like
 
@@ -82,7 +82,7 @@ A good verify and a garbage serial banner are not a bad burn. The bytes matched 
 
 Seat the device you just verified in U1, pin 1 to pin 1 of the socket. The known-good RomWBW device stays out of the socket.
 
-Port A, the ASCI0 FTDI connector. 115200 baud, 8 data bits, no parity, 1 stop bit (`docs/first-burn.md:35`). Lines end in LF. The image does not send CR.
+Port A, the ASCI0 FTDI connector. 115200 baud, 8 data bits, no parity, 2 stop bits (`docs/first-burn.md:35`). Lines end in LF. The image does not send CR. Set the terminal to 115200 8N2 before power on.
 
 Power on. The image at offset 0 is the smoke image. The loader at `0x10000` does not run. Two lines, then the CPU halts. A quiet terminal after those two lines is the halt (`docs/first-burn.md:39–46`).
 
@@ -101,7 +101,7 @@ A line that is only `MATH` is the divider self-check. That is a software failure
 
 ## Two-wait fallback
 
-Use this only when verify succeeded and the terminal, already at 115200 8N1, does not show the two lines above. The meaning is a mis-fetch from the 70 ns flash. The doubler stays on (`docs/first-burn.md:56–59`).
+Use this only when verify succeeded and the terminal, already at 115200 8N2, does not show the two lines above. The meaning is a mis-fetch from the 70 ns flash. The doubler stays on (`docs/first-burn.md:56–59`).
 
 1. Power off. Put the known-good device back in U1 if that is how you reach a terminal you trust.
 2. Edit `startup/z180.inc` as `docs/first-burn.md:64–72` shows: `DCNTL_SMOKE` becomes `DCNTL_MWI1 | DCNTL_IWI1` (`0xA0`). Leave the doubler writes in `startup/smoke.asm` in place.

@@ -71,7 +71,7 @@ proof_main:
         out0 (BBR), a
         ld sp, STACK_TOP
 
-        ld a, CNTLA_8N1
+        ld a, CNTLA_8N2
         out0 (CNTLA0), a
         out0 (CNTLA1), a
         ld a, CNTLB_SS_DIV_2

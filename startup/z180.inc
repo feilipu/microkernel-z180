@@ -27,7 +27,7 @@ defc OMCR               = 0xFE
 
 defc CNTLA0_RE          = 0x40
 defc CNTLA0_TE          = 0x20
-defc CNTLA0_MODE_8N1    = 0x04
+defc CNTLA0_MODE_8N2    = 0x05
 defc CNTLA0_EFR         = 0x08
 
 defc CNTLB0_SS_DIV_2    = 0x01
@@ -51,7 +51,7 @@ defc OMCR_M1E           = 0x80
 defc DCNTL_SMOKE        = DCNTL_MWI0 | DCNTL_IWI1
 
 ; PHI = 36.864 MHz. PRT counts PHI/20. 7200 counts is 256 Hz.
-; 115200 = 36864000 / 10 / 2 / 16, so CNTLB is PS=0, DR=0, SS_DIV_2.
+; 115200 8N2: CNTLB SS_DIV_2 is 36864000 / 10 / 2 / 16. 11 bits is 3520 T.
 defc PHI_HZ             = 36864000
 defc PRT_RELOAD         = 7199
 defc PRT_DIVIDE         = 20

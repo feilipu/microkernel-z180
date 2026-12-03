@@ -110,7 +110,7 @@ copy_ca1:
         ld a, TCR_TIE0 | TCR_TDE0
         out0 (TCR), a
 
-        ld a, CNTLA0_RE | CNTLA0_TE | CNTLA0_MODE_8N1
+        ld a, CNTLA0_RE | CNTLA0_TE | CNTLA0_MODE_8N2
         out0 (CNTLA0), a
         ld a, CNTLB0_SS_DIV_2
         out0 (CNTLB0), a

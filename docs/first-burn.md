@@ -32,7 +32,7 @@ The design does not name a programmer model. Use the programmer you already use 
 
 ## What the terminal shows
 
-Port A, the ASCI0 FTDI connector. 115200 baud, 8 data bits, no parity, 1 stop bit (`microkernel-z180-design.md:379`). The divisor is `36864000 / 10 / 2 / 16` with `CNTLB` set to divide by 2 (`startup/z180.inc:53–54`, `startup/smoke.asm:113–114`).
+Port A, the ASCI0 FTDI connector. 115200 baud, 8 data bits, no parity, 2 stop bits (`microkernel-z180-design.md:379`). The bit clock is `36864000 / 10 / 2 / 16` with `CNTLB` set to divide by 2 (`startup/z180.inc:53–54`, `startup/smoke.asm:113–114`). The frame is 11 bit times, 3520 T-states at 36.864 MHz. Set the terminal to 115200 8N2 before power on.
 
 Lines end in LF (`0x0A`). The image does not send CR (`startup/smoke.asm:280–281`, `startup/smoke.asm:298–299`).
 
@@ -53,7 +53,7 @@ A line that is only `MATH` is the divider self-check (`100 / 3` must be 33). Tha
 
 ## Garbage banner
 
-The terminal is already at 115200 8N1, and the two lines above are not readable: the bytes are noise, or the line is not `CBAR=F0 ...`. The design's meaning is a mis-fetch from the 70 ns flash at the doubled clock with one memory wait. The next image keeps the doubler and uses two memory waits. It does not drop back to 18.432 MHz (`microkernel-z180-design.md:375`, `microkernel-z180-design.md:594`, `microkernel-z180-design.md:562`).
+The terminal is already at 115200 8N2, and the two lines above are not readable: the bytes are noise, or the line is not `CBAR=F0 ...`. The design's meaning is a mis-fetch from the 70 ns flash at the doubled clock with one memory wait. The next image keeps the doubler and uses two memory waits. It does not drop back to 18.432 MHz (`microkernel-z180-design.md:375`, `microkernel-z180-design.md:594`, `microkernel-z180-design.md:562`).
 
 The shipped wait value is one memory wait and three I/O waits: `DCNTL_SMOKE = DCNTL_MWI0 | DCNTL_IWI1`, which is `0x40 | 0x20 = 0x60` (`startup/z180.inc:43–51`). The z88dk SC131 preamble writes that same pair and comments it as 1 memory wait and 3 I/O waits (`crt_preamble.asm` in the z88dk tree, the `DCNTL_MWI0|DCNTL_IWI1` write). The other memory-wait bit in that header is `DCNTL_MWI1 = 0x80`. Two memory waits, with the three I/O waits kept, is `DCNTL_MWI1 | DCNTL_IWI1` = `0xA0`.
 
@@ -80,7 +80,7 @@ make -C startup all
 
    Use `all`, not `check`. `check` fails on purpose while `DCNTL` is `0xA0`, because it still expects `60`.
 
-5. Program the new `startup/build/smoke.bin` onto a device that is not your known-good RomWBW, same offset 0 as the first burn. Seat it, power on, same 115200 8N1 terminal.
+5. Program the new `startup/build/smoke.bin` onto a device that is not your known-good RomWBW, same offset 0 as the first burn. Seat it, power on, same 115200 8N2 terminal.
 6. The banner you want is the same two lines as above, with `BBR=00` and a readable `ITER`. The doubler stayed on, so the baud does not move. `HZ` may move, because `LOOP_T` was counted without this extra wait. What changed is the memory-wait bit. Write down `ITER` and `HZ`. Do not fail the burn only because `HZ` is not 256.
 7. Restore `startup/z180.inc` to the shipped one-wait value before you run `make check` again:
 

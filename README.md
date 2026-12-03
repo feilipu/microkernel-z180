@@ -8,7 +8,7 @@ Single-board Z180 machines (SC131, YAZ180) run one program per bank under ROM mo
 
 ## Hardware required
 
-- **Prototype: SC131** (Small Computer Central). Socketed DIL flash programmed out of circuit, 512 KB flash + 512 KB SRAM, SD card on the clocked serial port, two ASCI serial ports at 115200 8N1. Seven CP/M banks plus the system bank. The build targets the doubled 36.864 MHz clock with one memory wait — but only on a 33 MHz-rated part; read the CPU marking first (`docs/bench-inventory.md`).
+- **Prototype: SC131** (Small Computer Central). Socketed DIL flash programmed out of circuit, 512 KB flash + 512 KB SRAM, SD card on the clocked serial port, two ASCI serial ports at 115200 8N2. Seven CP/M banks plus the system bank. The build targets the doubled 36.864 MHz clock with one memory wait — but only on a 33 MHz-rated part; read the CPU marking first (`docs/bench-inventory.md`).
 - **Later board: YAZ180** — 12 application banks, PPIDE disk instead of SD, plus APU and I2C servers waiting behind the two-console milestone. Not required before then.
 - **Bench:** serial console, SD card, chip puller, and the patience to read three part markings. Nothing in this tree burns hardware by itself; the first burn is `docs/first-burn.md`.
 

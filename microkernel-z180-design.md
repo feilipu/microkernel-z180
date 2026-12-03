@@ -85,7 +85,7 @@ The COM file is the only thing in its TPA. It is not linked with FatFs, with the
 
 ### Nucleus
 
-The performance limit is the ASCI. It is the lowest internal interrupt and it has a one-byte holding register, about 87 µs at 115200 8N1. The Z8S180 ASCI driver also records a 4-byte receive FIFO. Anything that runs with interrupts clear above that source has to finish inside that window, or it has to execute `EI` after its own flag is clear. The stability limit is one dispatcher, one disk owner, a bank switch that never resumes a task on the wrong stack, and a kernel-mode entry that never stores the kernel stack into a TCB.
+The performance limit is the ASCI. It is the lowest internal interrupt and it has a one-byte holding register, about 95 µs at 115200 8N2. The Z8S180 ASCI driver also records a 4-byte receive FIFO. Anything that runs with interrupts clear above that source has to finish inside that window, or it has to execute `EI` after its own flag is clear. The stability limit is one dispatcher, one disk owner, a bank switch that never resumes a task on the wrong stack, and a kernel-mode entry that never stores the kernel stack into a TCB.
 
 FreeRTOS is a reference for the switch and for the list and queue shapes. It is not the product that ships. The port in `z88dk-libraries/freertos` is FreeRTOS 11.1.0, built for `+yaz180` and `+scz180`. `portSAVE_CONTEXT` pushes both register files, IX, IY, and the interrupt flag (`ld a,i` / `jp po`), then stores SP at the first word of the TCB. The yield restore ends in `ret`. The ISR restore ends in `reti`. That is a complete register switch for this CPU. It does not store `BBR` or `I`. The same tree’s `timer_isr` then calls `xTaskIncrementTick` and `vTaskSwitchContext` with interrupts still off. That call is the wrong default on this machine: PRT outranks ASCI, so a C list walk inside the tick steals the serial budget. `FreeRTOSConfig.h` also turns on timers, a timer task at the top priority, eight priorities, stream buffers, and event groups. Those exist to make a general kernel. This machine does not need them. `Arduino_FreeRTOS_Library` is an AVR port of a later release and is not a source here.
 
@@ -326,7 +326,7 @@ The GAL decode in the existing notes puts flash at physical `0xF0000`–`0xFFFFF
 
 Fixed priority, highest maskable first: INT0, INT1, INT2, PRT0, PRT1, DMA0, DMA1, CSI/O, ASCI0, ASCI1. TRAP and NMI sit above those and ignore `DI`.
 
-ASCI0 and ASCI1 are the lowest sources in the chip. A long INT0, PRT0, PRT1, or DMA service holds off serial until it returns or until it executes `EI`. The ASCI receive side is a one-byte holding register. At 115200 baud, 8N1, a character is about 87 µs. The byte has to be taken from `RDR` inside that window or `OVRN` sets.
+ASCI0 and ASCI1 are the lowest sources in the chip. A long INT0, PRT0, PRT1, or DMA service holds off serial until it returns or until it executes `EI`. The ASCI receive side is a one-byte holding register. At 115200 baud, 8N2, a character is about 95 µs. The byte has to be taken from `RDR` inside that window or `OVRN` sets.
 
 Internal vectors are synthesized from `I` and `IL`, on a 32-byte alignment. The running table is the one at logical `0xFFE0`. The invariant is `I = 0xFF`, `IL = 0xE0`. Increment 1 reads both back after the custom startup. PRT0’s vector is `0xFFE4`. A task that executes `ld i,a`, or that writes the `IL` port, points the next interrupt into its own bank. The switch path restores `I` every time. `IL` is kernel-owned and is not saved per task. A task that writes `IL` is a fault, and the tick path rewrites `IL` before it returns to a task.
 
@@ -353,7 +353,7 @@ The PRT counts `PHI/20`. Both boards use an 18.432 MHz crystal. The design targe
 
 256 Hz and 1024 Hz are exact at this PHI. The kernel starts at 256 Hz. The reload is 7199 on both boards. 1024 Hz is a later increment. The reload becomes 1799, and every delay that counted 256 Hz ticks is rescaled, including the card timeouts (4 seconds becomes 4096 ticks, 1 second becomes 1024). It is not a one-line change.
 
-`config_scz180.h` still defines `__CPU_CLOCK` as 18432000. The preamble and `asm_asci0_init.asm` assume 36864000 (`115200 = 36864000 / 10 / 2 / 16`). A PRT reload computed from the header value is 3599, and the tick runs at 512 Hz. The kernel's clock symbol is 36864000. The ASCI init is already right and stays.
+`config_scz180.h` still defines `__CPU_CLOCK` as 18432000. The preamble and `asm_asci0_init.asm` assume 36864000 (`115200 = 36864000 / 10 / 2 / 16`). A PRT reload computed from the header value is 3599, and the tick runs at 512 Hz. The kernel's clock symbol is 36864000. The baud divisor in that init matches this clock. The frame this tree programs is 8N2, not the shipped 8N1.
 
 The nucleus tick is PRT0, reload 7199, vector `0xFFE4` in the table at `0xFFE0`. PRT0 outranks PRT1. The FreeRTOS port ticks from PRT1 (`0xFFE6` on the YAZ180, `0xFF06` under HBIOS) so it can sit beside a monitor that already owns PRT0. This image owns the machine, so it uses the one higher timer. The port’s reload formula `__CPU_CLOCK/256/20-1` is the same arithmetic, and it is wrong if `__CPU_CLOCK` is the 18432000 header.
 
@@ -376,7 +376,7 @@ The usual DIL part is 70 ns. The YAZ180 was laid out around 55 ns flash. The fir
 
 - 512KB flash at physical `0x00000`–`0x7FFFF`. 512KB SRAM at `0x80000`–`0xFFFFF`. No expansion bus, so this RAM is the ceiling.
 - A classic COM file uses `in` / `out`, so on this board a port poke at `0x38` does not hit `CBAR`. The kernel still uses `in0` / `out0`.
-- Two ASCI ports, typically 115200 8N1 on FTDI-style connectors. ASCI0’s `/RTS` pin is the throttle for the receive ring. Increment 0 records whether the console connector wires it. The Z8S180 driver drains a 4-byte receive FIFO in the same ISR. ASCI1 has no RTS pin.
+- Two ASCI ports, 115200 8N2 on FTDI-style connectors. ASCI0’s `/RTS` pin is the throttle for the receive ring. Increment 0 records whether the console connector wires it. The Z8S180 driver drains a 4-byte receive FIFO in the same ISR. ASCI1 has no RTS pin.
 - SD card on the clocked serial port, chip select at port `0x0C`. Status LED at port `0x0E`, active low, bit 2. That LED is the latency probe.
 - No INT0 APU, no INT1/INT2 I2C controllers, no 82C55, no PPIDE. External interrupt pins are not brought out for general use.
 - CSI/O top rate at 36.864 MHz is PHI/20 = 1.8432 MHz.
@@ -589,11 +589,11 @@ Record the CPU part marking and speed grade, the flash part and its speed, the o
 
 **Increment 1. Clock, memory, serial smoke.**
 
-Assemble the custom startup: `ICR` `0xC0`, one memory wait, three I/O waits, the doubler only if increment 0 allowed it, `CBAR = 0xF0`, `CBR = 0xF0`, `BBR = 0x80`, `I = 0xFF`, `IL = 0xE0`, PRT0 reload 7199, ASCI0 at 115200. The stock `+scz180` preamble is not linked.
+Assemble the custom startup: `ICR` `0xC0`, one memory wait, three I/O waits, the doubler only if increment 0 allowed it, `CBAR = 0xF0`, `CBR = 0xF0`, `BBR = 0x80`, `I = 0xFF`, `IL = 0xE0`, PRT0 reload 7199, ASCI0 at 115200 8N2. The stock `+scz180` preamble is not linked.
 
 Host: `z88dk-ticks -mz180` executes the `out0` sequence and the program reads `CBAR`, `CBR`, `BBR`, `I`, and `IL` back. The pass line prints those five values. The map file shows the common area at `0xF000` and no `CBAR` write other than `0xF0`.
 
-Silicon: a 115200 banner, a 1 Hz blink on port `0x0E`, a short flood with zero `OVRN`, and the free-byte count in Common Area 1. If the banner is garbage, burn again with two memory waits before any other change. This flood is the serial baseline, and it exists before the tick’s ready-list walk exists.
+Silicon: a 115200 8N2 banner, a 1 Hz blink on port `0x0E`, a short flood with zero `OVRN`, and the free-byte count in Common Area 1. If the banner is garbage, burn again with two memory waits before any other change. This flood is the serial baseline, and it exists before the tick’s ready-list walk exists.
 
 **Increment 2. Bank loader.**
 
@@ -625,7 +625,7 @@ PRT0 at 256 Hz, reload 7199. The prologue clears the timer, executes `EI`, sets 
 
 Host: a fake PRT in ticks runs the decision. Both counters advance. The interrupts-off window is the instruction count between `DI` and `EI` on that path, printed by the program.
 
-Silicon: ten minutes, a host flood on both ASCI ports at 115200, zero `OVRN`, both counters advancing, and the worst interrupts-off interval measured on the LED or the timer. If this fails, shorten the decision and keep the `tasks.c` shape.
+Silicon: ten minutes, a host flood on both ASCI ports at 115200 8N2, zero `OVRN`, both counters advancing, and the worst interrupts-off interval measured on the LED or the timer. If this fails, shorten the decision and keep the `tasks.c` shape.
 
 Proofs 1–5, in order, are the nucleus: the clock at the chosen waits, serial survival before the tick, the two bank-switch sequences, the kernel-mode entry, the tick plus the flood. A failure stops the line.
 

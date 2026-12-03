@@ -1,8 +1,10 @@
 -- Host model for the increment-1 smoke image.
 -- Ticks does not time PRT or ASCI. This script does.
 -- PRT period is (RLDR+1) * 20 T-states, which is 144000 at reload 7199
--- and PHI = 36.864 MHz. ASCI loopback bytes arrive every 3200 T-states,
--- one character at 115200 8N1. A byte that finds a full 4-deep FIFO sets OVRN.
+-- and PHI = 36.864 MHz. ASCI loopback bytes arrive every 3520 T-states,
+-- one character at 115200 8N2. A byte that finds a full 4-deep FIFO sets OVRN.
+
+local CHAR_T = 3520
 
 local IL = 0
 local ICR = 0
@@ -160,7 +162,7 @@ function io_out(port, value, cycles)
                 armed = true
                 flood_sent = 0
                 flood_left = 64
-                flood_next = cycles + 3200
+                flood_next = cycles + CHAR_T
             end
             if lines >= 2 then
                 write_proof()
@@ -254,7 +256,7 @@ function interrupt(cycles)
         end
         flood_sent = flood_sent + 1
         flood_left = flood_left - 1
-        flood_next = flood_next + 3200
+        flood_next = flood_next + CHAR_T
         return (IL & 0xE0) | 0x0E
     end
     return false

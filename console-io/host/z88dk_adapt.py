@@ -37,8 +37,8 @@ CONSTS = {
 NEEDED = {
     "CNTLA0", "CNTLA1", "CNTLB0", "CNTLB1",
     "STAT0", "STAT1", "TDR0", "TDR1", "RDR0", "RDR1",
-    "CNTLA0_RE", "CNTLA0_TE", "CNTLA0_RTS0", "CNTLA0_EFR", "CNTLA0_MODE_8N1",
-    "CNTLA1_RE", "CNTLA1_TE", "CNTLA1_EFR", "CNTLA1_MODE_8N1",
+    "CNTLA0_RE", "CNTLA0_TE", "CNTLA0_RTS0", "CNTLA0_EFR", "CNTLA0_MODE_8N2",
+    "CNTLA1_RE", "CNTLA1_TE", "CNTLA1_EFR", "CNTLA1_MODE_8N2",
     "CNTLB0_SS_DIV_2",
     "CNTLB1_PS", "CNTLB1_DR", "CNTLB1_SS_DIV_2",
     "STAT0_RDRF", "STAT0_OVRN", "STAT0_PE", "STAT0_FE",
@@ -269,8 +269,26 @@ def brace_rx_pair(lines):
     return out
 
 
+def pin_8n2(lines):
+    """Shipped init is 8N1. Both ports on this board are 115200 8N2.
+
+    The bit clock stays SS_DIV_2 (36864000 / 10 / 2 / 16). The frame
+    is the CNTLA mode field. See docs/z88dk-additions.md asci-frame-8n2.
+    """
+    out = []
+    for line in lines:
+        line = line.replace("MODE_8N1", "MODE_8N2")
+        line = line.replace("8n1", "8n2")
+        out.append(line)
+    if not any("MODE_8N2" in line for line in out):
+        raise SystemExit("init was not retargeted to 8N2")
+    return out
+
+
 def adapt_code(kind, path):
     lines = preprocess(path.read_text())
+    if kind in ("init0", "init1"):
+        lines = pin_8n2(lines)
     if kind == "putc1":
         renamed = []
         for line in lines:
@@ -344,7 +362,7 @@ def main():
         "; Generated from the z88dk SCZ180 ASCI driver. Do not edit.\n",
         "; Source of the adaptation: console-io/host/z88dk_adapt.py\n",
         "; Gaps: docs/z88dk-additions.md asci-rx-wake, asci-isr-return,\n",
-        "; asci-buffer-org. Wake flags are the store added after a ring write.\n",
+        "; asci-buffer-org, asci-frame-8n2. Wake flags are the store added after a ring write.\n",
         "\n",
     ]
     parts.append("\n".join(extract_defc(CONFIG.read_text())))
@@ -362,6 +380,8 @@ def main():
         raise SystemExit("getc or putc missing")
     if "asm_asci0_interrupt" not in text or "asm_asci1_interrupt" not in text:
         raise SystemExit("interrupt body missing")
+    if "MODE_8N2" not in text or "MODE_8N1" in text:
+        raise SystemExit("ASCI frame was not pinned to 8N2")
     (build / "asci.inc").write_text(text)
     print(f"wrote {build / 'asci.inc'} ({len(text.splitlines())} lines)")
 

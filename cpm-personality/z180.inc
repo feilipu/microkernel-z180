@@ -35,9 +35,9 @@ defc TCR_TDE0           = 0x01
 defc TCR_RUN            = TCR_TIE0 | TCR_TDE0
 
 ; PHI = 36.864 MHz. PRT counts PHI/20. Reload 7199 is 256 Hz.
-; 115200 8N1 is 3200 T-states. That is the one-character budget.
+; 115200 8N2 is 11 bit times: 36864000 / 115200 * 11 = 3520 T-states.
 defc PHI_HZ             = 36864000
-defc CHAR_T             = 3200
+defc CHAR_T             = 3520
 defc PRT_RELOAD         = 7199
 defc TICK_T             = (PRT_RELOAD + 1) * 20
 

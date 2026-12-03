@@ -28,7 +28,7 @@ sha256sum rom/sc131.bin
 The digest must be:
 
 ```
-8f433ccbe6b2713732104817f8cf95ef8eaa4523a876b516c91a7f9117773411
+d45f0acddf3dfbe83e17fe9477dcac7f4b09608536ce09caa8acd36833b42f1b
 ```
 
 A mismatch means you do not have the committed image. Do not burn the file you have.
@@ -75,13 +75,13 @@ minipro -p 'SST39SF040@DIP32' -m rom/sc131.bin
 
 Expected results:
 
-- `sha256sum` prints `8f433ccbe6b2713732104817f8cf95ef8eaa4523a876b516c91a7f9117773411`.
+- `sha256sum` prints `d45f0acddf3dfbe83e17fe9477dcac7f4b09608536ce09caa8acd36833b42f1b`.
 - `minipro -L` lists `SST39SF040@DIP32`.
 - `-D` shows manufacturer `0xBF` and device `0xB7` (`0xBFB7`).
 - `-w` and `-m` exit 0. The verify line is a success, not `Verification failed`.
 - Optional read-back: `minipro -p 'SST39SF040@DIP32' -r readback.bin` then `cmp rom/sc131.bin readback.bin` prints nothing.
 
-Seat that device in U1, pin 1 to pin 1. Known-good RomWBW stays out of the socket. Port A, 115200 8N1. Power on.
+Seat that device in U1, pin 1 to pin 1. Known-good RomWBW stays out of the socket. Port A, 115200 8N2. Power on.
 
 Expected terminal, then halt. The host example is:
 

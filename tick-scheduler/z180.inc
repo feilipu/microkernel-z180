@@ -27,8 +27,8 @@ defc CBAR               = 0xFA
 defc CNTLA_RE           = 0x40
 defc CNTLA_TE           = 0x20
 defc CNTLA_EFR          = 0x08
-defc CNTLA_MODE_8N1     = 0x04
-defc CNTLA_8N1          = CNTLA_RE | CNTLA_TE | CNTLA_MODE_8N1
+defc CNTLA_MODE_8N2     = 0x05
+defc CNTLA_8N2          = CNTLA_RE | CNTLA_TE | CNTLA_MODE_8N2
 defc CNTLB_SS_DIV_2     = 0x01
 
 defc STAT_RDRF          = 0x80
@@ -44,9 +44,9 @@ defc TCR_RUN            = TCR_TIE0 | TCR_TDE0
 
 ; PHI = 36.864 MHz. PRT counts PHI/20. Reload 7199 is 256 Hz:
 ; (7199 + 1) * 20 = 144000 T-states, and 36864000 / 144000 = 256.
-; 115200 8N1 is 10 bit times: 36864000 / 115200 * 10 = 3200 T-states.
+; 115200 8N2 is 11 bit times: 36864000 / 115200 * 11 = 3520 T-states.
 ; That is the one-character interrupts-off budget.
-defc CHAR_T             = 3200
+defc CHAR_T             = 3520
 defc PRT_RELOAD         = 7199
 defc TICK_HZ            = 256
 defc TEN_MIN_S          = 600

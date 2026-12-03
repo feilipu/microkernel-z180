@@ -5,10 +5,10 @@
 --
 -- PRT reload 719 is (719+1)*20 = 14400 T-states, 2560 Hz at
 -- PHI = 36.864 MHz, ten times the 256 Hz tick (reload 7199, 144000
--- T-states). A 115200 8N1 character is 3200 T-states. The receive
+-- T-states). A 115200 8N2 character is 3520 T-states. The receive
 -- FIFO is 4 deep; a byte that finds it full sets OVRN.
 
-local CHAR_T = 3200
+local CHAR_T = 3520
 local FIFO_MAX = 4
 
 local VEC_PRT0 = 0xE4

@@ -31,9 +31,9 @@ defc TCR_TIE0           = 0x10
 defc TCR_TDE0           = 0x01
 defc TCR_RUN            = TCR_TIE0 | TCR_TDE0
 
-; PHI = 36.864 MHz. PRT counts PHI/20. Reload 7199 is 256 Hz.
+; PHI = 36.864 MHz. PRT /20, reload 7199 is 256 Hz. 115200 8N2 is 3520 T.
 defc PHI_HZ             = 36864000
-defc CHAR_T             = 3200
+defc CHAR_T             = 3520
 defc PRT_RELOAD         = 7199
 defc TICK_T             = (PRT_RELOAD + 1) * 20
 defc TICK_HZ            = 256

@@ -7,7 +7,7 @@
 -- poll. The card-ready wait is a real PRT deadline: TRDR stays 0, so
 -- asm_sd_read_byte never returns 0xFF, and the only exit is the tick.
 
-local CHAR0_T = 3200
+local CHAR0_T = 3520
 local FIFO_MAX = 4
 local PRT_DIV = 20
 local DMA_BURST = 4
