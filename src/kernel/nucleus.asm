@@ -1,4 +1,26 @@
-; Increment 9 nucleus. PRT0 and ASCI dispatch, one kernel stack, and
+; src/kernel/nucleus.asm
+;
+; Copyright (c) November 2026 Phillip Stevens (feilipu)
+;
+; Permission is hereby granted, free of charge, to any person obtaining a copy
+; of this software and associated documentation files (the "Software"), to deal
+; in the Software without restriction, including without limitation the rights
+; to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+; copies of the Software, and to permit persons to whom the Software is
+; furnished to do so, subject to the following conditions:
+;
+; The above copyright notice and this permission notice shall be included in all
+; copies or substantial portions of the Software.
+;
+; THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+; IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+; FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+; AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+; LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+; OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+; SOFTWARE.
+;
+; Shipped-system nucleus. PRT0 and ASCI dispatch, one kernel stack, and
 ; one disk waiter. The disk thread is priority 2. A user blocks in
 ; FN_DISK until FN_DONE. Console input blocks per port. FN_YIELD and
 ; an empty FN_CONST leave the caller ready and switch.
@@ -13,20 +35,32 @@
 ;   task_bbr_task    maps the task. The next instruction is ld sp, hl.
 ; Kernel-mode has neither write. The ASCI top half does not touch a TCB.
 
+; entry_start. Start of the nucleus code region. The map spans
+; entry_start through entry_code_end; nothing jumps here.
 entry_start:
 
+; prt0_isr. PRT0 vector stub. Pushes AF, tags the source, and joins
+; the shared frame. Call. Hardware interrupt, IFF clear. Return. Never
+; returns; ends in task_join. Clobber. AF, then the frame path owns all.
 prt0_isr:
         push af
         ld a, SRC_PRT
         jr isr_frame
+; asci0_isr. ASCI0 vector stub. Same shape as prt0_isr for SRC_ASCI0.
+; Call. Hardware interrupt, IFF clear. Return. Never returns.
 asci0_isr:
         push af
         ld a, SRC_ASCI0
         jr isr_frame
+; asci1_isr. ASCI1 vector stub. Same shape as prt0_isr for SRC_ASCI1.
+; Call. Hardware interrupt, IFF clear. Return. Never returns.
 asci1_isr:
         push af
         ld a, SRC_ASCI1
 
+; isr_frame. Shared interrupt frame. Records entry_kind, pushes the
+; FreeRTOS-order image with a synthesized IFF word, and joins task_join.
+; Call. AF pushed, A holds the SRC_ tag. Return. Never returns.
 isr_frame:
         ld (entry_kind), a
         ld a, 0x7F
@@ -45,7 +79,9 @@ isr_frame:
         push iy
         jp task_join
 
-; C = function, E = argument. Called by a task.
+; syscall. Task syscall gate. Saves B and E, builds the same image an
+; interrupt pushes, and joins task_join. Call. C holds FN_, E the argument,
+; B the port. Return. Never returns. Clobber. All, via the frame path.
 syscall:
         di
         out (PORT_OFF), a
@@ -69,11 +105,18 @@ syscall:
         push ix
         push iy
 
+; task_join. Task or kernel-mode split. Reads in_kernel and takes the
+; task path (task_entry) or the kernel path (kmode_entry).
+; Call. Full register image on the stack. Return. Never returns.
 task_join:
         ld a, (in_kernel)
         or a
         jp nz, kmode_entry
 
+; task_entry. Task-path entry. Checks the stack canary and the SP, saves
+; SP/BBR/I into the TCB, maps BANK_0, and sets in_kernel.
+; Call. Image on the task stack, BBR holds the task bank. Return. Never
+; returns; falls into serve or entry_syscall. Clobber. AF, BC, DE, HL.
 task_entry:
         call task_canary_check
         ld hl, 0
@@ -89,10 +132,17 @@ task_entry:
         cp SRC_PRT
         jp nz, task_bbr_system
 
+; tick_clear. PRT acknowledge on the task path. Reads TCR then TMDR0L,
+; the asm_system_tick clear pair. Call. PRT source pending. Return. Flag
+; clear. Clobber. AF.
 tick_clear:
         in0 a, (TCR)
         in0 a, (TMDR0L)
 
+; task_bbr_system. Scheduler BBR write 1 of 2. Maps BANK_0 and loads the
+; kernel SP; HL already holds the task SP for the TCB store.
+; Call. HL holds the task SP, C holds BBR, DE holds pxCurrentTCB.
+; Return. SP is STACK_TOP, in_kernel set. Clobber. AF, DE, HL.
 task_bbr_system:
         ; Scheduler BBR write 1 of 2. Map BANK_0. SP value stays in HL.
         ld a, BBR_SYSTEM
@@ -111,6 +161,8 @@ task_bbr_system:
         ld a, b
         ld (de), a
         ld a, 1
+; tick_flag. Commit point. Stores in_kernel and dispatches to serve or
+; entry_syscall. The kernel stack and the flag are live before any enable.
 tick_flag:
         ld (in_kernel), a
         ; Kernel stack and the flag are committed. The ASCI driver holds
@@ -132,6 +184,10 @@ tick_flag:
 
 ; Kernel-mode. The image was pushed on the kernel stack. Do not write
 ; a TCB and do not write BBR.
+; kmode_entry. Kernel-mode entry. The image sits on the kernel stack; no
+; TCB and no BBR is written. Counts nest_depth and serves the device.
+; Call. Image on the kernel stack, in_kernel set. Return. Never returns;
+; falls into kmode_pop. Clobber. AF, BC, DE, HL.
 kmode_entry:
         ld a, (KERNEL_CANARY)
         cp CANARY_KERNEL
@@ -149,6 +205,9 @@ kmode_entry:
         call serve
         ld hl, nest_depth
         dec (hl)
+; kmode_pop. Kernel-mode unwind. Pops the image and restores the IFF the
+; frame saved. Call. nest_depth counted down. Return. Falls into kmode_ei
+; (IFF set) or kmode_iff (IFF clear). Clobber. AF, BC, DE, HL, IX, IY.
 kmode_pop:
         pop iy
         pop ix
@@ -169,17 +228,21 @@ kmode_pop:
         ld a, 0xE0
         out0 (IL), a
         pop af
+; kmode_ei. Kernel-mode enable. Flag-plus-stack before enable: the kernel
+; stack is live and in_kernel is set. Return. reti to the kernel path.
 kmode_ei:
         ; Flag-plus-stack before enable (N1).
         ei
         reti
+; kmode_iff. Kernel-mode IFF-clear return. The saved image had IFF clear.
+; Return. reti with interrupts still clear.
 kmode_iff:
         pop af
         reti
 
-; C = source. Top half only. ASCI work is the shipped driver.
-; The PRT pair reads TCR then TMDR0L, which clears the flag.
-; The entry did not already clear it on the task path.
+; serve. Interrupt top half. Runs the ASCI body or the PRT clear pair.
+; Call. C holds the SRC_ tag, IFF clear. Return. Device served.
+; Clobber. AF, plus the driver body on ASCI paths.
 serve:
         ld a, c
         cp SRC_ASCI0
@@ -192,20 +255,31 @@ serve:
         in0 a, (TMDR0L)
         ret
 
+; serve0. ASCI0 top half. Runs the generated asm_asci0_interrupt body.
+; Call. C holds SRC_ASCI0, IFF clear. Return. Byte stored, wake set.
+; Clobber. Whatever the driver body touches (AF, BC, DE, HL).
 serve0:
         call asm_asci0_interrupt
         ret
 
+; serve1. ASCI1 top half. Runs the generated asm_asci1_interrupt body.
+; Call. C holds SRC_ASCI1, IFF clear. Return. Byte stored, wake set.
 serve1:
         call asm_asci1_interrupt
         ret
 
+; entry_syscall. Syscall transfer. Restores IL, enables, and falls into
+; svc_dispatch. Dispatch runs enabled. Call. in_kernel set, kernel stack
+; live. Return. Never returns.
 entry_syscall:
         ; Dispatch runs enabled. Restore IL before that, so a task
         ; write cannot retarget the tick that arrives during the call.
         ld a, 0xE0
         out0 (IL), a
         ei
+; svc_dispatch. Syscall fan-out. Reads svc_slot and jumps to the sys_
+; handler. Unknown functions stop in fail_svc. Call. Enabled, svc_slot
+; holds the FN_ code. Return. Never returns. Clobber. AF.
 svc_dispatch:
         ld a, (svc_slot)
         cp FN_ACCEPT
@@ -230,8 +304,10 @@ svc_dispatch:
         jp z, sys_com
         jp fail_svc
 
-; Disk thread. A = 1 when a waiter was dequeued into disk_waiter.
-; A = 0 when the queue is empty.
+; sys_accept. Disk-thread accept. Hands one queued caller to the disk
+; thread, or blocks it until one arrives. Call. Enabled dispatch.
+; Return. A = 1 with disk_waiter set, or never (blocked). Disk thread:
+; A = 1 when a waiter was dequeued into disk_waiter, else never returns.
 sys_accept:
         ld a, (q_count)
         or a
@@ -240,24 +316,28 @@ sys_accept:
         ld a, 1
         jp return_a
 
+; accept_sleep. No queued caller. Blocks the disk thread until one arrives.
 accept_sleep:
         call mark_blocked
         jp nu_decision
 
-; Stay blocked while no second caller is queued. disk_waiter is the
-; caller already in service and is not changed here.
+; sys_pause. Disk-thread pause. Returns at once when a second caller is
+; queued; blocks while disk_waiter alone is in service, which it leaves.
+; Call. Enabled dispatch. Return. A = 0, or never (blocked).
 sys_pause:
         ld a, (q_count)
         or a
         jr nz, pause_ready
         call mark_blocked
         jp nu_decision
+; pause_ready. A second caller is already queued. Returns ready at once.
 pause_ready:
         xor a
         jp return_a
 
-; Block the caller. com_mode counts a COM exit. A TRAP kill leaves
-; the count alone so the COM launch can tell the two apart.
+; sys_kill. Kill the caller. Counts a COM exit in com_mode, then blocks.
+; A TRAP kill leaves the count alone so the COM launch can tell the two
+; apart. Call. Enabled dispatch. Return. Never returns.
 sys_kill:
         ld a, (com_mode)
         or a
@@ -266,13 +346,14 @@ sys_kill:
         inc (hl)
         ld a, 1
         ld (com_dead), a
+; kill_block. Common kill path. Blocks the caller after counting the exit.
 kill_block:
         call mark_blocked
         jp nu_decision
 
-; Banks B and C become the two COM tasks. DMA runs with interrupts
-; on, because the host poll is what finishes a cycle-steal copy.
-; The frame build is the part that has to be atomic.
+; sys_com. Launch the two COM tasks. Spawns com_image into banks B and C
+; and frames both at 0x0100. DMA runs enabled; the frame build runs under
+; DI. Call. Enabled dispatch. Return. A = 0, or fail_svc on refusal.
 sys_com:
         ld c, BBR_B
         ld hl, com_image
@@ -320,7 +401,9 @@ sys_com:
         xor a
         jp return_a
 
-; The disk thread has already copied disk_ctx back. Wake the user.
+; sys_done. Disk completion. Wakes disk_waiter with result 0 and clears
+; the waiter. The disk thread has already copied disk_ctx back.
+; Call. Disk thread only. Return. A = 0. A missing waiter is fail_svc.
 sys_done:
         ld hl, (disk_waiter)
         ld a, h
@@ -335,31 +418,38 @@ sys_done:
         xor a
         jp return_a
 
-; Bit 0 of A is what ckconsol tests. Empty yields and stays ready.
+; sys_const. Console status. Returns 0xFF when the port ring is nonempty;
+; empty yields and stays ready. Bit 0 is what ckconsol tests.
+; Call. svc_port holds the port. Return. A = 0xFF or never (yielded).
 sys_const:
         ld a, (svc_port)
         or a
         jr nz, const_1
         ld a, (asci0RxCount)
         jr const_count
+; const_1. Port 1 count path. Loads asci1RxCount for the CONST test.
 const_1:
         ld a, (asci1RxCount)
+; const_count. CONST test. A nonzero ring returns 0xFF; empty yields.
 const_count:
         or a
         jr z, const_yield
         ld a, 0xFF
         jp return_a
+; const_yield. Empty-ring CONST. Returns 0 and reschedules, staying ready.
 const_yield:
         xor a
         jp return_switch
 
-; Retry while the TX ring is full. putc drops the byte and returns
-; L = 1, and it arms TIE on that path. The enable lands on the jp
-; back, so the TX ISR can drain one byte before the next try.
+; sys_conout. Console output. Retries the port putc until the byte is
+; queued; the enable between tries lets the TX ISR drain one byte.
+; putc drops a full-ring byte with L = 1 and arms TIE on that path.
+; Call. svc_port holds the port, svc_arg the byte. Return. A = 0.
 sys_conout:
         ld a, (svc_port)
         or a
         jr nz, conout_1
+; conout_0. Port 0 putc loop. Retries until the byte is queued.
 conout_0:
         ld a, (svc_arg)
         ld l, a
@@ -371,6 +461,7 @@ conout_0:
         out0 (IL), a
         ei
         jp conout_0
+; conout_1. Port 1 putc loop. Retries until the byte is queued.
 conout_1:
         ld a, (svc_arg)
         ld l, a
@@ -382,16 +473,20 @@ conout_1:
         out0 (IL), a
         ei
         jp conout_1
+; conout_ok. CONOUT done. Returns result 0 to the caller.
 conout_ok:
         xor a
         jp return_a
 
-; A byte already in the ring is returned and the wake flag is cleared.
-; The flag stays set after a drain, so a stale flag must not leave the
-; task blocked with the waiter disarmed. A miss arms the waiter again.
+; sys_conin. Console input. Returns a waiting byte at once; otherwise
+; blocks, arms the port waiter, and rechecks under DI so a byte arriving
+; in the window is taken instead of slept through. A stale wake flag never
+; leaves the task blocked with the waiter disarmed.
+; Call. svc_port holds the port. Return. A holds the byte, or never.
 sys_conin:
         ld a, (svc_port)
         ld (conin_port), a
+; conin_take. Fast take. Returns a waiting byte without blocking.
 conin_take:
         call port_getc
         jr nc, conin_empty
@@ -399,6 +494,8 @@ conin_take:
         ld a, l
         jp return_a
 
+; conin_empty. Slow block. Blocks, arms, and rechecks under DI so a byte
+; arriving in the window is taken instead of slept through.
 conin_empty:
         call mark_blocked
         call conin_arm
@@ -408,6 +505,8 @@ conin_empty:
         call conin_disarm
         call unmark_ready
         jr conin_take
+; conin_sleep. Sleep transfer. Enables and jumps to nu_decision; the
+; decision drains a byte that arrived after the enable.
 conin_sleep:
         ; mark, arm, and the pending recheck already ran under DI.
         ; Nothing here publishes a sleeper the model has to see first.
@@ -418,12 +517,18 @@ conin_sleep:
         ei
         jp nu_decision
 
+; port_getc. Read one ring byte. Jumps to the getc of conin_port.
+; Call. conin_port holds 0 or 1. Return. Carry set and L holds the byte,
+; or carry clear on an empty ring. Clobber. AF, HL.
 port_getc:
         ld a, (conin_port)
         or a
         jp z, asm_asci0_getc
         jp asm_asci1_getc
 
+; conin_arm. Arm this port's console waiter. Stores pxCurrentTCB in
+; wait_tcbN and sets waitN. Call. svc_port holds the port. Return. Armed.
+; Clobber. AF, HL.
 conin_arm:
         ld hl, (pxCurrentTCB)
         ld a, (svc_port)
@@ -439,6 +544,8 @@ conin_arm1:
         ld (wait1), a
         ret
 
+; conin_disarm. Disarm this port's console waiter. Clears waitN and the
+; driver's rx_wake flag. Return. Disarmed. Clobber. AF.
 conin_disarm:
         ld a, (svc_port)
         or a
@@ -453,7 +560,9 @@ conin_dis1:
         ld (asci1_rx_wake), a
         ret
 
-; Z when this port has no wake flag.
+; conin_pending. Wake-flag test. Reads this port's rx_wake flag.
+; Call. svc_port holds the port, IFF clear. Return. Z when no wake is
+; pending. Clobber. AF.
 conin_pending:
         ld a, (svc_port)
         or a
@@ -466,10 +575,10 @@ conin_pend1:
         or a
         ret
 
-; Queue this caller. A second FN_DISK does not overwrite disk_waiter.
-; The disk thread dequeues one TCB per accept. A blocked disk thread
-; is woken with A = 1. pair_seen records that a call arrived while
-; another request was already in service or queued.
+; sys_disk. Disk request. Queues the caller without overwriting disk_waiter;
+; the disk thread dequeues one TCB per accept and a blocked disk thread is
+; woken with A = 1. pair_seen records overlap with an in-service request.
+; A full queue is fail_queue. Call. Enabled dispatch. Return. Never.
 sys_disk:
         ld hl, (disk_waiter)
         ld a, h
@@ -478,9 +587,12 @@ sys_disk:
         ld a, (q_count)
         or a
         jr z, disk_enq
+; disk_mark_pair. A request is already in service or queued. Records
+; pair_seen and queues behind it.
 disk_mark_pair:
         ld a, 1
         ld (pair_seen), a
+; disk_enq. Queue this disk caller. Refuses when Q_SLOTS are full.
 disk_enq:
         ld a, (q_count)
         cp Q_SLOTS
@@ -505,15 +617,20 @@ disk_enq:
         call set_result
         ld hl, TCB_DISK
         call wake_ready
+; disk_block. Sleep on the disk. Blocks the caller until FN_DONE.
 disk_block:
         call mark_blocked
         jp nu_decision
 
+; sys_yield. Cooperative yield. Returns result 0 and reschedules.
+; Call. Enabled dispatch. Return. Never returns; ends in return_switch.
 sys_yield:
         xor a
         jp return_switch
 
-; A = result. Resume this task. The frame's PC is the caller.
+; return_a. Resume the current thread with a result byte. Stores A in the
+; TCB and resumes; the stacked PC is the caller. Call. A holds the result.
+; Return. Never returns; ends in task_resume.
 return_a:
         ld hl, (pxCurrentTCB)
         ld de, TCB_RES
@@ -523,7 +640,9 @@ return_a:
         ld (hl), 1
         jp task_resume
 
-; A = result. The task stays ready and the decision picks another.
+; return_switch. Reschedule with a result byte. Stores A in the TCB, leaves
+; the thread ready, and runs the decision. Call. A holds the result.
+; Return. Never returns; ends in nu_decision.
 return_switch:
         ld hl, (pxCurrentTCB)
         ld de, TCB_RES
@@ -533,6 +652,9 @@ return_switch:
         ld (hl), 1
         jp nu_decision
 
+; mark_blocked. Block the current thread. Sets STATE_BLOCKED and unlinks
+; its ready-list item. Call. pxCurrentTCB holds the thread, BANK_0 mapped.
+; Return. Thread unlinked. Clobber. AF, BC, DE, HL, IX, IY.
 mark_blocked:
         call load_current
         push hl
@@ -543,6 +665,9 @@ mark_blocked:
         call list_remove
         ret
 
+; unmark_ready. Re-ready the current thread. Sets STATE_READY and inserts
+; its item at the tail of its priority list. Return. Thread linked.
+; Clobber. AF, BC, DE, HL, IX.
 unmark_ready:
         call load_current
         push hl
@@ -553,7 +678,9 @@ unmark_ready:
         call insert_end
         ret
 
-; HL = TCB, A = result byte. Sets SVC so the next resume returns it.
+; set_result. Stage a syscall result. Stores A and the SVC flag in the TCB
+; so the next resume patches it into the stacked A.
+; Call. HL holds the TCB, A the result byte. Return. Staged. Clobber. AF.
 set_result:
         push hl
         ld de, TCB_RES
@@ -564,7 +691,9 @@ set_result:
         pop hl
         ret
 
-; HL = TCB. State becomes ready and the item joins that priority.
+; wake_ready. Ready a thread. Sets STATE_READY and inserts its item at the
+; tail of its priority list. Call. HL holds the TCB, BANK_0 mapped.
+; Return. Thread linked. Clobber. AF, BC, DE, HL, IX, IY.
 wake_ready:
         push hl
         ld de, TCB_STATE
@@ -585,7 +714,10 @@ wake_ready:
         pop de
         jp insert_end
 
-; HL = TCB, IX = list item, IY = ready list. Bank is BANK_0.
+; load_current. Load the current thread's list context. Derives the ready
+; list from the TCB priority and the item pointer from the TCB.
+; Call. pxCurrentTCB holds the thread. Return. HL holds the TCB,
+; IX its item, IY its list. Clobber. AF, BC, DE.
 load_current:
         ld hl, (pxCurrentTCB)
         push hl
@@ -602,7 +734,9 @@ load_current:
         pop hl
         ret
 
-; A = priority. IY = that ready list. Saves HL, DE, BC.
+; list_for_prio. Priority to ready list. Maps a priority number to its list
+; head. Call. A holds the priority. Return. IY holds the list. The caller
+; registers HL, DE, BC are saved.
 list_for_prio:
         push hl
         push de
@@ -612,6 +746,7 @@ list_for_prio:
         ld a, b
         or a
         jr z, lfp_done
+; lfp_step. One list down. Advances IY by LIST_SIZE per priority step.
 lfp_step:
         push iy
         pop hl
@@ -620,14 +755,17 @@ lfp_step:
         push hl
         pop iy
         djnz lfp_step
+; lfp_done. List found. Restores the caller's registers and returns it.
 lfp_done:
         pop bc
         pop de
         pop hl
         ret
 
-; Highest ready list, then the next owner.
-; A blocked CONIN is resumed when its port's wake flag is set.
+; wake_consoles. Drain-before-decision. Takes waiting bytes for armed CONIN
+; waiters and readies those threads; the highest ready list then wins.
+; Call. Enabled, BANK_0 mapped. Return. Waiters updated. Clobber. AF, BC,
+; DE, HL.
 wake_consoles:
         ld a, (wait0)
         or a
@@ -642,6 +780,7 @@ wake_consoles:
         xor a
         ld (asci0_rx_wake), a
         jr wake_try1
+; wake0_have. Port 0 byte taken. Wakes wait_tcb0 with the byte.
 wake0_have:
         ld b, l
         xor a
@@ -652,6 +791,8 @@ wake0_have:
         call set_result
         ld hl, (wait_tcb0)
         call wake_ready
+; wake_try1. Port 1 wake check. Takes a waiting ASCI1 byte for a blocked
+; CONIN, or returns with Z when none is waiting.
 wake_try1:
         ld a, (wait1)
         or a
@@ -666,6 +807,7 @@ wake_try1:
         xor a
         ld (asci1_rx_wake), a
         ret
+; wake1_have. Port 1 byte taken. Wakes wait_tcb1 with the byte.
 wake1_have:
         xor a
         ld (asci1_rx_wake), a
@@ -676,6 +818,10 @@ wake1_have:
         ld hl, (wait_tcb1)
         jp wake_ready
 
+; nu_decision. Scheduler decision. Wakes consoles with bytes, checks the
+; kernel canary, walks ready lists from READY_TOP down, and resumes the
+; next owner. An empty machine stops in fail_empty.
+; Call. Enabled, BANK_0 mapped, kernel stack live. Return. Never returns.
 nu_decision:
         call wake_consoles
         ld a, (KERNEL_CANARY)
@@ -683,10 +829,12 @@ nu_decision:
         jp nz, fail_canary_kernel
         ld b, READY_LISTS - 1
         ld iy, READY_TOP
+; dec_walk. Ready-list scan. Checks each list count from READY_TOP down.
 dec_walk:
         ld a, (iy+LIST_COUNT)
         or (iy+LIST_COUNT+1)
         jr nz, dec_pick
+; dec_lower. Next lower list. Steps IY down one LIST_SIZE.
 dec_lower:
         ld a, b
         or a
@@ -700,6 +848,8 @@ dec_lower:
         push hl
         pop iy
         jr dec_walk
+; dec_pick. Owner taken. Selects the next TCB and resumes it, or stops
+; in fail_spin when that TCB is blocked.
 dec_pick:
         call select_next
         ld (pxCurrentTCB), hl
@@ -712,8 +862,10 @@ dec_pick:
         jp nz, fail_spin
         jp task_resume
 
-; IX = item. Unlink it. The end marker stays a list of one when the
-; last task blocks.
+; list_remove. Unlink a ready-list item. Patches its neighbours, moves the
+; round-robin index off it when it was indexed, and decrements the count.
+; The end marker keeps an emptied list a list of one.
+; Call. IX holds the item. Return. Unlinked. Clobber. AF, BC, DE, HL, IY.
 list_remove:
         ld e, (ix+ITEM_NEXT)
         ld d, (ix+ITEM_NEXT+1)
@@ -743,6 +895,7 @@ list_remove:
         jr nz, rm_count
         ld (iy+LIST_INDEX), c
         ld (iy+LIST_INDEX+1), b
+; rm_count. Decrement the list count after an unlink.
 rm_count:
         ld a, (iy+LIST_COUNT)
         sub 1
@@ -751,13 +904,17 @@ rm_count:
         ld a, (iy+LIST_COUNT+1)
         dec a
         ld (iy+LIST_COUNT+1), a
+; rm_clear. Item detached. Clears its ITEM_LIST pointer.
 rm_clear:
         xor a
         ld (ix+ITEM_LIST), a
         ld (ix+ITEM_LIST+1), a
         ret
 
-; IY = list. Returns the next owner in HL.
+; select_next. Next owner. Advances the round-robin index past the end
+; marker when reached and returns the owning TCB.
+; Call. IY holds the ready list. Return. HL holds the TCB. Clobber. AF,
+; BC, DE, HL.
 select_next:
         ld l, (iy+LIST_INDEX)
         ld h, (iy+LIST_INDEX+1)
@@ -778,6 +935,7 @@ select_next:
         jr nz, select_keep
         ld e, (iy+LIST_END+ITEM_NEXT)
         ld d, (iy+LIST_END+ITEM_NEXT+1)
+; select_keep. Index kept. Stores the next owner as the list index.
 select_keep:
         ld (iy+LIST_INDEX), e
         ld (iy+LIST_INDEX+1), d
@@ -789,8 +947,11 @@ select_keep:
         ld l, a
         ret
 
-; Pop the image, load the task, clear in_kernel, enable, return.
-; A pending syscall patches A and uses RET. An interrupt uses RETI.
+; task_resume. Resume the chosen thread. Loads SP/BBR/I from the TCB,
+; patches a pending syscall result into the stacked A, clears in_kernel,
+; restores IL, and enables: RET for a syscall return, RETI for interrupt.
+; A pending syscall patches A and uses RET; an interrupt uses RETI.
+; Call. pxCurrentTCB holds a ready TCB, nest_depth clear. Return. Never.
 task_resume:
         di
         out (PORT_OFF), a
@@ -837,6 +998,7 @@ task_bbr_task:
         add hl, sp
         ld a, (resume_a)
         ld (hl), a
+; resume_no_patch. No syscall result pending. Skips the stacked-A patch.
 resume_no_patch:
         ld a, b
         ld i, a
@@ -872,6 +1034,7 @@ task_resume_ei:
         ; Flag-plus-stack before enable (N1).
         ei
         ret
+; resume_iret. Interrupt return. The stacked IFF was set; use reti.
 resume_iret:
         pop af
         push af
@@ -882,6 +1045,8 @@ resume_iret_ei:
         ; Flag-plus-stack before enable (N1).
         ei
         reti
+; task_iff0. IFF-clear resume. The saved image had IFF clear: clear
+; in_kernel and return with interrupts still clear.
 task_iff0:
         xor a
         ld (in_kernel), a
@@ -896,6 +1061,7 @@ task_iff0:
         jr z, task_iff0_iret
         pop af
         ret
+; task_iff0_iret. IFF-clear interrupt return. reti with IFF clear.
 task_iff0_iret:
         pop af
         push af
@@ -904,7 +1070,9 @@ task_iff0_iret:
         pop af
         reti
 
-; Empty ring. IX = list. Init only.
+; list_init. Empty ready list. Zeroes the count and points the index and the
+; end marker at each other. Call. IX holds the list. Return. Initialized.
+; Clobber. AF, DE, HL.
 list_init:
         xor a
         ld (ix+LIST_COUNT), a
@@ -923,7 +1091,9 @@ list_init:
         ld (ix+LIST_END+ITEM_PREV+1), h
         ret
 
-; vListInsertEnd. IY = list, IX = item, DE = owner.
+; insert_end. Ready-list tail insert. Links the item before the end marker
+; and counts it. Call. IY holds the list, IX the item, DE the owner.
+; Return. Inserted. Clobber. AF, BC, DE, HL.
 insert_end:
         ld (ix+ITEM_OWNER), e
         ld (ix+ITEM_OWNER+1), d
@@ -966,6 +1136,9 @@ insert_end:
         inc (iy+LIST_COUNT+1)
         ret
 
+; spur_isr. Spurious vector stub. Counts the hit and returns. Call.
+; Hardware interrupt on an unclaimed vector. Return. reti, IFF as saved.
+; Clobber. AF, HL.
 spur_isr:
         push af
         ld hl, spur_hits
@@ -980,8 +1153,10 @@ spur_isr:
         ei
         reti
 
-; HL = the canary under this task's stack. The task bank is mapped.
-; Idle's stack is 0x400 below the others, which share CCP_ORG.
+; task_canary_addr. Canary address. Computes the stack-guard byte below the
+; current thread's stack; idle's stack sits 0x400 below the shared CCP_ORG.
+; Call. Task bank mapped. Return. HL holds the canary address. Clobber. AF,
+; DE, HL.
 task_canary_addr:
         ld hl, (pxCurrentTCB)
         ld de, TCB_IDLE
@@ -1010,7 +1185,9 @@ task_canary_check:
         ld (ovf_ok), a
         ret
 
-; Queue pxCurrentTCB. Q_SLOTS is 2, so the index mask is 1.
+; enqueue_waiter. Queue the current thread for disk. Appends pxCurrentTCB
+; to q_waiters; Q_SLOTS is 2, so the index mask is 1.
+; Call. BANK_0 mapped. Return. Queued. Clobber. AF, DE, HL.
 enqueue_waiter:
         ld a, (q_tail)
         ld hl, q_waiters
@@ -1030,7 +1207,9 @@ enqueue_waiter:
         inc (hl)
         ret
 
-; disk_waiter = the oldest queued TCB.
+; dequeue_waiter. Oldest queued caller becomes disk_waiter. Advances the
+; head the same masked way. Call. Queue nonempty. Return. disk_waiter set.
+; Clobber. AF, DE, HL.
 dequeue_waiter:
         ld a, (q_head)
         ld hl, q_waiters
@@ -1050,6 +1229,8 @@ dequeue_waiter:
         dec (hl)
         ret
 
+; nu_fail. Proof stop. Prints FAIL plus the letter in E, raises PORT_STOP,
+; and ends at proof_done. Call. E holds the reason letter. Return. Never.
 nu_fail:
         ld a, 1
         out (PORT_BANNER), a
@@ -1063,31 +1244,41 @@ nu_fail:
         out (PORT_STOP), a
         jp proof_done
 
+; fail_canary_task. Task stack smashed its canary. Stops with 'C'.
 fail_canary_task:
         ld e, 'C'
         jp nu_fail
+; fail_canary_kernel. Kernel stack smashed its canary. Stops with 'K'.
 fail_canary_kernel:
         ld e, 'K'
         jp nu_fail
+; fail_sp. Task SP reached common memory. Stops with 'S'.
 fail_sp:
         ld e, 'S'
         jp nu_fail
+; fail_nest. Nest depth hit NEST_LIMIT, or resume saw depth set. 'N'.
 fail_nest:
         ld e, 'N'
         jp nu_fail
+; fail_svc. Unknown syscall, syscall from kernel mode, or dead
+; sys_done with no waiter. Stops with 'V'.
 fail_svc:
         ld e, 'V'
         jp nu_fail
+; fail_queue. Disk queue full (Q_SLOTS). Stops with 'Q'.
 fail_queue:
         ld e, 'Q'
         jp nu_fail
+; fail_empty. No ready thread. Stops with 'E'.
 fail_empty:
         ld e, 'E'
         jp nu_fail
+; fail_spin. A blocked TCB was still listed. Stops with 'P'.
 fail_spin:
         ld e, 'P'
         jp nu_fail
 
+; entry_code_end. End of the nucleus code region marker for the map.
 entry_code_end:
 
 pxCurrentTCB:   defw 0

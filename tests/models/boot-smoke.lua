@@ -1,4 +1,26 @@
--- Host model for the increment-1 smoke image.
+-- tests/models/boot-smoke.lua
+--
+-- Copyright (c) November 2026 Phillip Stevens (feilipu)
+--
+-- Permission is hereby granted, free of charge, to any person obtaining a copy
+-- of this software and associated documentation files (the "Software"), to deal
+-- in the Software without restriction, including without limitation the rights
+-- to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+-- copies of the Software, and to permit persons to whom the Software is
+-- furnished to do so, subject to the following conditions:
+--
+-- The above copyright notice and this permission notice shall be included in all
+-- copies or substantial portions of the Software.
+--
+-- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+-- IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+-- FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+-- AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+-- LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+-- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+-- SOFTWARE.
+--
+-- Host model for the boot-smoke image.
 -- Ticks does not time PRT or ASCI. This script does.
 -- PRT period is (RLDR+1) * 20 T-states, which is 144000 at reload 7199
 -- and PHI = 36.864 MHz. ASCI loopback bytes arrive every 3520 T-states,
@@ -39,7 +61,7 @@ local flood_left = 0
 local armed = false
 local lines = 0
 
-local proof_path = os.getenv("MK_STARTUP_PROOF") or "/home/phillip/firstmate/data/mk-restructure/startup/host-io.txt"
+local proof_path = os.getenv("MK_STARTUP_PROOF") or "./host-io.txt"
 
 local function lo(port)
     return port & 255

@@ -1,4 +1,26 @@
--- Host model for the increment-5 two-port flood.
+-- tests/models/kernel-tick.lua
+--
+-- Copyright (c) November 2026 Phillip Stevens (feilipu)
+--
+-- Permission is hereby granted, free of charge, to any person obtaining a copy
+-- of this software and associated documentation files (the "Software"), to deal
+-- in the Software without restriction, including without limitation the rights
+-- to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+-- copies of the Software, and to permit persons to whom the Software is
+-- furnished to do so, subject to the following conditions:
+--
+-- The above copyright notice and this permission notice shall be included in all
+-- copies or substantial portions of the Software.
+--
+-- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+-- IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+-- FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+-- AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+-- LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+-- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+-- SOFTWARE.
+--
+-- Host model for the kernel-tick two-port flood.
 -- z88dk-ticks -mz180 supplies the Z180 memory model (banks, in0/out0 MMU).
 -- This script is the devices ticks does not time: PRT0 and both ASCI
 -- ports, plus the interrupts-off measurement.
@@ -70,8 +92,8 @@ local suppress = false
 local worst_snap = { 0, 0, 0, 0 }
 local worst_i = 1
 
-local proof_path = os.getenv("MK_TICK_SCHEDULER_PROOF") or "/home/phillip/firstmate/data/mk-restructure/tick-scheduler/host-io.txt"
-local progress_path = "/home/phillip/firstmate/data/mk-restructure/tick-scheduler/progress.txt"
+local proof_path = os.getenv("MK_TICK_SCHEDULER_PROOF") or "./host-io.txt"
+local progress_path = (proof_path:match("^(.*)/") or ".") .. "/progress.txt"
 
 local function lo(port)
     return port & 255

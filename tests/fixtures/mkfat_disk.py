@@ -1,5 +1,27 @@
 #!/usr/bin/env python3
-"""FAT16 image for the increment-8 RAM disk.
+# tests/fixtures/mkfat_disk.py
+#
+# Copyright (c) November 2026 Phillip Stevens (feilipu)
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+#
+"""FAT16 image for the storage-disk RAM disk.
 
 z88dk classic minifat does not ship a host mkfs. Gap:
 docs/z88dk-additions.md minifat-no-mkfs.
@@ -77,7 +99,7 @@ def build(path):
 
 
 def main():
-    out = Path(sys.argv[1] if len(sys.argv) > 1 else "/home/phillip/firstmate/data/mk-restructure/disk-filesystem/fat16.bin")
+    out = Path(sys.argv[1] if len(sys.argv) > 1 else "fat16.bin")
     build(out)
 
 

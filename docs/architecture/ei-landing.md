@@ -70,51 +70,51 @@ Non-critical, left enabled once the flag and the stack match:
 - The scheduling decision and ready-list walk. Lists are edited only on this kernel stack. Kmode does not touch a list or a TCB.
 - Syscall dispatch after `in_kernel` is set. `getc` and `putc` have their own atomic updates. Kmode serves the device and does not enter the syscall.
 - Install and warm-boot DMA copy, after `in_kernel` is set on the kernel stack. The ISR does not use the DMA registers. The copy runs enabled so the host poll can advance it.
-- Measurement in `startup/smoke.asm` after the devices are programmed. `prt0_isr` counts, toggles the LED, and `ei` / `reti`.
+- Measurement in `src/boot/smoke.asm` after the devices are programmed. `prt0_isr` counts, toggles the LED, and `ei` / `reti`.
 - The IFF sample's surroundings, once `ld a,i` has copied IEF1 into P/V and `di` has closed it. Nothing is armed.
 
 ## Every enable
 
 | Site | Shape | Following strike | Window |
 | --- | --- | --- | --- |
-| `startup/smoke.asm` after device init | End of boot. Next instruction is `ld hl, tick_count`, which is not critical. | `prt0_isr`, then `ei` / `reti`. | Shorter. The filler `jp sync_arm` is gone. |
-| `startup/smoke.asm` `prt0_isr`, `asci0_isr`, `spur_isr` | Return-unwind `ei` / `reti`. | The interrupted instruction. The service finished. | Unchanged. |
-| `bank-loader/loader.asm` `l_ei_reti` | Return-unwind `ei` / `reti`. | The interrupted instruction. | Unchanged. |
-| `kernel-switch/switch.asm` `yield_tail_ei` | End of the switch. `in_kernel` is still 1, task stack and registers are restored, `tail_arm` is stored. Next instruction is `ld a,(tail_arm)`. | The stub. It pushes AF and HL, clears `tail_arm`, does not store a TCB or write BBR, `ei` / `reti`. The wait reads the flag again. | Shorter. The filler `jr` is gone. On the host the first load may already see 0. The loop allows that. |
-| `kernel-switch/switch.asm` `kernel_mode_isr`, `spur_isr` | Return-unwind `ei` / `reti`. | The interrupted instruction. The stub stored nothing the task depends on. | Unchanged. |
-| `kernel-switch/proof.asm` IFF sample | `ei` / `ld a,i` / `di`. Table 8 copies IEF1 into P/V, so `ld a,i` has to be the next instruction. Nothing is armed. | No source is pending. `di` closes the observation. | The filler `jr` is gone. That `jr` was the bug: a sample before `ld a,i` clears the flag the image needs. |
-| `kernel-switch/proof.asm` yield entry | `ei` / `call yield`. The call is real. On hardware it retires before the sample, so the return address is on the stack. | Nothing is pending. The tail plant is armed inside `yield`, after `di`. A host strike on the `call` hits the stub with `in_kernel` still 0. The stub does not store a TCB. | Shorter. `yield_from_task` and its `jp yield` are gone. |
-| `interrupt-entry/entry.asm` `tick_enable` | `ei` / `jp decision`. The `jp` is the transfer. `in_kernel` is set, SP is `STACK_TOP`, TCR has been read. | Kmode on the kernel stack. No TCB write, no second BBR write. | Unchanged. The `jp` stayed because it is the branch, not a filler. |
-| `interrupt-entry/entry.asm` `kmode_ei` | One `nop`, then `di`. The frame is complete and `nest_depth` is already counted. The pop stays disabled. | Kmode again, on the same kernel stack. `require_k_enable` has checked the flag, SP in `0xFF00`, and the kernel canary. | Shorter. `nop` is 3 states on z88dk-ticks; the old `jr` was 8. `ei` / `di` with nothing between never accepts on hardware, because `di` retires before the sample. The `nop` is the instruction that accepts the second source of the pair proof. |
-| `interrupt-entry/entry.asm` `kmode_ei2`, `task_resume_ei` | Return-unwind `ei` / `reti`. | Hardware: the resumed instruction, frame gone. `in_kernel` stays set on the kmode path and is already clear on the task path. Host: the strike can land on `reti` itself. This image has no `PORT_HOLD`. A failed nest or a blown kernel stack is the signal to add the hold the later images already use, not a new mechanism. | Shorter. The filler `jp` to a label on the next instruction is gone. On hardware that `jp` was the shadow, so the sample was at `reti` before the pop. |
-| `interrupt-entry/entry.asm` IFF-off resume | `reti` with no `ei`. | IFF stays clear, which is the image that was saved. | Unchanged. `xor a` / `ld (in_kernel),a` / `pop af` / `reti` on the task path. |
-| `interrupt-entry/proof.asm` task enables | `ei` / `jp task_*`. Real transfers. `in_kernel` is clear, task stack is loaded. | Ordinary task entry. | Unchanged. |
-| `tick-scheduler/tick.asm` `tick_ei` | `ei` / `jp decision`. Real transfer. Serial work does not come here. | Kmode. | Unchanged. |
-| `tick-scheduler/tick.asm` `serial_serve` | No enable inside the drain. `jp task_resume`, and the epilogue is `ei` / `reti`. | The inline loop's `inc32` is four bytes. A strike in the middle tears `rx0_count` or `rx1_count`. IFF is already clear from the acknowledge, so the loop adds no `di`. | Opening a gap between bytes would need a `di` and an `ei` on every byte. Both ports deliver more than 40 bytes per tick across 153600 ticks. That added stream is why the enable stays the epilogue. |
-| `tick-scheduler/tick.asm` epilogues | `out (PORT_HOLD)` / `ei` / `reti`, or `reti` when the saved IFF is clear. | The hold drops the one host poll between `ei` and `reti`. Hardware retires `reti` before the sample. | Unchanged. |
-| `tick-scheduler/tick.asm` `decision` | Not an enable. The walk starts at the canary load. There is no phase pad. | Kmode saves the alternate set. | The pad is gone. The card wait does not use this image's phase. |
+| `src/boot/smoke.asm` after device init | End of boot. Next instruction is `ld hl, tick_count`, which is not critical. | `prt0_isr`, then `ei` / `reti`. | Shorter. The filler `jp sync_arm` is gone. |
+| `src/boot/smoke.asm` `prt0_isr`, `asci0_isr`, `spur_isr` | Return-unwind `ei` / `reti`. | The interrupted instruction. The service finished. | Unchanged. |
+| `src/boot/loader.asm` `l_ei_reti` | Return-unwind `ei` / `reti`. | The interrupted instruction. | Unchanged. |
+| `tests/kernel/switch/image/switch.asm` `yield_tail_ei` | End of the switch. `in_kernel` is still 1, task stack and registers are restored, `tail_arm` is stored. Next instruction is `ld a,(tail_arm)`. | The stub. It pushes AF and HL, clears `tail_arm`, does not store a TCB or write BBR, `ei` / `reti`. The wait reads the flag again. | Shorter. The filler `jr` is gone. On the host the first load may already see 0. The loop allows that. |
+| `tests/kernel/switch/image/switch.asm` `kernel_mode_isr`, `spur_isr` | Return-unwind `ei` / `reti`. | The interrupted instruction. The stub stored nothing the task depends on. | Unchanged. |
+| `tests/kernel/switch/image/proof.asm` IFF sample | `ei` / `ld a,i` / `di`. Table 8 copies IEF1 into P/V, so `ld a,i` has to be the next instruction. Nothing is armed. | No source is pending. `di` closes the observation. | The filler `jr` is gone. That `jr` was the bug: a sample before `ld a,i` clears the flag the image needs. |
+| `tests/kernel/switch/image/proof.asm` yield entry | `ei` / `call yield`. The call is real. On hardware it retires before the sample, so the return address is on the stack. | Nothing is pending. The tail plant is armed inside `yield`, after `di`. A host strike on the `call` hits the stub with `in_kernel` still 0. The stub does not store a TCB. | Shorter. `yield_from_task` and its `jp yield` are gone. |
+| `tests/kernel/interrupt/image/entry.asm` `tick_enable` | `ei` / `jp decision`. The `jp` is the transfer. `in_kernel` is set, SP is `STACK_TOP`, TCR has been read. | Kmode on the kernel stack. No TCB write, no second BBR write. | Unchanged. The `jp` stayed because it is the branch, not a filler. |
+| `tests/kernel/interrupt/image/entry.asm` `kmode_ei` | One `nop`, then `di`. The frame is complete and `nest_depth` is already counted. The pop stays disabled. | Kmode again, on the same kernel stack. `require_k_enable` has checked the flag, SP in `0xFF00`, and the kernel canary. | Shorter. `nop` is 3 states on z88dk-ticks; the old `jr` was 8. `ei` / `di` with nothing between never accepts on hardware, because `di` retires before the sample. The `nop` is the instruction that accepts the second source of the pair proof. |
+| `tests/kernel/interrupt/image/entry.asm` `kmode_ei2`, `task_resume_ei` | Return-unwind `ei` / `reti`. | Hardware: the resumed instruction, frame gone. `in_kernel` stays set on the kmode path and is already clear on the task path. Host: the strike can land on `reti` itself. This image has no `PORT_HOLD`. A failed nest or a blown kernel stack is the signal to add the hold the later images already use, not a new mechanism. | Shorter. The filler `jp` to a label on the next instruction is gone. On hardware that `jp` was the shadow, so the sample was at `reti` before the pop. |
+| `tests/kernel/interrupt/image/entry.asm` IFF-off resume | `reti` with no `ei`. | IFF stays clear, which is the image that was saved. | Unchanged. `xor a` / `ld (in_kernel),a` / `pop af` / `reti` on the task path. |
+| `tests/kernel/interrupt/image/proof.asm` task enables | `ei` / `jp task_*`. Real transfers. `in_kernel` is clear, task stack is loaded. | Ordinary task entry. | Unchanged. |
+| `tests/kernel/tick/image/tick.asm` `tick_ei` | `ei` / `jp decision`. Real transfer. Serial work does not come here. | Kmode. | Unchanged. |
+| `tests/kernel/tick/image/tick.asm` `serial_serve` | No enable inside the drain. `jp task_resume`, and the epilogue is `ei` / `reti`. | The inline loop's `inc32` is four bytes. A strike in the middle tears `rx0_count` or `rx1_count`. IFF is already clear from the acknowledge, so the loop adds no `di`. | Opening a gap between bytes would need a `di` and an `ei` on every byte. Both ports deliver more than 40 bytes per tick across 153600 ticks. That added stream is why the enable stays the epilogue. |
+| `tests/kernel/tick/image/tick.asm` epilogues | `out (PORT_HOLD)` / `ei` / `reti`, or `reti` when the saved IFF is clear. | The hold drops the one host poll between `ei` and `reti`. Hardware retires `reti` before the sample. | Unchanged. |
+| `tests/kernel/tick/image/tick.asm` `decision` | Not an enable. The walk starts at the canary load. There is no phase pad. | Kmode saves the alternate set. | The pad is gone. The card wait does not use this image's phase. |
 | `console-io` and `cpm-personality` task entry, PRT | `ei` / `jp z, decision`. The `jp` is the transfer. `in_kernel` is set and SP is the kernel stack. | Kmode, in `decision`. The timer is already clear. | No filler and no `nop`. The compare, `ei`, and the taken `jp` are the path. |
 | Same, syscall | That `ei` has already run. A not-taken `jp`, the second compare, and a taken `jp` into `svc_dispatch`. | Kmode at `ld a,(svc_slot)`. Dispatch is not a buffer update. | Enabled on the way into dispatch. |
 | Same, device | Falls through enabled into `call serve`, then `ei` into `decision`. The driver disables from `in0 STAT` through `in0 RDR`, enables once the byte is in L, and enables at the transmit label when the status test finds no byte. | Kmode during the ring update or the transmitter. The byte is already in a register, so this entry cannot steal that read. | A `di` around the whole of `serve` held IFF clear for longer than the host poll and added about 1100 states on the cpm proof. The off window is the status/data pair. |
 | `console-io` and `cpm-personality` `conin_sleep` | `ei` / `jp decision` after `out (PORT_ASLEEP)`. | Kmode, then `decision`, which runs the wake path. | One `out` longer than `ei` / `out` / `jp`. The publish has to retire before a host poll. The `jp` is the real transfer. |
 | `disk-filesystem` task entry, device | `call serve` with IFF still clear, then `ei` / `jp nu_decision`. The driver's first status read has no `di`, because the caller is already masked. It enables after `in0 RDR` and at the transmit label. The FIFO recheck disables, because that enable has opened. PRT's two port reads, and the `prt_ticks` increment, stay before the nucleus `ei`. | Kmode after the driver's `ei`, or after the nucleus `ei`. | No phase pad. `wait_ready` uses elapsed ticks, read with interrupts off. |
 | `disk-filesystem` syscall | `jp` to `entry_syscall`, then `ei`, fall into `svc_dispatch`. The next instruction is the slot load. | Kmode at that load. Dispatch is not a buffer update. | No phase pad. |
-| `drives-consoles` task entry, not syscall | `call serve` with IFF clear, then `ei` / `jp nu_decision`. Same driver window as disk: no entry `di`, recheck `di`, enable after the data read and at the transmit label. | Kmode after the enable. | The `jp` is the transfer into `nu_decision`. |
-| `drives-consoles` syscall | `jp` to `entry_syscall`, then `ei`, fall into `svc_dispatch`. | Kmode at the first instruction of dispatch. | The `jp` is the transfer. It is not a filler. |
-| Later-image epilogues (`console-io`, `cpm-personality`, `disk-filesystem`, `drives-consoles`, and `tick-scheduler`) | `out (PORT_HOLD)` / `ei` / `ret` or `ei` / `reti`. IFF-off frames skip the `ei`. | Return-unwind. The hold covers the host sampling `reti`. | Unchanged. |
+| shipped-system task entry, not syscall | `call serve` with IFF clear, then `ei` / `jp nu_decision`. Same driver window as disk: no entry `di`, recheck `di`, enable after the data read and at the transmit label. | Kmode after the enable. | The `jp` is the transfer into `nu_decision`. |
+| shipped-system syscall | `jp` to `entry_syscall`, then `ei`, fall into `svc_dispatch`. | Kmode at the first instruction of dispatch. | The `jp` is the transfer. It is not a filler. |
+| Later-image epilogues (io-console, io-personality, storage-disk, the shipped system, and kernel-tick) | `out (PORT_HOLD)` / `ei` / `ret` or `ei` / `reti`. IFF-off frames skip the `ei`. | Return-unwind. The hold covers the host sampling `reti`. | Unchanged. |
 | Install and `wboot_ei` | `wboot` begins with `di`. It switches SP, sets `in_kernel`, captures the bank, then `ei` / `call dma_copy`. Install sets `in_kernel` on the kernel stack before its `ei`. | Kmode. It must not save a task SP. | The DI window covers the stack switch. The filler `jr` sites are gone. |
 | Idle `ei` / `halt` in the four proof images | End of the idle commit. `halt` is the next instruction. | The interrupt that ends this halt. | Unchanged. |
-| `drives-consoles/tasks.asm` `inc_word`, `load_word` | Return-unwind `ei` / `ret` after both byte operations. | The caller's next instruction. The word is whole. | Longer than `ei` before the last store, by that store. The host would tear it. No `PORT_HOLD`. |
+| `src/cpm/tasks.asm` `inc_word`, `load_word` | Return-unwind `ei` / `ret` after both byte operations. | The caller's next instruction. The word is whole. | Longer than `ei` before the last store, by that store. The host would tear it. No `PORT_HOLD`. |
 | `putc` immediate TX and TIE arm | `di`, the `out`, `ei` / `ret`. | Return-unwind after the `out` has retired. | Longer than `ei` before the `out`, by that `out`. The host would double-transmit or lose the TIE bit. |
 | `putc` buffer publish | No `di`. The byte and `TxIn` are stored, then `inc (hl)` on the count. | A strike before the `inc` still sees the old count, so it does not send the new slot. A strike after the `inc` sends the byte that is already there. | The old `di` / `inc` / `ei` / store-the-byte order is gone. That order published the count before the byte. |
 | `getc` | `di` / `dec` count / load `RxOut` / `ei` / read the byte. | The ISR writes `RxIn` and refuses a store at `count >= SIZE-1`, so the slot being read stays put. `RxOut` is private to the consumer. | Longer than a lone `dec` by the pointer load. Not a stale publish. Left as shipped. |
-| `bank-switch` receive drain | `bank-switch/host/rx_order.py` deletes the `ei` the adapt script places between `in0 RDR` and the ring store. The drain is entered with IFF clear. `asci0_tx_check` and `asci1_tx_check` enable after the hardware FIFO is empty. | A nested serve in the old window stored later FIFO bytes before the byte still in L. A Ctrl-^ digit and Ctrl-^ R in one burst then relogged the bank that still owned the console. | The byte is in the ring before the enable. The transmit-label `ei` stays. |
-| `bank-switch/policy.asm` `classify` | No `ei`. `serve_port` disables, then classifies the bytes this serve stored. A nested serve increments depth and does not classify. | The lead-in walker runs with the new span stable. | `cmd_push` preserves DE. That register is the walk cursor. |
-| `bank-switch/policy.asm` `apply_ei` | `ei` / `jp apply_run`, after the queue slot is popped under `di`. | Kmode. The `jp` is the transfer into the attach or the relog. | One command per decision. |
-| `bank-switch/policy.asm` `flush_ei`, `flush_ei1` | `ei` / `jp fp_go` when `putc` reports the TX ring full. | The TX interrupt can retire one byte before the next try. | Same shape as `conout_0`. |
-| `bank-switch/policy.asm` `relog_ei` | `ei` / `ret` after the deferred or completed relog. | Return-unwind onto `nu_decision`. | No `ld sp, STACK_TOP` on this path. The kernel frame stays. |
+| consoles-bank-switch receive drain | `tools/rx_order.py` deletes the `ei` the adapt script places between `in0 RDR` and the ring store. The drain is entered with IFF clear. `asci0_tx_check` and `asci1_tx_check` enable after the hardware FIFO is empty. | A nested serve in the old window stored later FIFO bytes before the byte still in L. A Ctrl-^ digit and Ctrl-^ R in one burst then relogged the bank that still owned the console. | The byte is in the ring before the enable. The transmit-label `ei` stays. |
+| `tests/consoles/bank-switch/image/policy.asm` `classify` | No `ei`. `serve_port` disables, then classifies the bytes this serve stored. A nested serve increments depth and does not classify. | The lead-in walker runs with the new span stable. | `cmd_push` preserves DE. That register is the walk cursor. |
+| `tests/consoles/bank-switch/image/policy.asm` `apply_ei` | `ei` / `jp apply_run`, after the queue slot is popped under `di`. | Kmode. The `jp` is the transfer into the attach or the relog. | One command per decision. |
+| `tests/consoles/bank-switch/image/policy.asm` `flush_ei`, `flush_ei1` | `ei` / `jp fp_go` when `putc` reports the TX ring full. | The TX interrupt can retire one byte before the next try. | Same shape as `conout_0`. |
+| `tests/consoles/bank-switch/image/policy.asm` `relog_ei` | `ei` / `ret` after the deferred or completed relog. | Return-unwind onto `nu_decision`. | No `ld sp, STACK_TOP` on this path. The kernel frame stays. |
 
-`cpm-personality/proof.asm` `task_b` no longer disables around the `ld` instructions between BDOS calls. Those loads share nothing with an ISR. Each BDOS call disables on the way in and the epilogue enables on the way out.
+`tests/io/personality/image/proof.asm` `task_b` no longer disables around the `ld` instructions between BDOS calls. Those loads share nothing with an ISR. Each BDOS call disables on the way in and the epilogue enables on the way out.
 
 ## Strike
 
@@ -125,7 +125,7 @@ is 22 bytes on top of the return address. One frame is 24 bytes. The
 kernel stack is 128 bytes at `STACK_TOP` `0xFFDE`. The canary is the byte
 under it. Five frames are 120 bytes.
 
-`interrupt-entry` increments `nest_depth` after the push and compares
+The kernel-interrupt stage increments `nest_depth` after the push and compares
 with 5. Depth 5 takes `fail_nest` and does not enable. The other images
 compare with `NEST_LIMIT` (4), so depth 4 fails and the deepest enable
 is 3. A 10000-deep nest stops in `fail_nest`. It does not wrap.
@@ -138,7 +138,7 @@ is 3. A 10000-deep nest stops in `fail_nest`. It does not wrap.
 | ASCI ring update and TX, after that `ei` | Kmode. `inc (hl)` on the count is one instruction and does not tear against the consumer's `dec (hl)`. A nested publish can still interleave the pointer update. | Kernel stack, another 24-byte frame. | The measured proofs delivered every queued byte. Masking through the pointer update would lengthen the off window of every byte. That longer window is not the one that stayed within the tick ceilings. |
 | PRT inside `serve` | Nowhere until the nucleus `ei` after `serve`. | Kernel stack. | The clear or `prt_ticks` finishes first. |
 | Kmode `ei` / `nop` / `di` | One nested source, then `di` starts the pop. | Same kernel stack. | `nest_depth` already counted. The pop runs with IFF clear. |
-| Epilogue `ei` / `ret` or `ei` / `reti` | The resumed instruction, after the pop, on hardware. On the host, `PORT_HOLD` drops the poll that would otherwise land on `reti`. `interrupt-entry` has no hold. | The saved context. The frame is gone once `reti` retires. | Task resume cleared `in_kernel` before `ei`. Kmode resume leaves it set. |
+| Epilogue `ei` / `ret` or `ei` / `reti` | The resumed instruction, after the pop, on hardware. On the host, `PORT_HOLD` drops the poll that would otherwise land on `reti`. The kernel-interrupt stage has no hold. | The saved context. The frame is gone once `reti` retires. | Task resume cleared `in_kernel` before `ei`. Kmode resume leaves it set. |
 | Yield before `di` | The stub, if anything is pending. The proof arms the plant only after `di`. | Task stack. | The stub does not store a TCB. |
 | Yield tail | The stub, because `in_kernel` is still 1. | Task stack, registers restored. | The stub clears `tail_arm` and returns. The wait then sees 0. |
 | Install / wboot copy | Kmode. | Kernel stack. | Must not save a task SP. DMA registers are not the ISR's. |
@@ -146,7 +146,7 @@ is 3. A 10000-deep nest stops in `fail_nest`. It does not wrap.
 | Idle `ei` / `halt` | The interrupt that ends this halt. | The idle frame. | No shared store between `ei` and `halt`. |
 | `putc` buffer `inc` | Before the `inc`, the old count. After it, the new byte. | The caller's stack. | `TxIn` already points past the stored byte. |
 
-The host pair in `interrupt-entry` is one shot. The first phase-B
+The host pair in the kernel-interrupt stage is one shot. The first phase-B
 `tick_hook` writes `PORT_ARM_PAIR`. That queues ASCI0 and ASCI1 while the
 PRT entry is still in the kernel. `interrupt()` returns one vector per
 poll. The second source has to be served (`rx1_count` above `pair_base`)
@@ -157,12 +157,12 @@ or `task_to_wake` fails. The `nop` is that window. `nest_max` stays 2.
 These jumped to the next instruction so a sample would fall on a label.
 They did not change which state a strike observed. They are gone.
 
-- `startup/smoke.asm` `jp sync_arm`
-- `kernel-switch/switch.asm` `jr yield_tail_wait`
-- `kernel-switch/proof.asm` `jr iff_snap` and `yield_from_task` / `jp yield`
-- `interrupt-entry/entry.asm` `jr kmode_di`, `jp kmode_ret`, `jp task_resume_ret`
-- `cpm-personality/wboot.asm` `jr wboot_copy`
-- `cpm-personality/proof.asm`, `disk-filesystem/proof.asm`, `drives-consoles/proof.asm` `jr install_go`
+- `src/boot/smoke.asm` `jp sync_arm`
+- `tests/kernel/switch/image/switch.asm` `jr yield_tail_wait`
+- `tests/kernel/switch/image/proof.asm` `jr iff_snap` and `yield_from_task` / `jp yield`
+- `tests/kernel/interrupt/image/entry.asm` `jr kmode_di`, `jp kmode_ret`, `jp task_resume_ret`
+- `tests/io/personality/image/wboot.asm` `jr wboot_copy`
+- the io-personality, storage-disk, and shipped-system proofs `jr install_go`
 
 Real transfers that stay: `ei` / `jp z, decision`, `ei` / `jp decision`
 after a published sleeper, `ei` / `jp nu_decision`, `ei` / `jp task_*`,

@@ -1,6 +1,6 @@
 # Section placement
 
-Every image is placed by `SECTION` and `ORG`. `mk/section_image.py` only copies the files `z88dk-z80asm -b` already wrote. The map symbols `__head`, `__size`, and `__tail` are the linker's span from address 0 through the highest byte. They are not a section and they are not code. An `addr` symbol with an empty section field is unsectioned. The maps from this tree have none.
+Every image is placed by `SECTION` and `ORG`. `tools/section_image.py` only copies the files `z88dk-z80asm -b` already wrote. The map symbols `__head`, `__size`, and `__tail` are the linker's span from address 0 through the highest byte. They are not a section and they are not code. An `addr` symbol with an empty section field is unsectioned. The maps from this tree have none.
 
 Inside a section, `$` in `defs` is the section offset at assemble time. `ORG` is added at link time for labels. A pad of the form `defs ABS - $` is valid only in a section whose `ORG` is 0. Bridging pads that existed only to reach the next region's address were removed. The stitch writes zeros in the hole.
 
@@ -8,9 +8,9 @@ Inside a section, `$` in `defs` is the section offset at assemble time. `ORG` is
 
 ## What the previous images did
 
-`startup`, `bank-loader`, `kernel-switch`, `interrupt-entry`, `tick-scheduler`, `console-io`, and `cpm-personality` were one section at `ORG 0`. `defs ADDR - $` pushed the next label to `ADDR`. The map showed only `__head`, `__size`, and `__tail`, so the whole 64 KB looked like one unsectioned blob at 0. The zeros hid the BANK_0 TCB and list addresses. Those addresses are `defc` constants, written at runtime, which is why the proofs still passed.
+`src/boot`, the kernel-switch, kernel-interrupt, kernel-tick, io-console, and io-personality stages were one section at `ORG 0`. `defs ADDR - $` pushed the next label to `ADDR`. The map showed only `__head`, `__size`, and `__tail`, so the whole 64 KB looked like one unsectioned blob at 0. The zeros hid the BANK_0 TCB and list addresses. Those addresses are `defc` constants, written at runtime, which is why the proofs still passed.
 
-`disk-filesystem` and `drives-consoles` named `code_reset`, `code_lib`, `code_common`, and (drives) `code_bdos`. `code_reset` ran from 0 to `0x400` and included the `0x200`–`0x3FF` hole. Bank code and minifat shared `code_lib`. Rings, the nucleus, the canary, and the vector table shared `code_common` from `0xF000` to `0x10000`. `mk/z88dk_link.py` measured the library, wrote `place.asm` with an `ORG` per packed section, and stitched. The bytes were right. The section names were not the regions.
+The storage-disk stage and the shipped system named `code_reset`, `code_lib`, `code_common`, and (system) `code_bdos`. `code_reset` ran from 0 to `0x400` and included the `0x200`–`0x3FF` hole. Bank code and minifat shared `code_lib`. Rings, the nucleus, the canary, and the vector table shared `code_common` from `0xF000` to `0x10000`. `tools/z88dk_link.py` measured the library, wrote `place.asm` with an `ORG` per packed section, and stitched. The bytes were right. The section names were not the regions.
 
 ## startup
 
@@ -26,7 +26,7 @@ Flash-resident. `BBR` stays 0. This is not BANK_0.
 | `bss_common` | `0xF000` | `ca1_data_end` (`0xF017`) |
 | `code_vectors` | `0xFFE0` | `0xFFF2` (9 words) |
 
-`code_math`, `code_l`, `code_error`, and `bss_error` have no `ORG`. `startup/smoke.asm` introduces them after `code_boot` and before the common-area `ORG`, so the z88dk integer helpers pack there. `code_clib` and `bss_clib` are introduced in that same run and are empty. `bss_error` is `_errno`, two bytes in the flash image. The divider writes it only for a zero divisor, and this image's divisors are not zero. The image is 65536 bytes. Bytes after the nine vector words are the stitch hole.
+`code_math`, `code_l`, `code_error`, and `bss_error` have no `ORG`. `src/boot/smoke.asm` introduces them after `code_boot` and before the common-area `ORG`, so the z88dk integer helpers pack there. `code_clib` and `bss_clib` are introduced in that same run and are empty. `bss_error` is `_errno`, two bytes in the flash image. The divider writes it only for a zero divisor, and this image's divisors are not zero. The image is 65536 bytes. Bytes after the nine vector words are the stitch hole.
 
 ## bank-loader
 
@@ -38,7 +38,7 @@ Flash-resident. `BBR` stays 0. This is not BANK_0.
 
 `code_user` has no `ORG`. It appends because `proof` order introduces it immediately after `code_bank0`. The `defs 0x1000 - $` pad stays inside `code_bank0`: that section's `ORG` is 0, and the copier copies those bytes. The image length is `ca1_end`, not 64 KB.
 
-`ASSERT` in this file sees a label as its section offset. Checks that compare a common-area label with `CA1_ORIGIN`, and the check that `app_image` follows `sys_image_end`, are in `bank-loader/host/check.sh` against the linked map.
+`ASSERT` in this file sees a label as its section offset. Checks that compare a common-area label with `CA1_ORIGIN`, and the check that `app_image` follows `sys_image_end`, are in `tests/boot/loader/check.sh` against the linked map.
 
 ## kernel-switch, interrupt-entry, tick-scheduler
 
@@ -52,11 +52,11 @@ Flash-resident. `BBR` stays 0. This is not BANK_0.
 
 kernel-switch also has `code_vec_a` at `0xFC00` and `code_vec_b` at `0xFD00`, one word each. Its common section ends before `0xFC00`.
 
-## console-io
+## io-console
 
 Same stub, then `bss_bank0` at `0x0300` through `0x0436`. The rings are `data_asci0_rx` `0xF000`, `data_asci0_tx` `0xF100` (128 bytes, so the section ends at `0xF180`), `data_asci1_rx` `0xF200`, `data_asci1_tx` `0xF300`. `code_common` is `ORG 0xF380`. Canary and the 16-word table are the same as the scheduler images.
 
-## cpm-personality
+## io-personality
 
 No bss section. Ready lists (`0x0300`) and TCBs (`0x0400`) are written in the system bank on top of the per-bank program. A section at those addresses would overlap `code_task`. User banks keep the program. The system bank overwrites it after the copy.
 
@@ -68,9 +68,9 @@ No bss section. Ready lists (`0x0300`) and TCBs (`0x0400`) are written in the sy
 | `code_task` | `0x0300` | at or before `CCP_ORG` |
 | `code_bdos` | `CCP_ORG` | `0xF000` |
 
-Rings, `code_common` at `0xF380`, the canary, and the vector table match console-io. `CCP_ORG` comes from `host/bank_org.py`. `size.asm` is `SECTION code_bdos` / `ORG 0`, so `bdos_block_end` is the stub length. The `ret` dummies stay in that section and are not part of the length.
+Rings, `code_common` at `0xF380`, the canary, and the vector table match console-io. `CCP_ORG` comes from `tools/bank_org.py`. `size.asm` is `SECTION code_bdos` / `ORG 0`, so `bdos_block_end` is the stub length. The `ret` dummies stay in that section and are not part of the length.
 
-## disk-filesystem and drives-consoles
+## storage-disk and the shipped system
 
 | Section | Head |
 | --- | --- |

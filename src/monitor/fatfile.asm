@@ -1,18 +1,48 @@
+; src/monitor/fatfile.asm
+;
+; Copyright (c) November 2026 Phillip Stevens (feilipu)
+;
+; Permission is hereby granted, free of charge, to any person obtaining a copy
+; of this software and associated documentation files (the "Software"), to deal
+; in the Software without restriction, including without limitation the rights
+; to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+; copies of the Software, and to permit persons to whom the Software is
+; furnished to do so, subject to the following conditions:
+;
+; The above copyright notice and this permission notice shall be included in all
+; copies or substantial portions of the Software.
+;
+; THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+; IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+; FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+; AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+; LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+; OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+; SOFTWARE.
+;
 ; Root-directory files on the FAT32 volume just formatted.
 ; Names are 8.3. The chain walk stops after 65535 clusters.
 
 ; DE = token. C packs name11.
+; name_pack. Pack a user name into 11 FAT bytes. Uppercases, pads with
+; spaces, splits at the dot. Call. HL names the text. Return. 11 bytes
+; staged, carry set on a legal name. Clobber. AF, BC, HL.
 name_pack:
+
         ld hl, name11
         ld b, 11
         ld a, 0x20
+; np_sp. Name space skip. Past blanks to the stem.
 np_sp:
+
         ld (hl), a
         inc hl
         djnz np_sp
         ld hl, name11
         ld b, 0
+; np_n. Stem copy. Uppercases to 8 bytes.
 np_n:
+
         ld a, (de)
         or a
         jr z, np_end
@@ -31,11 +61,15 @@ np_n:
         jr c, np_n
         or a
         ret
+; np_dot. Dot split. Moves to the extension.
 np_dot:
+
         inc de
         ld hl, name11+8
         ld b, 0
+; np_e. Extension copy. Uppercases to 3 bytes.
 np_e:
+
         ld a, (de)
         or a
         jr z, np_end
@@ -52,10 +86,14 @@ np_e:
         ld a, b
         cp 4
         jr c, np_e
+; np_bad. Bad name. Illegal character; returns clear.
 np_bad:
+
         or a
         ret
+; np_end. Name done. Pads and returns set.
 np_end:
+
         ld a, (name11)
         cp 0x20
         jr z, np_bad
@@ -63,32 +101,47 @@ np_end:
         ret
 
 ; A in. C and A uppercased if it is a file-name character.
+; name_char. One name byte. Uppercases a-z, passes the legal set.
+; Call. A holds the byte. Return. A uppercased or carry clear.
 name_char:
+
         cp 'a'
         jr c, nc_d
         cp 'z'+1
         jr nc, nc_d
         sub 0x20
+; nc_d. Digit path. 0-9 pass through.
 nc_d:
+
         cp 'A'
         jr c, nc_9
         cp 'Z'+1
         jr c, nc_ok
+; nc_9. Alphanumeric tail. A-Z pass; lowercase was folded above.
 nc_9:
+
         cp '0'
         ret c
         cp '9'+1
         ccf
         ret nc
+; nc_ok. Legal byte. Returns it uppercased.
 nc_ok:
+
         scf
         ret
 
 ; C if name11 is in the root. dir_i is the entry index.
+; dir_find. Find a directory entry. Scans the root for the packed name.
+; Call. Name packed. Return. Z with the entry staged on match; NZ when
+; missing. Clobber. AF, BC, HL.
 dir_find:
+
         ld hl, 0
         ld (dir_i), hl
+; df_lp. Entry loop. One 32-byte entry per pass.
 df_lp:
+
         call dir_load
         ret nc
         ld a, (dirent)
@@ -99,7 +152,9 @@ df_lp:
         ld hl, dirent
         ld de, name11
         ld b, 11
+; df_c. Entry compare. Eleven bytes against the packed name.
 df_c:
+
         ld a, (de)
         cp (hl)
         jr nz, df_next
@@ -108,7 +163,9 @@ df_c:
         djnz df_c
         scf
         ret
+; df_next. Next cluster of the scan when the directory grows.
 df_next:
+
         ld hl, (dir_i)
         inc hl
         ld (dir_i), hl
@@ -117,19 +174,26 @@ df_next:
         ld d, 0
         ; entries = csize * 16
         ld b, 4
+; df_sh. Shift into place. Stages the found entry.
 df_sh:
+
         sla e
         rl d
         djnz df_sh
         or a
         sbc hl, de
         jr c, df_lp
+; df_no. Not found. Returns NZ.
 df_no:
+
         or a
         ret
 
 ; Read the dir_i entry into dirent.
+; dir_load. Load a directory sector into secbuf. Call. LBA staged.
+; Return. Buffered. Clobber. AF, BC.
 dir_load:
+
         call dir_lba
         ret nc
         call sd_read
@@ -152,7 +216,10 @@ dir_load:
         scf
         ret
 
+; dir_store. Store secbuf to a directory sector. Call. LBA staged.
+; Return. Stored. Clobber. AF, BC.
 dir_store:
+
         call dir_lba
         ret nc
         call sd_read
@@ -177,13 +244,18 @@ dir_store:
         ret
 
 ; lba of the sector holding dir_i. C on a legal index.
+; dir_lba. Directory LBA. Converts cluster + sector into the LBA.
+; Call. Cluster staged. Return. LBA staged. Clobber. AF, DE, HL.
 dir_lba:
+
         ld hl, (dir_i)
         ld a, (vol_csize)
         ld e, a
         ld d, 0
         ld b, 4
+; dl_sh. LBA shift. Applies the cluster-to-sector math.
 dl_sh:
+
         sla e
         rl d
         djnz dl_sh
@@ -217,7 +289,10 @@ dl_sh:
         ret
 
 ; clus to lba.
+; clus_lba. Cluster to LBA. Data start plus cluster offset times csize.
+; Call. Cluster staged. Return. LBA staged.
 clus_lba:
+
         ld hl, work
         ld de, clus
         call u32_copy
@@ -226,13 +301,17 @@ clus_lba:
         call u32_sub
         ret c
         ld a, (vol_csize)
+; cl_sh. Cluster shift. Multiplies by the sectors-per-cluster.
 cl_sh:
+
         srl a
         jr z, cl_add
         ld hl, work
         call u32_shl1
         jr cl_sh
+; cl_add. Add the data-region base to the cluster offset.
 cl_add:
+
         ld hl, lba
         ld de, database
         call u32_copy
@@ -243,7 +322,10 @@ cl_add:
         ret
 
 ; fatent <- FAT[clus]. C on a read.
+; fat_get. Read a FAT link. Follows one cluster of the chain.
+; Call. Cluster staged. Return. HL holds the next link. Clobber. AF, HL.
 fat_get:
+
         call fat_point
         ret nc
         call sd_read
@@ -253,7 +335,9 @@ fat_get:
         add hl, de
         ld de, fatent
         ld b, 4
+; fg_c. Link fetch. Reads the FAT sector for the link.
 fg_c:
+
         ld a, (hl)
         ld (de), a
         inc hl
@@ -263,7 +347,10 @@ fg_c:
         ret
 
 ; FAT[clus] <- fatent, both copies.
+; fat_put. Write a FAT link. Stores one link of the chain and mirrors it
+; to the second FAT. Call. Cluster and link staged. Return. Stored.
 fat_put:
+
         call fat_point
         ret nc
         call sd_read
@@ -273,7 +360,9 @@ fat_put:
         add hl, de
         ld de, fatent
         ld b, 4
+; fp_c. Link store. Writes the link into the FAT sector.
 fp_c:
+
         ld a, (de)
         ld (hl), a
         inc hl
@@ -287,7 +376,10 @@ fp_c:
         jp sd_write
 
 ; lba and fat_off for clus.
+; fat_point. Point at a FAT entry. Computes the sector and offset of one
+; cluster number. Call. Cluster staged. Return. Sector staged.
 fat_point:
+
         ld hl, work
         ld de, clus
         call u32_copy
@@ -301,7 +393,9 @@ fat_point:
         and 0x01
         ld (fat_off+1), a
         ld b, 9
+; fp_sh. FAT offset shift. Entry offset inside the sector.
 fp_sh:
+
         ld hl, work
         call u32_shr1
         djnz fp_sh
@@ -315,13 +409,19 @@ fp_sh:
         ret
 
 ; C and clus = a free cluster, marked EOC.
+; alloc_clus. Allocate a cluster. Scans for a free entry from the hint.
+; Call. Hint staged. Return. Carry set with the cluster, or clear when
+; full. Clobber. AF, BC, HL.
 alloc_clus:
+
         ld hl, clus
         ld de, clus_next
         call u32_copy
         ld hl, 0
         ld (step_n), hl
+; ac_lp. Free scan. One entry per pass.
 ac_lp:
+
         ld hl, (step_n)
         inc hl
         ld (step_n), hl
@@ -342,7 +442,9 @@ ac_lp:
         ld hl, clus
         call u32_inc
         jr ac_lp
+; ac_take. Take the entry. Marks it end-of-chain and stores the hint.
 ac_take:
+
         ld hl, fatent
         ld (hl), 0xFF
         inc hl
@@ -360,15 +462,22 @@ ac_take:
         call u32_inc
         scf
         ret
+; ac_no. None free. Returns clear.
 ac_no:
+
         or a
         ret
 
 ; Free the chain at clus. Stop on a cluster below 2 or an end mark.
+; free_chain. Free a cluster chain. Walks the links zeroing each.
+; Call. Head staged. Return. Freed. Clobber. AF, HL.
 free_chain:
+
         ld hl, 0
         ld (step_n), hl
+; fc_lp. Chain step. Follows one link.
 fc_lp:
+
         ld hl, (step_n)
         inc hl
         ld (step_n), hl
@@ -387,7 +496,9 @@ fc_lp:
         ld a, (clus)
         cp 2
         ret c
+; fc_go. Link zero. Clears the current entry and advances.
 fc_go:
+
         call fat_get
         ret nc
         ld hl, fatent
@@ -412,7 +523,9 @@ fc_go:
         ld a, (work)
         cp 0xF8
         jr nc, fc_end
+; fc_low. Low word. Handles the 16-bit half of the link.
 fc_low:
+
         ld a, (work+3)
         or a
         jr nz, fc_more
@@ -425,17 +538,25 @@ fc_low:
         ld a, (work)
         cp 2
         jr c, fc_end
+; fc_more. More links. Continues until end-of-chain.
 fc_more:
+
         ld hl, clus
         ld de, work
         call u32_copy
         jr fc_lp
+; fc_end. Chain done. Returns to the caller.
 fc_end:
+
         scf
         ret
 
 ; Create or replace name11. C leaves file_putc ready.
+; file_begin. Open or create a file. Finds the entry or allocates one and
+; a first cluster. Call. Name packed. Return. Carry set with the entry
+; staged. Clobber. AF, BC, DE, HL.
 file_begin:
+
         ld a, (vol_ok)
         or a
         ret z
@@ -457,10 +578,14 @@ file_begin:
         call free_chain
         jp nc, fb_x
         jr fb_slot
+; fb_new. New file path. Allocates the entry and cluster.
 fb_new:
+
         ld hl, 0
         ld (dir_i), hl
+; fb_scan. Entry scan. Looks for the name first.
 fb_scan:
+
         call dir_load
         jp nc, fb_x
         ld a, (dirent)
@@ -472,7 +597,9 @@ fb_scan:
         inc hl
         ld (dir_i), hl
         jr fb_scan
+; fb_slot. Free slot. Remembers the first empty entry.
 fb_slot:
+
         ld hl, clus_next
         ld a, (hl)
         or a
@@ -483,13 +610,17 @@ fb_slot:
         ld (hl), 0
         dec hl
         ld (hl), 3
+; fb_al. Allocate the entry. Writes a fresh directory slot.
 fb_al:
+
         call alloc_clus
         jp nc, fb_x
         ld hl, dirent
         ld de, name11
         ld b, 11
+; fb_nm. Name store. Writes the 11 packed bytes.
 fb_nm:
+
         ld a, (de)
         ld (hl), a
         inc hl
@@ -499,7 +630,9 @@ fb_nm:
         inc hl
         xor a
         ld b, 8
+; fb_z. Zero the entry tail. Clears size and cluster.
 fb_z:
+
         ld (hl), a
         inc hl
         djnz fb_z
@@ -532,12 +665,17 @@ fb_z:
         call sec_zero
         scf
         ret
+; fb_x. Create done. Returns the staged entry.
 fb_x:
+
         or a
         ret
 
 ; A = next file byte. NC if the card refuses.
+; file_putc. Append one byte. Writes through the sector window, advancing
+; the cluster on fill. Call. A holds the byte. Return. Stored.
 file_putc:
+
         push af
         ld hl, (file_pos)
         ld a, h
@@ -546,7 +684,9 @@ file_putc:
         pop af
         or a
         ret
+; fp_fit. Window fit. The byte lands in the current sector.
 fp_fit:
+
         ld de, secbuf
         add hl, de
         pop af
@@ -567,7 +707,10 @@ fp_fit:
         ret
 
 ; Write the full sector and step to the next one.
+; file_advance. Advance to the next cluster. Allocates on fill, updates
+; size and the hint. Call. End of cluster. Return. Advanced.
 file_advance:
+
         call sd_write
         ret nc
         ld hl, 0
@@ -583,7 +726,9 @@ file_advance:
         call u32_inc
         scf
         ret
+; fa_new. New cluster path. Allocates and links one.
 fa_new:
+
         ld hl, clus
         ld de, file_clus
         call u32_copy
@@ -618,20 +763,27 @@ fa_new:
         jp clus_lba
 
 ; Flush a short sector and write the size back.
+; file_end. Close the file. Flushes the window and writes the directory
+; entry with the final size. Call. File open. Return. Closed.
 file_end:
+
         ld hl, (file_pos)
         ld a, h
         or l
         jr z, fe_dir
         call sd_write
         ret nc
+; fe_dir. Entry writeback. Stores the final entry.
 fe_dir:
+
         call dir_load
         ret nc
         ld hl, file_size
         ld de, dirent+28
         ld b, 4
+; fe_s. Size writeback. Stores the final byte count.
 fe_s:
+
         ld a, (hl)
         ld (de), a
         inc hl
@@ -642,7 +794,10 @@ fe_s:
 
 ; Read the open name into bank BBR C at HL, stopping at 0xF000.
 ; file_size ends as the count copied.
+; file_load. Load a whole file. Reads the chain into the bank image.
+; Call. Entry staged. Return. Loaded, size in the header. Clobber. AF, HL.
 file_load:
+
         ld a, c
         ld (load_bbr), a
         ld (load_at), hl
@@ -651,7 +806,9 @@ file_load:
         ld hl, dirent+28
         ld de, file_size
         ld b, 4
+; fl_sz. Size check. Fits the file in the bank window.
 fl_sz:
+
         ld a, (hl)
         ld (de), a
         inc hl
@@ -668,7 +825,9 @@ fl_sz:
         ld hl, 0
         ld (copied), hl
         ld hl, (copied+0)
+; fl_sec. Sector loop. One sector per pass.
 fl_sec:
+
         ld hl, file_size
         ld a, (hl)
         inc hl
@@ -682,7 +841,9 @@ fl_sec:
         ret nc
         ld a, (vol_csize)
         ld (sec_left), a
+; fl_one. One sector in. Reads it to the image.
 fl_one:
+
         call sd_read
         ret nc
         call load_slice
@@ -709,7 +870,9 @@ fl_one:
         ld hl, lba
         call u32_inc
         jr fl_one
+; fl_next. Next cluster. Follows the chain.
 fl_next:
+
         call fat_get
         ret nc
         ld a, (fatent+3)

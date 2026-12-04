@@ -1,8 +1,32 @@
-; Increment 1 smoke image for the SC131.
+; src/boot/smoke.asm
+;
+; Copyright (c) November 2026 Phillip Stevens (feilipu)
+;
+; Permission is hereby granted, free of charge, to any person obtaining a copy
+; of this software and associated documentation files (the "Software"), to deal
+; in the Software without restriction, including without limitation the rights
+; to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+; copies of the Software, and to permit persons to whom the Software is
+; furnished to do so, subject to the following conditions:
+;
+; The above copyright notice and this permission notice shall be included in all
+; copies or substantial portions of the Software.
+;
+; THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+; IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+; FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+; AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+; LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+; OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+; SOFTWARE.
+;
+; Shipped flash smoke image for the SC131. Programs the clock, MMU, PRT,
+; and ASCI0, measures HZ, prints the banner, floods the console, and halts.
+
 ;
 ; Custom startup. The stock +scz180 block is not linked: that block writes
 ; CBAR = 0xE0 (8 KB common). The +yaz180 block writes CBAR = 0xF0 and
-; then CBR = 0. Neither is linked. Gaps: docs/z88dk-additions.md
+; then CBR = 0. Neither is linked. Gaps: docs/upstream/z88dk-additions.md
 ; preamble-mmu, preamble-timer, preamble-device-init.
 ; This image writes CBAR = 0xF0 once.
 ;
@@ -43,7 +67,12 @@
         SECTION code_boot
         ORG 0
 
+; start. Reset entry. Programs ICR/RCR/ITC/OMCR/DCNTL, the doubler, CBAR,
+; BBR (N2: left at reset 0x00), CBR, SP, I/IL/IM2, PRT reload, and ASCI0
+; 8N2, then runs the self-check, the HZ measurement, the banner, and the
+; flood. Call. Hardware reset. Return. Never returns; ends at smoke_done.
 start:
+
         di
 
         ld a, IO_BASE
@@ -59,8 +88,10 @@ start:
         ld a, DCNTL_SMOKE
         out0 (DCNTL), a
 
-        ; Doubler is on in this image. Do not burn it until increment 0
-        ; has read the part marking. A 20 MHz part stays at the crystal.
+        ; Doubler is on in this image. Do not burn it until the bench
+        ; inventory (docs/bench/bench-inventory.md) has read the part marking.
+        ; A 20 MHz part stays at the crystal.
+
         ld a, CMR_X2
         out0 (CMR), a
         ld a, CCR_XTAL_X2
@@ -76,7 +107,11 @@ start:
 
         ld hl, CA1_ORIGIN
         ld bc, 0x1000
+; copy_ca1. Common Area 1 copy loop. Bounce-copies 4 KB through CBR so
+; common code is in RAM before any fetch from it. Call. HL set, BC holds
+; 0x1000. Return. Copied. Clobber. AF, BC, DE, HL.
 copy_ca1:
+
         ld a, (hl)
         ld e, a
         ld a, 0xF0
@@ -139,7 +174,9 @@ copy_ca1:
         ; Sync to a tick edge, then count loop passes until the low byte
         ; has advanced MEASURE_TICKS times. LOOP_T is the pass length.
         ld a, (hl)
+; sync_ticks. Tick-edge sync. Spins until tick_count advances.
 sync_ticks:
+
         cp (hl)
         jr z, sync_ticks
         ld a, (hl)
@@ -148,7 +185,11 @@ sync_ticks:
         ld hl, tick_mark
         ld bc, 0
         ld de, 0
+; meas_loop. Loop-pass counter. Counts 32-bit passes until tick_count has
+; advanced MEASURE_TICKS. LOOP_T is the pass length in T-states.
+; Call. tick_mark armed. Return. BCDE holds the pass count.
 meas_loop:
+
         xor a
         ld a, e
         add a, 1
@@ -166,7 +207,9 @@ meas_loop:
         cp (hl)
         jr z, meas_done
         jp meas_loop
+; meas_done. Measurement done. Stores the pass count in iter_save.
 meas_done:
+
         ld a, e
         ld (iter_save), a
         ld a, d
@@ -204,7 +247,10 @@ meas_done:
         ld a, (tick_count)
         add a, 32
         ld (flood_deadline), a
+; flood_wait. 64-byte flood wait. Spins until rx_count reaches FLOOD_N.
+; A multi-byte drain can step over 64; at or above is done.
 flood_wait:
+
         ld a, (rx_count)
         cp FLOOD_N
         ; A multi-byte drain can step over 64. At or above is done.
@@ -213,13 +259,20 @@ flood_wait:
         ld hl, flood_deadline
         cp (hl)
         jr nz, flood_wait
+; flood_done. Flood complete. Prints the result line and halts.
 flood_done:
+
         call print_result
         jp smoke_done
 
 ; 100 / 3 = 33. A wrong divider prints MATH and stops before the banner.
 ; dehl = 3, dehl' = 100.
+; math_self_check. Helper self-check. Verifies the linked multiply,
+; shift, and divide helpers before the HZ math trusts them.
+; Call. Helpers linked. Return. Checked; MATH printed and stopped on
+; 100/3 /= 33. Clobber. AF, BC, DE, HL.
 math_self_check:
+
         ld hl, 100
         ld de, 0
         exx
@@ -233,12 +286,18 @@ math_self_check:
         ld a, l
         cp 33
         ret z
+; math_bad. Self-check failed. Prints MATH and stops.
 math_bad:
+
         ld hl, s_math
         call puts
         jp smoke_done
 
+; print_banner. Print the two-line banner: CBAR/CBR/BBR/I/IL/HZ/FREE/
+; LED/ITER then OVRN/RX/SUM. Call. rb_* and hz_quot ready. Return. Printed.
+; Clobber. AF, BC, DE, HL.
 print_banner:
+
         ld hl, s_cbar
         call puts
         ld a, (rb_cbar)
@@ -286,7 +345,9 @@ print_banner:
         ld a, 10
         jp putc
 
+; print_result. Print the flood result line. OVRN/RX/SUM after the drain.
 print_result:
+
         ld hl, s_ovrn
         call puts
         ld hl, (ovrn_count)
@@ -304,7 +365,11 @@ print_result:
         ld a, 10
         jp putc
 
+; puts. Print a zero-terminated string via polled ASCI0.
+; Call. HL holds the string. Return. Z, HL past the terminator.
+; Clobber. AF.
 puts:
+
         ld a, (hl)
         or a
         ret z
@@ -314,9 +379,14 @@ puts:
         inc hl
         jr puts
 
+; putc. Polled ASCI0 byte out. Waits for TDRE, then writes TDR0.
+; Call. A holds the byte. Return. Sent. Clobber. AF.
 putc:
+
         push af
+; putc_wait. TDRE wait. Spins until the transmitter is empty.
 putc_wait:
+
         in0 a, (STAT0)
         and STAT0_TDRE
         jr z, putc_wait
@@ -324,7 +394,9 @@ putc_wait:
         out0 (TDR0), a
         ret
 
+; phex8. Print A as two hex digits. Call. A set. Return. Printed.
 phex8:
+
         push af
         rrca
         rrca
@@ -332,17 +404,23 @@ phex8:
         rrca
         call phex_nib
         pop af
+; phex_nib. Print the low nibble of A. Call. A set. Return. Printed.
 phex_nib:
+
         and 0x0f
         add a, '0'
         cp '9'+1
         jr c, phex_out
         add a, 7
+; phex_out. Emit the hex digit in A.
 phex_out:
+
         jp putc
 
 ; HL = value. Leading zeros suppressed. At least one digit.
+; pdec16. Print HL as decimal. Call. HL holds the value. Return. Printed.
 pdec16:
+
         ld c, 0
         ld de, 10000
         call pdec_dig
@@ -356,9 +434,13 @@ pdec16:
         add a, '0'
         jp putc
 
+; pdec_dig. Emit one decimal digit plus '0'.
 pdec_dig:
+
         ld a, '0'-1
+; pdec_loop. Decimal place loop. One failing subtract per place.
 pdec_loop:
+
         inc a
         or a
         sbc hl, de
@@ -371,7 +453,9 @@ pdec_loop:
         or a
         ld a, b
         ret z
+; pdec_emit. Emit the units digit. Always prints.
 pdec_emit:
+
         ld c, 1
         push hl
         push de
@@ -382,7 +466,11 @@ pdec_emit:
         pop hl
         ret
 
+; prt0_isr. PRT0 tick stub. Counts the tick and toggles the LED every 128
+; ticks, then ei/reti. Call. Hardware interrupt. Return. reti.
+; Clobber. AF.
 prt0_isr:
+
         push af
         push hl
         in0 a, (TCR)
@@ -392,7 +480,9 @@ prt0_isr:
         jr nz, prt_div
         inc hl
         inc (hl)
+; prt_div. LED divide. Counts 128 ticks per toggle.
 prt_div:
+
         ld hl, tick_div
         inc (hl)
         ld a, (hl)
@@ -405,17 +495,25 @@ prt_div:
         out (LED_PORT), a
         ld hl, led_toggles
         inc (hl)
+; prt_out. LED output. Toggles port 0x0E bit 2.
 prt_out:
+
         pop hl
         pop af
         ei
         reti
 
+; asci0_isr. ASCI0 receive stub. Stores the byte, counts RX, sums it, and
+; counts a host-side overrun past the 4-deep FIFO.
+; Call. Hardware interrupt. Return. reti. Clobber. AF, HL.
 asci0_isr:
+
         push af
         push hl
         push bc
+; asci_rx. Receive byte path. Stores the byte and updates RX/SUM.
 asci_rx:
+
         in0 a, (STAT0)
         tst STAT0_RDRF
         jr z, asci_done
@@ -429,13 +527,17 @@ asci_rx:
         jr nz, asci_ov_hi
         inc hl
         inc (hl)
+; asci_ov_hi. Overrun path. Counts the dropped byte when the ring is full.
 asci_ov_hi:
+
         in0 a, (CNTLA0)
         and ~CNTLA0_EFR
         out0 (CNTLA0), a
         pop af
         jr asci_rx
+; asci_keep. Kept byte path. Stores the byte when room remains.
 asci_keep:
+
         ld c, a
         ld b, 0
         ld hl, (rx_sum)
@@ -444,18 +546,26 @@ asci_keep:
         ld hl, rx_count
         inc (hl)
         jr asci_rx
+; asci_done. Receive done. Common ISR exit.
 asci_done:
+
         pop bc
         pop hl
         pop af
         ei
         reti
 
+; spur_isr. Spurious vector stub. Returns at once. Call. Any unclaimed
+; vector. Return. reti.
 spur_isr:
+
         ei
         reti
 
+; smoke_done. End of image. Disables interrupts and halts; the host proof
+; stops at the banner. Call. Banner printed. Return. Never.
 smoke_done:
+
         di
         halt
 

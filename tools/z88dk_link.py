@@ -1,20 +1,43 @@
 #!/usr/bin/env python3
-"""Link published z88dk modules into the disk and drives images.
+# tools/z88dk_link.py
+#
+# Copyright (c) November 2026 Phillip Stevens (feilipu)
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+#
+"""Link published z88dk modules into the storage-disk and system images.
 
-proof.asm is listed first so its SECTION order is the link order.
+The image file (system.asm, or proof.asm in a frozen stage) is listed
+first so its SECTION order is the link order.
 code_bank0, the rings, code_common, code_bdos, the canary, and the
 vector table carry an ORG in that file. code_lib, code_driver,
 code_clib, code_l, and bss_compiler do not. They append after
 code_bank0 because the published sources have no ORG and this tree
 does not patch them.
 
-Two assembler passes remain. disk.asm and drives-consoles/disk.asm
+Two assembler passes remain. The storage-disk and system disk.asm files
 load FAT_BSS_BYTES, and that immediate is __bss_compiler_size - 1.
 The size does not depend on the immediate, so the second pass changes
 the word and not the layout.
 
 z88dk-z80asm -b still cannot emit one file for a section that sets
-ORG. mk/section_image.py copies those runs into the 64 KB image.
+ORG. tools/section_image.py copies those runs into the 64 KB image.
 That copy is the only stitch, and it does not choose an address.
 """
 

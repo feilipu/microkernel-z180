@@ -1,4 +1,26 @@
 #!/usr/bin/env python3
+# tools/adapt/bank_loader.py
+#
+# Copyright (c) November 2026 Phillip Stevens (feilipu)
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+#
 """Adapt the shipped z88dk page-zero template and ASCI0 driver for this image.
 
 The sources stay in the z88dk tree. This writes two includable fragments
@@ -77,13 +99,13 @@ def main():
     header = (
         "; Generated from z88dk crt_page_zero_z180.inc. Do not edit.\n"
         "; The reset push af is omitted. Gap: docs/z88dk-additions.md\n"
-        "; page0-reset-push. See bank-loader/host/z88dk_adapt.py.\n"
+        "; page0-reset-push. See tools/adapt/bank_loader.py.\n"
     )
     (build / "page0.inc").write_text(header + page)
     parts = [
         "; Generated from the z88dk ASCI0 driver. Do not edit.\n",
         "; SECTION and INCLUDE lines are removed so this assembles inside\n",
-        "; Common Area 1. Init frame is 8N2. See bank-loader/host/z88dk_adapt.py.\n",
+        "; Common Area 1. Init frame is 8N2. See tools/adapt/bank_loader.py.\n",
     ]
     for path in ASCI_FILES:
         parts.append("\n; " + str(path) + "\n")

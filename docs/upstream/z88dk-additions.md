@@ -6,7 +6,7 @@ The running proofs stay on the SC131. They use the +scz180 CSI/O driver. +yaz180
 
 ## What this tree links
 
-`mk/z88dk_link.py` passes these files to `z88dk-z80asm -mz180`. Paths are under `/home/phillip/src/z88dk`.
+`tools/z88dk_link.py` passes these files to `z88dk-z80asm -mz180`. Paths are under `/home/phillip/src/z88dk`.
 
 disk-filesystem:
 
@@ -24,7 +24,7 @@ disk-filesystem:
 - `libsrc/target/scz180/device/csio/z180/csio_sd_cs_raise.asm`
 - `libsrc/l/util/8-8080/l_mirror.asm`
 
-drives-consoles links the minifat subset the BDOS calls, and not the CSI/O files:
+The shipped system links the minifat subset the BDOS calls, and not the CSI/O files:
 
 - `libsrc/classic/minifat/fat_bss.asm`
 - `libsrc/classic/minifat/z80/fatfs.asm`
@@ -33,9 +33,9 @@ drives-consoles links the minifat subset the BDOS calls, and not the CSI/O files
 - `libsrc/classic/minifat/z80/dir_zap.asm`
 - `libsrc/classic/minifat/z80/fat_getfree.asm`
 
-`z80asm -b` writes one binary per `ORG`, including when the next `ORG` begins at the previous tail, and a zero-length combined file once a second `ORG` exists. A section with no `ORG` is appended to the previous `ORG` file. `mk/section_image.py` copies those files to the addresses the sections already have and zero-fills the holes. It does not assign an origin. `mk/z88dk_link.py` no longer writes `place.asm`. `proof.asm` is linked first and introduces `code_lib`, `code_driver`, `code_clib`, `code_l`, and `bss_compiler` with no `ORG`, so the published objects pack after `code_bank0`. Two assembler passes remain, because `disk.asm` loads `FAT_BSS_BYTES` and that immediate is `__bss_compiler_size - 1`. The size is the same on both passes. That stitch, and that second pass, are the linker steps the section model does not replace. The per-image table is `docs/sections.md`.
+`z80asm -b` writes one binary per `ORG`, including when the next `ORG` begins at the previous tail, and a zero-length combined file once a second `ORG` exists. A section with no `ORG` is appended to the previous `ORG` file. `tools/section_image.py` copies those files to the addresses the sections already have and zero-fills the holes. It does not assign an origin. `tools/z88dk_link.py` no longer writes `place.asm`. `proof.asm` is linked first and introduces `code_lib`, `code_driver`, `code_clib`, `code_l`, and `bss_compiler` with no `ORG`, so the published objects pack after `code_bank0`. Two assembler passes remain, because `disk.asm` loads `FAT_BSS_BYTES` and that immediate is `__bss_compiler_size - 1`. The size is the same on both passes. That stitch, and that second pass, are the linker steps the section model does not replace. The per-image table is `docs/architecture/sections.md`.
 
-The ASCI bodies are still copied by each component's `host/z88dk_adapt.py`, because of `asci-rx-wake`, `asci-isr-return`, and `asci-buffer-org`. The page-zero template is still copied because of `page0-reset-push`. The startup blocks in `startup/smoke.asm` and `bank-loader/loader.asm` are still written out because of `preamble-mmu`, `preamble-timer`, and `preamble-device-init`.
+The ASCI bodies are still copied by each case's `tools/adapt/*.py`, because of `asci-rx-wake`, `asci-isr-return`, and `asci-buffer-org`. The page-zero template is still copied because of `page0-reset-push`. The startup blocks in `src/boot/smoke.asm` and `src/boot/loader.asm` are still written out because of `preamble-mmu`, `preamble-timer`, and `preamble-device-init`.
 
 These two preambles are the files those three gaps name. They are not linked:
 
@@ -111,7 +111,7 @@ Files:
 
 Current behavior. Both inits write `CNTLAx_RE|CNTLAx_TE|CNTLAx_MODE_8N1`. `CNTLA0_MODE_8N1` and `CNTLA1_MODE_8N1` are `0x04` in `config_scz180_public.inc`. The header comment says 8n1. `asm_asci0_init` writes `CNTLB0_SS_DIV_2` (`0x01`). At PHI 36.864 MHz that divisor is 115200: `36864000 / 10 / 2 / 16`. PS = 0 selects `/10`, `SS_DIV_2` selects `/2`, DR = 0 selects `/16`.
 
-Needed behavior. This board's console and second port are 115200 8N2. Leave the shipped files 8N1. The adapt scripts pin `CNTLA0_MODE_8N2` and `CNTLA1_MODE_8N2` (`0x05`) and rewrite the copied init so the `ld a` uses `MODE_8N2`. `bank-loader/host/z88dk_adapt.py` does the same rewrite on the ASCI0 init it copies. Startup, interrupt-entry, and tick-scheduler write `0x05` from their own headers. The bit clock is unchanged: `CNTLB` stays `0x01` on both channels, and the ASCI1 overwrite in `asci1-init-baud` stays.
+Needed behavior. This board's console and second port are 115200 8N2. Leave the shipped files 8N1. The adapt scripts pin `CNTLA0_MODE_8N2` and `CNTLA1_MODE_8N2` (`0x05`) and rewrite the copied init so the `ld a` uses `MODE_8N2`. `tools/adapt/bank_loader.py` does the same rewrite on the ASCI0 init it copies. The boot, kernel-interrupt, and kernel-tick stages write `0x05` from their own headers. The bit clock is unchanged: `CNTLB` stays `0x01` on both channels, and the ASCI1 overwrite in `asci1-init-baud` stays.
 
 8N2 is one start bit, eight data bits, no parity, and two stop bits. That is 11 bit times:
 
@@ -131,7 +131,7 @@ Current behavior. That push stores through logical `$FFFE`. On the SC131, `CBR` 
 
 Needed behavior. `__PAGE0_SKIP_RESET_PUSH`, default 0. When it is 1, the template omits that one `push af`. The rest of the page, including the trap path, stays.
 
-Safe for existing users. Default 0 keeps the push. Only a program that defines the symbol loses that store. `bank-loader/host/z88dk_adapt.py` is the workaround and cites this id.
+Safe for existing users. Default 0 keeps the push. Only a program that defines the symbol loses that store. `tools/adapt/bank_loader.py` is the workaround and cites this id.
 
 ## asci-rx-wake
 
@@ -171,7 +171,7 @@ Needed behavior. Optional `__ASCI0_RX_ORG`, `__ASCI0_TX_ORG`, `__ASCI1_RX_ORG`, 
 
 Safe for existing users. Undefined, placement is the align section those programs already link. Defined, only that program's rings move.
 
-The remaining ASCI copy in `console-io`, `cpm-personality`, `disk-filesystem`, and `drives-consoles` cites `asci-rx-wake`, `asci-isr-return`, and `asci-buffer-org` together. Separate modules would also remove the ASCI1 putc label prefix, which exists only because both ports are concatenated into one module.
+The remaining ASCI copy in the io-console, io-personality, and storage-disk stages and the shipped system cites `asci-rx-wake`, `asci-isr-return`, and `asci-buffer-org` together. Separate modules would also remove the ASCI1 putc label prefix, which exists only because both ports are concatenated into one module.
 
 ## asci-rx-pair
 
@@ -179,7 +179,7 @@ Files: `asm_asci0_interrupt.asm` and `asm_asci1_interrupt.asm`. The receive path
 
 Current behavior. A nested entry between the status test and the data read consumes the byte. The whole service running with IFF clear also works, and it is what a hardware acknowledge already provides, but a `di` across that whole service is longer than the host poll. z88dk-ticks consumes a poll that lands while IFF is clear. On the cpm proof that costs about 1100 states.
 
-Needed behavior. Hold IFF clear from the status read through `in0 RDR`. Enable once the byte is in L. The branch that finds no byte lands on the transmit label, and that label enables first, so the status byte is still in A. The FIFO recheck disables again, because the byte path has enabled. `ei` stays after the committing `in0`: z88dk-ticks can strike the next instruction, and the byte has to be in a register before that. The four `host/z88dk_adapt.py` scripts insert this. `disk-filesystem` and `drives-consoles` skip the entry `di` because `serve` is called with IFF already clear. The recheck `di` stays.
+Needed behavior. Hold IFF clear from the status read through `in0 RDR`. Enable once the byte is in L. The branch that finds no byte lands on the transmit label, and that label enables first, so the status byte is still in A. The FIFO recheck disables again, because the byte path has enabled. `ei` stays after the committing `in0`: z88dk-ticks can strike the next instruction, and the byte has to be in a register before that. The four `tools/adapt/*.py` scripts insert this. The storage-disk stage and the shipped system skip the entry `di` because `serve` is called with IFF already clear. The recheck `di` stays.
 
 Safe for existing users. This is applied only by those adapt scripts. The shipped driver is unchanged.
 
@@ -191,7 +191,7 @@ Current behavior. The count becomes visible before the byte is stored. A TX inte
 
 Needed behavior. Store the byte and advance `TxIn` first. Then `inc (hl)` on the count. That increment is the publish. It is one instruction, and the ISR's `dec (hl)` is one instruction, so the two do not tear each other and the pair does not need `di` / `ei`. The immediate-TX path stays `di` / status / `out` / `ei` / `ret`, and the TIE arm stays `di` / read-modify-write / `out` / `ei` / `ret`. Those are multi-instruction updates of a register the ISR also writes. `ei` stays after the `out`: z88dk-ticks can strike the instruction after `ei`, and striking before the `out` double-transmits or loses the TIE bit. That window is one `out` longer than the hardware minimum.
 
-The four `host/z88dk_adapt.py` scripts apply this reorder when they copy putc. `getc` is left as shipped. It decrements `RxCount` before reading the byte. The ISR refuses a store at `count >= SIZE-1`, so one slot stays empty and that read is not the slot the ISR writes. `RxOut` is private to the consumer. The pointer load inside the `di` is longer than a lone `dec (hl)`; it is not a stale publish.
+The four `tools/adapt/*.py` scripts apply this reorder when they copy putc. `getc` is left as shipped. It decrements `RxCount` before reading the byte. The ISR refuses a store at `count >= SIZE-1`, so one slot stays empty and that read is not the slot the ISR writes. `RxOut` is private to the consumer. The pointer load inside the `di` is longer than a lone `dec (hl)`; it is not a stale publish.
 
 ## diskio-bounded-wait
 
@@ -203,7 +203,7 @@ Needed behavior. An opt-in deadline. Default stays the current loop and the curr
 
 Safe for existing users. The new arguments are off unless the program asks. The HBIOS loop and the 200/50 adds remain the default.
 
-Workaround: `disk-filesystem/sdtime.asm` and `disk-filesystem/sdconst.inc` (1024 and 256 PRT ticks, `ERR_CARD_REMOVED = 0x02`). The build does not write a patched `diskio_sd.c`.
+Workaround: `tests/storage/disk/image/sdtime.asm` and `tests/storage/disk/image/sdconst.inc` (1024 and 256 PRT ticks, `ERR_CARD_REMOVED = 0x02`). The build does not write a patched `diskio_sd.c`.
 
 ## minifat-no-mkfs
 
@@ -215,4 +215,4 @@ Needed behavior. An additive host tool, or an `f_mkfs` that is not linked unless
 
 Safe for existing users. A new tool or a new file does not change a program that does not link it. No current `f_*` contract changes.
 
-Workaround: `disk-filesystem/host/mkfat.py` and `drives-consoles/host/mkfat.py` write the FAT16 image the proofs mount.
+Workaround: `tests/fixtures/mkfat_disk.py` and `tests/fixtures/mkfat_system.py` write the FAT16 image the proofs mount.

@@ -1,8 +1,30 @@
 #!/usr/bin/env python3
+# rom/pack.py
+#
+# Copyright (c) November 2026 Phillip Stevens (feilipu)
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+#
 """Pack the 512 KB SC131 ROM from the landed images.
 
-The reset slot is startup/build/smoke.bin, unmodified, because reset
-fetches physical 0. The loader, the drives-consoles system image, and
+The reset slot is build/images/boot-smoke/smoke.bin, unmodified, because reset
+fetches physical 0. The loader, the src/kernel + src/cpm + src/disk system image, and
 the loader's application payload occupy the next 64 KB slots. Empty
 slots and the tail of a short image are 0xFF, the erased SST39SF040
 state. Gaps inside a landed image stay the 0x00 bytes section_image.py
@@ -44,7 +66,7 @@ SOURCES = {
 
 
 def sum16(data):
-    """16-bit byte sum. The same width as bank-loader/loader.asm checksum."""
+    """16-bit byte sum. The same width as src/boot/loader.asm checksum."""
     return sum(data) & 0xFFFF
 
 

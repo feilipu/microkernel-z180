@@ -1,13 +1,36 @@
-; Place an image at 0x0100 in a user bank.
+; src/cpm/spawn.asm
 ;
-; C is the destination BBR. HL is the source in the system bank.
-; DE is the length. The TPA runs from 0x0100 up to CCP_ORG.
-; A length of 0, a length past that window, or a bank that is not a
-; user bank returns A = FFh and writes nothing. A fitting image
-; returns A = 0 and is DMA-copied. The system bank is refused so the
-; filesystem is not overwritten. The spare bank 0xC0 is a legal dest.
-
+; Copyright (c) November 2026 Phillip Stevens (feilipu)
+;
+; Permission is hereby granted, free of charge, to any person obtaining a copy
+; of this software and associated documentation files (the "Software"), to deal
+; in the Software without restriction, including without limitation the rights
+; to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+; copies of the Software, and to permit persons to whom the Software is
+; furnished to do so, subject to the following conditions:
+;
+; The above copyright notice and this permission notice shall be included in all
+; copies or substantial portions of the Software.
+;
+; THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+; IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+; FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+; AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+; LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+; OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+; SOFTWARE.
+;
+; spawn_image. Place an image at 0x0100 in a user bank. Refuses a zero
+; length, a length past CCP_ORG - 0x0100, the system bank, and any bank
+; that is not a user bank or the spare; refusal returns A = 0xFF and
+; writes nothing. A fitting image is DMA-copied and returns A = 0, and
+; plant_page0 runs in the destination including the spare. The system
+; bank is refused so the filesystem is not overwritten.
+; Call. C holds the destination BBR, HL the source in the system bank,
+; DE the length. Return. A holds 0x00 placed or 0xFF refused.
+; Clobber. AF, BC, DE, HL.
 spawn_image:
+
         ld a, d
         or e
         jr z, spawn_no
@@ -28,11 +51,15 @@ spawn_image:
         jr z, spawn_yes
         cp BBR_SPARE
         jr z, spawn_yes
+; spawn_no. Refusal. Returns A = 0xFF with nothing written.
 spawn_no:
+
         ld a, 0xFF
         ret
 
+; spawn_yes. Accepted. DMA-copies the image, plants page zero, returns 0.
 spawn_yes:
+
         ld a, BBR_SYSTEM
         ld (dma_src_bbr), a
         ld a, c
@@ -49,9 +76,11 @@ spawn_yes:
         xor a
         ret
 
-; Called from proof_main after the banks exist. Oversize is refused
-; with the spare page and the stub canary unchanged. A one-byte image
-; then lands at spare 0x0100 and the canary stays 0xC3.
+; spawn_prove. Prove the spawn rules. Called from proof_main after the banks
+; exist. Refuses the system bank and an oversize image (spare page and stub
+; canary unchanged), then lands a one-byte image at spare 0x0100 with the
+; canary still 0xC3. Proof failures stop with 'X', 'F', or 'G'.
+; Call. Banks installed. Return. Rules proved. Clobber. AF, BC, DE, HL.
 spawn_prove:
         ld c, BBR_SYSTEM
         ld hl, fit_byte
@@ -103,16 +132,22 @@ spawn_prove:
         ret
 
 spawn_bad_x:
+        ; Oversize or system-bank placement was wrongly accepted.
         ld e, 'X'
         jp nu_fail
 spawn_bad_f:
+        ; A fitting image was refused or landed wrong.
         ld e, 'F'
         jp nu_fail
 spawn_bad_g:
+        ; The stub canary moved. The plant overwrote it.
         ld e, 'G'
         jp nu_fail
 
-; A = bank, HL = logical byte. Returns that byte in A.
+; probe_bank. Read one byte of another bank. DMA-copies the byte at the
+; logical address into probe_byte and returns it.
+; Call. A holds the bank BBR, HL the logical byte address.
+; Return. A holds the byte. Clobber. AF, DE, HL.
 probe_bank:
         ld (dma_src_bbr), a
         ld a, 0xF0

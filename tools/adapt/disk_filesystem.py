@@ -1,4 +1,26 @@
 #!/usr/bin/env python3
+# tools/adapt/disk_filesystem.py
+#
+# Copyright (c) November 2026 Phillip Stevens (feilipu)
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+#
 """Adapt the shipped z88dk ASCI drivers into one includable fragment.
 
 The sources stay in the z88dk tree. This writes asci.inc under the build
@@ -12,7 +34,7 @@ required because the nucleus owns the vector:
 
 Those edits are the gaps asci-rx-wake, asci-isr-return, and
 asci-buffer-org in docs/z88dk-additions.md. mini-FAT and CSI/O are
-linked by mk/z88dk_link.py and are not copied here.
+linked by tools/z88dk_link.py and are not copied here.
 
 ASCI1 putc's local labels are prefixed so both ports can live in one module.
 """
@@ -364,7 +386,7 @@ def main():
     build.mkdir(parents=True, exist_ok=True)
     parts = [
         "; Generated from the z88dk SCZ180 ASCI driver. Do not edit.\n",
-        "; Source of the adaptation: disk-filesystem/host/z88dk_adapt.py\n",
+        "; Source of the adaptation: tools/adapt/disk_filesystem.py\n",
         "; Gaps: docs/z88dk-additions.md asci-rx-wake, asci-isr-return,\n",
         "; asci-buffer-org, asci-frame-8n2. Wake flags are the store added after a ring write.\n",
         "\n",

@@ -1,4 +1,27 @@
-; Host proof for increment 9.
+; src/kernel/system.asm
+;
+; Copyright (c) November 2026 Phillip Stevens (feilipu)
+;
+; Permission is hereby granted, free of charge, to any person obtaining a copy
+; of this software and associated documentation files (the "Software"), to deal
+; in the Software without restriction, including without limitation the rights
+; to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+; copies of the Software, and to permit persons to whom the Software is
+; furnished to do so, subject to the following conditions:
+;
+; The above copyright notice and this permission notice shall be included in all
+; copies or substantial portions of the Software.
+;
+; THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+; IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+; FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+; AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+; LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+; OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+; SOFTWARE.
+;
+; Shipped-system image definition and proof entry. The reset stub,
+; install, threads, and proof below make the socket image.
 ;
 ; Logical map after CBAR = 0xF0. Five banks are a DMA copy of
 ; 0x0000-0xEFFF from the loaded image. Common is one physical copy.
@@ -12,16 +35,22 @@
         INCLUDE "z180.inc"
         INCLUDE "bank.inc"
 
-        ; The stock preambles are not linked. docs/z88dk-additions.md
-        ; preamble-mmu, preamble-timer, preamble-device-init.
+        ; The stock preambles are not linked.
+        ; docs/upstream/z88dk-additions.md preamble-mmu, preamble-timer,
+        ; preamble-device-init.
         ; code_lib and bss_compiler have no ORG. The published minifat
         ; objects append after code_bank0. The pack must end at or
-        ; below CCP_ORG-0x800. mk/z88dk_link.py checks that.
+        ; below CCP_ORG-0x800. tools/z88dk_link.py checks that.
 
         SECTION code_reset
         ORG 0
 
+; start. Reset entry. Programs ICR/CBAR/BBR/CBR, copies Common Area 1
+; into physical RAM, loads the kernel stack, selects IM2, and jumps to
+; proof_main. Call. Hardware reset. Return. Never returns.
+; Clobber. AF, BC, DE, HL.
 start:
+
         di
         ld a, IO_BASE
         out0 (ICR_RESET), a
@@ -37,7 +66,12 @@ start:
         out0 (CBR), a
         ld hl, CA1_ORIGIN
         ld bc, 0x1000
+; copy_ca1. Common Area 1 copy loop. Bounce-copies 4 KB through CBR so
+; common code is in RAM before any fetch from it. Call. BC holds the
+; remaining count, HL the address, CBR select in A. Return. Copied.
+; Clobber. AF, BC, DE, HL.
 copy_ca1:
+
         ld a, (hl)
         ld e, a
         ld a, 0xF0
@@ -76,7 +110,9 @@ copy_ca1:
         INCLUDE "spawn.asm"
         INCLUDE "tasks.asm"
 
+; bank_code_end. End of the bank-window code region marker for the map.
 bank_code_end:
+
 
         SECTION code_lib
         SECTION bss_compiler
@@ -112,7 +148,14 @@ asci1TxBuffer:  defs 0x080, 0
         INCLUDE "asci.inc"
         INCLUDE "nucleus.asm"
 
+; proof_main. System install and proof entry. Stores the kernel canary,
+; maps the system bank, starts both ASCI ports and PRT0, DMA-copies the
+; image into every bank, plants CP/M pages, proves spawn rules, frames
+; the disk thread, tasks A/B/C, and idle, and runs the decision.
+; Call. Kernel stack live, in_kernel set, interrupts enabled for the copy.
+; Return. Never returns; ends at proof_done. Clobber. AF, BC, DE, HL, IX, IY.
 proof_main:
+
         ld a, CANARY_KERNEL
         ld (KERNEL_CANARY), a
         ld a, BBR_SYSTEM
@@ -135,7 +178,10 @@ proof_main:
         ; in_kernel is set and SP is STACK_TOP. The copies run enabled
         ; so the host poll can advance the DMA. A strike is kernel mode
         ; and does not save a task SP.
+; install_ei. Install enable. Copies run enabled so the host poll can
+; advance the DMA; a strike is kernel mode and saves no task SP.
 install_ei:
+
         ei
         ld a, BBR_SYSTEM
         call install_bank
@@ -242,7 +288,11 @@ install_ei:
         jp nu_decision
 
 ; A = destination BBR. Copies the loaded image's bank window.
+; install_bank. Copy the loaded image's bank window. Programs a
+; CA1_ORIGIN-byte DMA from bank 0 into the destination bank.
+; Call. A holds the destination BBR. Return. Copied. Clobber. AF, HL.
 install_bank:
+
         ld (dma_dst_bbr), a
         xor a
         ld (dma_src_bbr), a
@@ -257,7 +307,12 @@ install_bank:
 ; 36 bytes at 0x005C, which overlaps the Z180 NMI vector at 0x0066,
 ; so the NMI jump is written after the FCB is zeroed. The default
 ; DMA buffer begins at 0x0080.
+; plant_page0. Plant a CP/M page zero. Writes the wboot and BDOS jumps,
+; the RST slots, the zeroed default FCB, the NMI jump after the FCB, and
+; the default DMA byte into the mapped bank.
+; Call. A holds the bank BBR. Return. Planted. Clobber. AF, BC, DE, HL.
 plant_page0:
+
         out0 (BBR), a
         ld a, 0xC3
         ld (0x0000), a
@@ -272,7 +327,9 @@ plant_page0:
         ld (0x0006), hl
         ld hl, 0x0008
         ld b, 7
+; plant_rst. Plant the seven RST slots. Each is JP to rst_land.
 plant_rst:
+
         ld (hl), 0xC3
         inc hl
         ld (hl), rst_land & 0xFF
@@ -285,7 +342,9 @@ plant_rst:
         ld hl, 0x005C
         ld b, 36
         xor a
+; plant_fcb. Zero the 36-byte default FCB at 0x005C.
 plant_fcb:
+
         ld (hl), a
         inc hl
         djnz plant_fcb
@@ -298,7 +357,13 @@ plant_fcb:
         ret
 
 ; C = bank, HL = stack top, DE = tcb. IFF is off.
+; build_frame. Frame a thread. Plants the task canary and pushes a
+; FreeRTOS-order register image (PC, AF, synthesized IFF word, the rest)
+; on the thread's stack, then records SP/BBR/I in the TCB.
+; Call. C holds the bank, HL the stack top, DE the TCB, frame_pc set,
+; IFF off. Return. TCB holds SP/BBR/I. Clobber. AF, BC, DE, HL, SP.
 build_frame:
+
         ld (frame_top), hl
         ld (frame_tcb), de
         ld hl, 0
@@ -323,7 +388,9 @@ build_frame:
         push af
         xor a
         ld b, 9
+; build_push. Push nine zero words for the remaining registers.
 build_push:
+
         push af
         djnz build_push
         ld hl, 0
@@ -345,21 +412,33 @@ build_push:
         ld (hl), 0xFF
         ret
 
+; idle_task. Idle thread. Halts until the next interrupt; the ready thread
+; of last resort. Entering halt is the last step of committing to idle.
+; Call. Ready list 0 owner. Return. Never; loops through idle_ei.
 idle_task:
+
         ; Entering halt is the last step of committing to idle. EI is
         ; immediately before it, so a pending interrupt is the one that
         ; ends this halt. An instruction between them consumes that
         ; interrupt, and halt then waits for another.
         ld a, 0xE0
         out0 (IL), a
+; idle_ei. Idle enable. EI is immediately before halt so a pending
+; interrupt ends the halt. Call. IL restored. Return. Never; halts.
 idle_ei:
+
         ei
         halt
         jr idle_task
 
 ; Programmed from dma_src_bbr, dma_dst_bbr, dma_src, dma_dst, dma_len.
 ; Bank nibble is BBR >> 4. DMODE is 0, cycle-steal.
+; dma_span. Cycle-steal DMA copy. Programs channel 0 from the dma_*
+; variables and polls DSTAT to completion. Bank nibble is BBR >> 4;
+; DMODE is 0, cycle-steal. Call. dma_src/dst/len programmed. Return.
+; Copied. Clobber. AF, HL.
 dma_span:
+
         ld a, (dma_src_bbr)
         rrca
         rrca
@@ -393,13 +472,20 @@ dma_span:
         out0 (DMODE), a
         ld a, DSTAT_DE0
         out0 (DSTAT), a
+; dma_wait. DMA completion poll. Spins until DSTAT_DE0 clears.
 dma_wait:
+
         in0 a, (DSTAT)
         and DSTAT_DE0
         jr nz, dma_wait
         ret
 
+; puts. Print a zero-terminated string to the host port. Linked for the
+; proof stop path (nu_fail); the passing run never calls it.
+; Call. HL holds the string. Return. Z, HL past the terminator.
+; Clobber. AF.
 puts:
+
         ld a, (hl)
         or a
         ret z
@@ -407,11 +493,18 @@ puts:
         inc hl
         jr puts
 
+; putc. Host-port byte out. Writes TDR0 directly (polled, no driver).
+; Call. A holds the byte. Return. Sent. Clobber. None.
 putc:
+
         out (TDR0), a
         ret
 
+; proof_done. Proof end. Disables interrupts and halts. The ticks run
+; stops at this address (-end proof_done). Call. Proof complete.
+; Return. Never.
 proof_done:
+
         di
         halt
 

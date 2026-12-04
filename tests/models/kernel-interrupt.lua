@@ -1,4 +1,26 @@
--- Host model for the increment-4 entry proof.
+-- tests/models/kernel-interrupt.lua
+--
+-- Copyright (c) November 2026 Phillip Stevens (feilipu)
+--
+-- Permission is hereby granted, free of charge, to any person obtaining a copy
+-- of this software and associated documentation files (the "Software"), to deal
+-- in the Software without restriction, including without limitation the rights
+-- to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+-- copies of the Software, and to permit persons to whom the Software is
+-- furnished to do so, subject to the following conditions:
+--
+-- The above copyright notice and this permission notice shall be included in all
+-- copies or substantial portions of the Software.
+--
+-- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+-- IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+-- FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+-- AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+-- LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+-- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+-- SOFTWARE.
+--
+-- Host model for the kernel-interrupt entry proof.
 -- z88dk-ticks -mz180 supplies the Z180 memory model (banks, in0/out0 MMU).
 -- This script is the devices ticks does not time: PRT0 and both ASCI
 -- ports, plus the one-shot plants the proof arms.
@@ -52,7 +74,7 @@ local wake_seq = 0
 local stress_seq0 = 0
 local stress_seq1 = 0
 
-local proof_path = os.getenv("MK_INTERRUPT_ENTRY_PROOF") or "/home/phillip/firstmate/data/mk-restructure/interrupt-entry/host-io.txt"
+local proof_path = os.getenv("MK_INTERRUPT_ENTRY_PROOF") or "./host-io.txt"
 
 local function lo(port)
     return port & 255

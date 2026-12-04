@@ -1,13 +1,48 @@
-; SDHC sector IO and a cold FAT32 volume.
-; The command bytes follow diskio_sd.c. Waits are the 256 Hz PRT,
-; not the unbounded CSI/O spins in the published driver.
-; A sector call returns C on success.
+; src/monitor/disk.asm
+;
+; Copyright (c) November 2026 Phillip Stevens (feilipu)
+;
+; Permission is hereby granted, free of charge, to any person obtaining a copy
+; of this software and associated documentation files (the "Software"), to deal
+; in the Software without restriction, including without limitation the rights
+; to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+; copies of the Software, and to permit persons to whom the Software is
+; furnished to do so, subject to the following conditions:
+;
+; The above copyright notice and this permission notice shall be included in all
+; copies or substantial portions of the Software.
+;
+; THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+; IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+; FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+; AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+; LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+; OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+; SOFTWARE.
+;
+; SDHC sector IO and a cold FAT32 volume. The command bytes follow
+; diskio_sd.c. Waits are the 256 Hz PRT, not the unbounded CSI/O spins
+; in the published driver. A sector call returns C on success. Functions:
+;   mirror - bit-reverse a byte for the reversed CSI/O port.
+;   spi_tx / spi_rx - clock one byte out / in.
+;   sd_cs_wait / sd_cs_off / sd_cs_on - chip-select windows.
+;   sd_clock - 80 clocks with CS released.
+;   arm_ticks / sd_ready - bounded card-ready wait.
+;   sd_cmd / sd_acmd41 - command frames.
+;   sd_init / sd_capacity - init sequence and CSD size.
+;   disk_show / disk_fs - geometry report and cold FAT32 mount.
 
+; mir_nib. Nibble mirror. Bit-reverses the low nibble of A. Call. A set.
+; Return. A mirrored. Clobber. AF.
 mir_nib:
+
         defb 0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15
 
 ; A in, A out. Other registers kept.
+; mirror. Byte mirror. Bit-reverses A for the reversed CSI/O port.
+; Call. A set. Return. A mirrored. Clobber. AF, B.
 mirror:
+
         push bc
         push hl
         ld b, a
@@ -17,7 +52,9 @@ mirror:
         ld l, a
         jr nc, mir_lo
         inc h
+; mir_lo. Low nibble path of the mirror.
 mir_lo:
+
         ld c, (hl)
         ld a, b
         rrca
@@ -30,7 +67,9 @@ mir_lo:
         ld l, a
         jr nc, mir_hi
         inc h
+; mir_hi. High nibble path of the mirror.
 mir_hi:
+
         ld a, c
         rlca
         rlca
@@ -44,12 +83,17 @@ mir_hi:
 ; Send A on MOSI. C if the shifter accepted it.
 ; TE alone clocks the byte out. RE is a second shift, used by spi_rx.
 ; Setting both at once does not capture MISO on this CSI/O.
+; spi_tx. Clock one byte out on MOSI. Call. A holds the byte. Return. C
+; set when the shifter accepted it. Clobber. AF, C.
 spi_tx:
+
         call mirror
         push bc
         ld b, a
         ld c, 0
+; stx_w. Transmit wait. Spins for the shifter.
 stx_w:
+
         in0 a, (CNTR)
         and CNTR_TE | CNTR_RE
         jr z, stx_go
@@ -58,7 +102,9 @@ stx_w:
         pop bc
         or a
         ret
+; stx_go. Transmit go. Clocks the staged byte.
 stx_go:
+
         in0 a, (CNTR)
         or CNTR_TE
         out0 (TRDR), b
@@ -69,10 +115,16 @@ stx_go:
 
 ; Receive one byte into A. TXS is released while RE is set, and the
 ; socket pull-up holds MOSI high. C if the shift finished.
+; spi_rx. Clock one byte in from MISO. TE alone clocks out; RE is a second
+; shift, used here. Setting both at once does not capture MISO.
+; Call. Bus idle. Return. A holds the byte. Clobber. AF.
 spi_rx:
+
         push bc
         ld c, 0
+; srx_w. Receive wait. Spins for the shifter.
 srx_w:
+
         in0 a, (CNTR)
         and CNTR_TE | CNTR_RE
         jr z, srx_go
@@ -81,12 +133,16 @@ srx_w:
         pop bc
         or a
         ret
+; srx_go. Receive go. Clocks and samples MISO.
 srx_go:
+
         in0 a, (CNTR)
         or CNTR_RE
         out0 (CNTR), a
         ld c, 0
+; srx_b. Receive byte. One full duplex step.
 srx_b:
+
         in0 a, (CNTR)
         and CNTR_RE
         jr z, srx_got
@@ -95,39 +151,57 @@ srx_b:
         pop bc
         or a
         ret
+; srx_got. Byte captured. Returns it in A.
 srx_got:
+
         in0 a, (TRDR)
         pop bc
         call mirror
         scf
         ret
 
+; sd_cs_wait. Select with settle. Raises CS, clocks 8, lowers CS. Call.
+; Card idle. Return. Selected. Clobber. AF.
 sd_cs_wait:
+
         push bc
         ld b, 0
+; scw. Select loop. Clocks until the settle count expires.
 scw:
+
         in0 a, (CNTR)
         and CNTR_TE | CNTR_RE
         jr z, scw_ok
         djnz scw
+; scw_ok. Settled. Lowers CS and returns.
 scw_ok:
+
         pop bc
         ret
 
+; sd_cs_off. Release CS. Writes SD_CS_OFF (0x0C). Call. Any state.
+; Return. Released. Clobber. AF.
 sd_cs_off:
+
         call sd_cs_wait
         ld a, SD_CS_OFF
         out (SD_CS_PORT), a
         ld a, 0xFF
         jp spi_tx
 
+; sd_cs_on. Assert CS. Writes SD_CS_ON (0x08): bit 2 is SD1 select,
+; active low; bit 3 stays high. Return. Asserted. Clobber. AF.
 sd_cs_on:
+
         call sd_cs_wait
         ld a, SD_CS_ON
         out (SD_CS_PORT), a
         ret
 
+; sd_clock. 80 clocks with CS released for power-on settle.
+; Call. Card fresh. Return. Clocked. Clobber. AF, B.
 sd_clock:
+
         in0 a, (CNTR)
         and 0xF8
         or l
@@ -135,7 +209,9 @@ sd_clock:
         ret
 
 ; HL = start snapshot. DE = limit. C if elapsed >= limit.
+; ticks_hit. Watchdog trip. The 4-second bound expired.
 ticks_hit:
+
         di
         push hl
         ld hl, (tick_count)
@@ -148,7 +224,10 @@ ticks_hit:
         ret
 
 ; DE = tick limit. Stores the start. Uses the word at tick_arm.
+; arm_ticks. Arm the bounded wait. Snapshots prt_ticks and the deadline.
+; Call. PRT running. Return. Armed. Clobber. AF, HL.
 arm_ticks:
+
         di
         ld hl, (tick_count)
         ld (tick_arm), hl
@@ -157,7 +236,9 @@ arm_ticks:
         ret
 
 ; C if the armed wait has expired.
+; armed_up. Armed. Records the deadline and returns.
 armed_up:
+
         ld hl, (tick_arm)
         call ticks_hit
         push hl
@@ -169,10 +250,17 @@ armed_up:
         ret
 
 ; Read until 0xFF or the armed limit. C means ready.
+; sd_ready. Bounded card-ready wait. Polls asm_sd_read_byte until 0xFF or
+; the 1024-tick bound; a miss stores ERR_CARD_REMOVED (0x02). Elapsed time
+; is modular so a wrap neither expires early nor extends. Call. Command
+; sent. Return. Carry set on ready. Clobber. AF, BC, HL.
 sd_ready:
+
         ld de, SD_TICKS_1S
         call arm_ticks
+; sdr_lp. Ready poll. One read per pass.
 sdr_lp:
+
         call armed_up
         jr c, sdr_to
         call spi_rx
@@ -181,16 +269,23 @@ sdr_lp:
         jr nz, sdr_lp
         scf
         ret
+; sdr_to. Ready timeout. Stores the removed code and returns clear.
 sdr_to:
+
         or a
         ret
 
 ; Data token 0xFE. A register read can answer in a few bytes. A sector
 ; can take milliseconds, so this waits one second. C if the token arrived.
+; sd_token. Data token wait. Waits for the 0xFE start token, bounded the
+; same way. Call. Read command sent. Return. Carry set on token.
 sd_token:
+
         ld de, SD_TICKS_1S
         call arm_ticks
+; sdt_lp. Token poll. One read per pass.
 sdt_lp:
+
         call armed_up
         jr c, sdt_to
         call spi_rx
@@ -199,18 +294,26 @@ sdt_lp:
         jr nz, sdt_lp
         scf
         ret
+; sdt_to. Token timeout. Returns clear.
 sdt_to:
+
         or a
         ret
 
 ; B = command 0..63. cmd_arg is little-endian. C and A = R1 on success.
+; sd_cmd. Command frame. Sends the 6-byte frame with CRC and returns R1.
+; Call. A holds the command, HL the argument. Return. A holds R1.
+; Clobber. AF, HL.
 sd_cmd:
+
         ld a, b
         or a
         jr z, sdc_go
         call sd_ready
         jr nc, sdc_fail
+; sdc_go. Frame send. Clocks the bytes and the CRC.
 sdc_go:
+
         ld a, b
         or 0x40
         call spi_tx
@@ -234,32 +337,46 @@ sdc_go:
         jr z, sdc_crc8
         ld a, 0xA5
         jr sdc_crc
+; sdc_crc0. Fixed CRC path. CMD0/CMD8 use their baked CRCs.
 sdc_crc0:
+
         ld a, 0x95
         jr sdc_crc
+; sdc_crc8. CRC7 path. Computes the frame CRC for other commands.
 sdc_crc8:
+
         ld a, 0x87
+; sdc_crc. CRC byte out. Clocks the CRC7 plus stop bit.
 sdc_crc:
+
         call spi_tx
         jr nc, sdc_fail
         call spi_rx
         jr nc, sdc_fail
         ld c, 8
+; sdc_r1. R1 read. Clocks until the busy bits clear.
 sdc_r1:
+
         call spi_rx
         jr nc, sdc_fail
         bit 7, a
         jr z, sdc_ok
         dec c
         jr nz, sdc_r1
+; sdc_fail. Command failed. Returns the R1 code.
 sdc_fail:
+
         or a
         ret
+; sdc_ok. Command accepted. Returns R1.
 sdc_ok:
+
         scf
         ret
 
+; sd_arg0. Zero-argument command. Sends with HL = 0.
 sd_arg0:
+
         xor a
         ld (cmd_arg), a
         ld (cmd_arg+1), a
@@ -267,7 +384,11 @@ sd_arg0:
         ld (cmd_arg+3), a
         ret
 
+; sd_acmd41. ACMD41 init loop. Sends CMD55+CMD41 until the card leaves
+; idle or the try count expires. Call. Card reset. Return. Carry set when
+; ready. Clobber. AF, BC, HL.
 sd_acmd41:
+
         call sd_arg0
         ld b, 55
         call sd_cmd
@@ -285,10 +406,15 @@ sd_acmd41:
         ld b, 41
         jp sd_cmd
 
+; sd_read4. Four-byte read. Reads a big-endian word (CSD/CID field).
+; Call. Data phase. Return. HLDE holds the bytes. Clobber. AF.
 sd_read4:
+
         ld hl, secbuf
         ld b, 4
+; sdr4. Word byte loop. Four bytes, MSB first.
 sdr4:
+
         call spi_rx
         ret nc
         ld (hl), a
@@ -298,7 +424,11 @@ sdr4:
         ret
 
 ; C on an SDHC card. Card sector count is left in totsec.
+; sd_init. Card init sequence. 80 clocks, CMD0, CMD8, ACMD41 loop, CMD58.
+; SDSC is refused; the capacity comes from a version-2 CSD.
+; Call. Shell boot. Return. Carry set on an SDHC card. Clobber. AF, BC, HL.
 sd_init:
+
         xor a
         ld (card_ok), a
         ld (vol_ok), a
@@ -306,7 +436,9 @@ sd_init:
         call sd_clock
         call sd_cs_off
         ld b, 10
+; sdi_clk. Init clocks. 80 with CS released.
 sdi_clk:
+
         ld a, 0xFF
         call spi_tx
         jp nc, sdi_fail
@@ -314,7 +446,9 @@ sdi_clk:
         call sd_cs_on
         ld de, SD_TICKS_4S
         call arm_ticks
+; sdi_cmd0. Software reset. CMD0 to idle state.
 sdi_cmd0:
+
         call armed_up
         jp c, sdi_fail
         call sd_arg0
@@ -323,12 +457,16 @@ sdi_cmd0:
         jr nc, sdi_drain
         cp 0x01
         jr z, sdi_cmd8
+; sdi_drain. Drain to idle. Spins until R1 is 0x01.
 sdi_drain:
+
         ld a, 0xFD
         call spi_tx
         jr nc, sdi_fail
         ld hl, 520
+; sdi_dr. Drain read. One R1 poll.
 sdi_dr:
+
         call spi_rx
         jr nc, sdi_fail
         dec hl
@@ -336,7 +474,9 @@ sdi_dr:
         or l
         jr nz, sdi_dr
         jr sdi_cmd0
+; sdi_cmd8. Voltage check. CMD8 with the 0x1AA pattern.
 sdi_cmd8:
+
         ld b, 8
         ld hl, cmd_arg
         ld (hl), 0xAA
@@ -360,7 +500,9 @@ sdi_cmd8:
         jr nz, sdi_fail
         ld de, SD_TICKS_4S
         call arm_ticks
+; sdi_41. ACMD41 loop. Until ready or tries expire.
 sdi_41:
+
         call armed_up
         jr c, sdi_fail
         call sd_acmd41
@@ -385,13 +527,18 @@ sdi_41:
         call sd_cs_off
         scf
         ret
+; sdi_fail. Init failed. Returns clear.
 sdi_fail:
+
         call sd_cs_off
         or a
         ret
 
 ; CMD9. totsec = (C_SIZE+1) << 10 for CSD version 2.
+; sd_capacity. Read capacity. CMD9 + CMD10, C_SIZE from CSD bits 5-0 of
+; byte 7. Call. Initialised. Return. totsec/fatsz staged. Clobber. AF, HL.
 sd_capacity:
+
         call sd_cs_on
         call sd_arg0
         ld b, 9
@@ -401,10 +548,14 @@ sd_capacity:
         jr nz, sdc_capx
         call sd_token
         jr nc, sdc_capx
+; sdc_body. CSD body read. Collects the register bytes.
 sdc_body:
+
         ld hl, secbuf
         ld b, 16
+; sdc_b. CSD byte. One byte per pass.
 sdc_b:
+
         call spi_rx
         jr nc, sdc_capx
         ld (hl), a
@@ -428,21 +579,28 @@ sdc_b:
         ld hl, totsec
         call u32_inc
         ld b, 10
+; sdc_sh. Capacity shift. Extracts C_SIZE from the CSD bits.
 sdc_sh:
+
         ld hl, totsec
         call u32_shl1
         djnz sdc_sh
         call sd_cs_off
         scf
         ret
+; sdc_capx. Capacity store. Writes totsec and fatsz.
 sdc_capx:
+
         call sd_cs_off
         or a
         ret
 
 ; Print the CSD size, then FAT32 if sector 0 or its first MBR partition is one.
 ; A SanDisk 16 GB card is 31116288 sectors, 15931539456 bytes.
+; disk_show. Geometry report. Prints the sector and byte counts after a
+; successful mount. Call. Mounted. Return. Reported.
 disk_show:
+
         call put_sectors
         ld hl, s_sectors
         call put_str
@@ -453,11 +611,17 @@ disk_show:
         ld hl, s_fmt
         jr c, dsh_p
         ld hl, s_nofat
+; dsh_p. Geometry print. Emits one count line.
 dsh_p:
+
         jp put_str
 
 ; C if secbuf is a FAT32 boot sector.
+; vbr_fat32. FAT32 VBR check. Verifies the signature, sector size, fats,
+; and geometry; requires nclst past 0xFFF5 and the FAT head magic.
+; Call. Sector 0 staged. Return. Carry set on a valid volume.
 vbr_fat32:
+
         ld a, (secbuf+510)
         cp 0x55
         jr nz, vf_no
@@ -467,7 +631,9 @@ vbr_fat32:
         ld hl, secbuf+82
         ld de, fat_name
         ld b, 8
+; vf_l. VBR field loop. Checks each header field.
 vf_l:
+
         ld a, (de)
         cp (hl)
         jr nz, vf_no
@@ -476,13 +642,20 @@ vf_l:
         djnz vf_l
         scf
         ret
+; vf_no. VBR mismatch. Returns clear.
 vf_no:
+
         or a
         ret
 
 ; C if the card has a FAT32 volume at LBA 0, behind MBR type 0x0B or 0x0C,
 ; or in the first 16 GPT entries of a protective MBR (type 0xEE).
+; disk_fs. Cold FAT32 mount. Formats the checks above into the mount;
+; the card is SC131 SD on the clocked serial port. Chip select is external
+; port 0x0C: 0x08 selects, 0x0C releases. Call. Card ready. Return. Carry
+; set on mount. Clobber. AF, BC, DE, HL.
 disk_fs:
+
         ld hl, const0
         call lba_load
         call sd_read
@@ -503,13 +676,17 @@ disk_fs:
         cp 0xEE
         jp z, disk_gpt
         jr dfs_no
+; dfs_p. Mount print. Emits the volume line.
 dfs_p:
+
         ld hl, secbuf+454
         call lba_load
         call sd_read
         jr nc, dfs_no
         jp vbr_fat32
+; dfs_no. Mount failed. Prints 'no FAT'.
 dfs_no:
+
         or a
         ret
 

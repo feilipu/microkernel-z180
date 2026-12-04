@@ -1,4 +1,26 @@
-; Increment 2 bank loader for the SC131.
+; src/boot/loader.asm
+;
+; Copyright (c) November 2026 Phillip Stevens (feilipu)
+;
+; Permission is hereby granted, free of charge, to any person obtaining a copy
+; of this software and associated documentation files (the "Software"), to deal
+; in the Software without restriction, including without limitation the rights
+; to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+; copies of the Software, and to permit persons to whom the Software is
+; furnished to do so, subject to the following conditions:
+;
+; The above copyright notice and this permission notice shall be included in all
+; copies or substantial portions of the Software.
+;
+; THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+; IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+; FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+; AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+; LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+; OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+; SOFTWARE.
+;
+; Shipped flash-to-RAM bank loader for the SC131.
 ;
 ; The increment-1 smoke image is a separate binary and is not modified.
 ; Page zero is the z88dk Z180 template. The startup block is the SC131
@@ -61,7 +83,12 @@ sys_image:
         ; Falls into startup after the trap test accepts a reset.
         INCLUDE "page0.inc"
 
+; startup. Reset entry. Programs the register block, copies Common Area 1
+; to SRAM, inits polled ASCI0 with interrupts shut off, and enters
+; loader_main. N2: the system-bank BBR value is not written in this
+; preamble. Call. Hardware reset. Return. Never; ends in loader_done.
 startup:
+
         ; ICR is already 0xC0. The rest of the register block matches
         ; crt_preamble.asm except the three deltas named in the header.
         xor a
@@ -74,8 +101,10 @@ startup:
         ld a, DCNTL_SMOKE
         out0 (DCNTL), a
 
-        ; Doubler is on in this image. Do not burn it until increment 0
-        ; has read the part marking. A 20 MHz part stays at the crystal.
+        ; Doubler is on in this image. Do not burn it until the bench
+        ; inventory (docs/bench/bench-inventory.md) has read the part marking.
+        ; A 20 MHz part stays at the crystal.
+
         ld a, CMR_X2
         out0 (CMR), a
         ld a, CCR_XTAL_X2
@@ -97,7 +126,10 @@ startup:
         ; N2 guard. Reset already leaves BBR at 0. The system-bank
         ; value is not written in this preamble.
         xor a
+; bbr_reset. N2 guard. BBR stays the reset value 0; the write makes the
+; value explicit for the host check. Call. Preamble. Return. BBR is 0.
 bbr_reset:
+
         out0 (BBR), a
 
         ; Copy the initialised common area into SRAM at physical 0xFF000.
@@ -106,7 +138,10 @@ bbr_reset:
         ; and 0xF0 while it is stored (SRAM).
         ld hl, CA1_ORIGIN
         ld bc, ca1_end - CA1_ORIGIN
+; copy_ca1. Common Area 1 copy loop. Bounce-copies to SRAM through CBR;
+; the loop stays below 0xF000 so the CBR writes do not move the stream.
 copy_ca1:
+
         ld a, (hl)
         ld e, a
         ld a, 0xF0
@@ -138,19 +173,31 @@ copy_ca1:
         jp loader_main
 
 ; Body of z88dk libsrc/l/util/5-z80/l_ei_reti.asm.
+; l_ei_reti. Page-zero trap landing body (z88dk l_ei_reti shape). Enables
+; and returns from the interrupt. Call. TRAP vector. Return. reti.
 l_ei_reti:
+
         ei
         reti
 
 ; Stock __Unhandled_Trap aliases asm_abort, which jumps to CRT __Exit.
 ; This image has no CRT exit. Reset leaves the TRAP bit clear, so the
 ; host proof does not reach here.
+; __Unhandled_Trap. TRAP landing. The stock alias needs a CRT exit this
+; image does not have; reset leaves TRAP clear so the proof never arrives.
+; Call. Hardware TRAP. Return. Never; halts.
 __Unhandled_Trap:
+
         di
         halt
 
 ; Executed from the SRAM system bank after bbr_commit. Not from flash.
+; sys_entry. RAM system entry. Checksums the key, marks the probes, visits
+; the app bank, reads the probes back through each bank, and prints the
+; pass banner. Call. BBR is 0x80, RAM copy live. Return. Never; ends at
+; loader_done.
 sys_entry:
+
         call known_sum
         ld (run_sum), a
         ld a, SYS_SENTINEL
@@ -164,11 +211,16 @@ sys_entry:
         call print_pass
         jp loader_done
 
+; known_sum. Key checksum. Sums the KEY_N bytes at sys_key.
+; Call. sys_key set. Return. A holds the sum. Clobber. AF, BC, HL.
 known_sum:
+
         ld hl, sys_key
         ld b, KEY_N
         xor a
+; ks_loop. Key sum loop. Adds KEY_N bytes into A.
 ks_loop:
+
         add a, (hl)
         inc hl
         djnz ks_loop
@@ -184,14 +236,23 @@ sys_text:
         ; The image crosses a 4 KB page so the bounce is checked with
         ; BBR + page, not only with a page-0 window.
         defs 0x1000 - $, 0
+; sys_page1. Cross-page probe bytes. The image crosses a 4 KB page so the
+; bounce is checked with BBR + page, not only a page-0 window.
 sys_page1:
+
         defb 0x10, 0x01, 0x11, 0x21
+; sys_image_end. End of the system payload marker for the pack slices.
 sys_image_end:
+
 
         SECTION code_user
 
 app_image:
+; app_entry. Application payload entry. Marks the app bank, records the
+; return value, and plants the app sentinel. Call. BBR is 0x90.
+; Return. Marked. Clobber. AF.
 app_entry:
+
         ld a, MARK_APP
         ld (app_mark), a
         ld a, APP_RET_VAL
@@ -205,7 +266,9 @@ app_text:
         defm "APP-BANK-IMAGE-01"
         defb 0
         defs 16, 0x3B
+; app_image_end. End of the application payload marker for the pack.
 app_image_end:
+
 
         SECTION code_common
         ORG CA1_ORIGIN
@@ -214,7 +277,12 @@ app_image_end:
 ; from this area, so the bank switch does not take the next opcode from
 ; the bank being selected.
 
+; loader_main. Copy and verify. Bounce-copies both payloads to RAM,
+; checksums flash against RAM for each, and commits BBR = 0x80 on match
+; or fails the load. Call. Common area live. Return. Never; jumps to
+; sys_entry or loader_done.
 loader_main:
+
         ld hl, sys_image
         ld de, sys_image
         ld bc, sys_image_end - sys_image
@@ -280,7 +348,10 @@ bbr_commit:
         out0 (BBR), a
         jp sys_entry
 
+; load_fail. Load failed. Prints FAIL with the pairs and halts.
+; Call. Checksum mismatch or window refusal. Return. Never.
 load_fail:
+
         xor a
         out0 (BBR), a
         call print_fail
@@ -290,7 +361,11 @@ load_fail:
 ; Both ranges must lie inside the bank window. src_bbr and dst_bbr select
 ; the physical banks. The logical addresses stay equal so the linked
 ; routine needs no relocation.
+; guarded_copy. Guarded copy. Checks both ranges against the bank window
+; then bounce-copies. Call. HL/DE hold source/dest logical, BC the length,
+; src_bbr/dst_bbr the banks. Return. Copied. Clobber. AF, BC, DE, HL.
 guarded_copy:
+
         push de
         push bc
         call require_window
@@ -310,8 +385,14 @@ guarded_copy:
 
 ; Carry or an exclusive end above 0xF000 is a failed copy. An end of
 ; exactly 0xF000 is the last byte of the bank window and is allowed.
+; require_window. Window check. Refuses a zero length only by returning;
+; a carry or an exclusive end above 0xF000 fails the load. An end of
+; exactly 0xF000 is the last window byte and is allowed.
+; Call. HL holds the base, BC the length. Return. Z when empty; else ok.
+; Clobber. AF.
 require_window:
         ld a, b
+
         or c
         ret z
         push hl
@@ -324,15 +405,26 @@ require_window:
         ld a, l
         or a
         jr z, rw_ok
+; rw_bad. Window refused. Fails the load.
 rw_bad:
+
         pop hl
         jp load_fail
+; rw_ok. Window accepted. Returns to the copier.
 rw_ok:
+
         pop hl
         ret
 
+; bounce_copy. Bounce copy. Moves cp_left bytes in BOUNCE_MAX chunks
+; through the common-area bounce buffer, switching BBR per direction.
+; Call. cp_src/cp_dst/cp_left/src_bbr/dst_bbr set. Return. Copied.
+; Clobber. AF, BC, DE, HL.
 bounce_copy:
+
+; bc_loop. Chunk loop. Copies one chunk per pass until cp_left is zero.
 bc_loop:
+
         ld hl, (cp_left)
         ld a, h
         or l
@@ -343,9 +435,13 @@ bc_loop:
         ld a, l
         cp BOUNCE_MAX
         jr c, bc_set
+; bc_cap. Cap the chunk. Takes BOUNCE_MAX when more remains.
 bc_cap:
+
         ld a, BOUNCE_MAX
+; bc_set. Chunk set. Stages cp_n for the read and the write.
 bc_set:
+
         ld (cp_n), a
 
         ld a, (src_bbr)
@@ -354,7 +450,9 @@ bc_set:
         ld de, bounce
         ld a, (cp_n)
         ld b, a
+; bc_rd. Chunk read. Copies cp_n bytes from the source bank to bounce.
 bc_rd:
+
         ld a, (hl)
         ld (de), a
         inc hl
@@ -368,7 +466,9 @@ bc_rd:
         ld de, (cp_dst)
         ld a, (cp_n)
         ld b, a
+; bc_wr. Chunk write. Copies cp_n bytes from bounce to the dest bank.
 bc_wr:
+
         ld a, (hl)
         ld (de), a
         inc hl
@@ -389,9 +489,15 @@ bc_wr:
 
 ; HL = start, BC = length. BBR is already the bank to read.
 ; Returns the 16-bit sum in DE.
+; checksum. 16-bit byte sum. Adds BC bytes from HL into DE.
+; Call. HL holds the start, BC the length, BBR already the bank to read.
+; Return. DE holds the sum. Clobber. AF, BC, DE, HL.
 checksum:
         ld de, 0
+
+; cs_loop. Sum loop. One byte per pass into the 16-bit total.
 cs_loop:
+
         ld a, b
         or c
         ret z
@@ -408,19 +514,32 @@ cs_loop:
 ; BBR is 0x80 on entry and on return. The application routine runs with
 ; BBR = 0x90. The return address of this call is in the system bank, so
 ; BBR is restored before the ret.
+; visit_app. Run the app payload. Calls app_entry with BBR = 0x90 and
+; restores BBR = 0x80 before returning; the return address of this call
+; lives in the system bank. Call. System bank mapped. Return. Visited.
+; Clobber. AF.
 visit_app:
+
         ld a, BBR_APP
+; bbr_app. Map the app bank for the visit.
 bbr_app:
+
         out0 (BBR), a
         call app_entry
         ld a, BBR_SYS
+; bbr_back. Map the system bank back for the return.
 bbr_back:
+
         out0 (BBR), a
         ret
 
 ; Read each probe through its SRAM bank and through flash. Flash must keep
 ; the original byte. The SRAM copy must keep the sentinel.
+; readback. Probe readback. Reads each probe through its SRAM bank and
+; through flash: flash must keep the original byte, SRAM the sentinel.
+; Call. Both payloads copied. Return. Saws recorded. Clobber. AF, HL.
 readback:
+
         ld a, BBR_SYS
         out0 (BBR), a
         ld hl, sys_probe
@@ -452,7 +571,11 @@ readback:
         out0 (BBR), a
         ret
 
+; print_pass. Print the COPY banner: SYS/APP flash-vs-RAM sums, CHUNKS,
+; BBR, AT, SUM, MARK, AMARK, ARET, PROBE, APROBE, BACK.
+; Call. Sums and saws recorded. Return. Printed.
 print_pass:
+
         ld hl, s_copy
         call puts
         call print_pairs
@@ -503,14 +626,18 @@ print_pass:
         ld a, 10
         jp putc
 
+; print_fail. Print the FAIL banner with the checksum pairs.
 print_fail:
+
         ld hl, s_fail
         call puts
         call print_pairs
         ld a, 10
         jp putc
 
+; print_pairs. Print the SYS and APP flash/RAM pairs, CHUNKS, BBR, and AT.
 print_pairs:
+
         ld hl, s_sys
         call puts
         ld hl, sys_flash_sum
@@ -542,7 +669,10 @@ print_pairs:
         ld a, bbr_commit & 0xFF
         jp phex8
 
+; print_word. Print the big-endian word at HL as four hex digits.
+; Call. HL names the word. Return. Printed. Clobber. AF, HL.
 print_word:
+
         push hl
         inc hl
         ld a, (hl)
@@ -551,7 +681,10 @@ print_word:
         ld a, (hl)
         jp phex8
 
+; puts. Print a zero-terminated string via polled ASCI0.
+; Call. HL holds the string. Return. Z. Clobber. AF, HL.
 puts:
+
         ld a, (hl)
         or a
         ret z
@@ -562,9 +695,15 @@ puts:
         jr puts
 
 ; Polled. asm_asci0_putc sets TIE, and this image has no TX ISR.
+; putc. Polled ASCI0 byte out. TIE is never armed: no TX ISR exists, so
+; putc polls TDRE itself. Call. A holds the byte. Return. Sent.
+; Clobber. AF.
 putc:
         push af
+
+; putc_wait. TDRE wait. Spins until the transmitter is empty.
 putc_wait:
+
         in0 a, (STAT0)
         and STAT0_TDRE
         jr z, putc_wait
@@ -572,7 +711,9 @@ putc_wait:
         out0 (TDR0), a
         ret
 
+; phex8. Print A as two hex digits. Call. A set. Return. Printed.
 phex8:
+
         push af
         rrca
         rrca
@@ -580,16 +721,23 @@ phex8:
         rrca
         call phex_nib
         pop af
+; phex_nib. Print the low nibble of A. Call. A set. Return. Printed.
 phex_nib:
+
         and 0x0F
         add a, '0'
         cp '9'+1
         jr c, phex_out
         add a, 7
+; phex_out. Emit the hex digit in A.
 phex_out:
+
         jp putc
 
+; loader_done. End of image. Disables interrupts and halts. Call. Banner
+; printed. Return. Never.
 loader_done:
+
         di
         halt
 

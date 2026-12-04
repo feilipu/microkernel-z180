@@ -1,7 +1,32 @@
-; Three user tasks, one copy in every bank. Shared flags are in common.
-; Each task's FCB and DMA buffer live in its own bank.
-
+; src/cpm/tasks.asm
+;
+; Copyright (c) November 2026 Phillip Stevens (feilipu)
+;
+; Permission is hereby granted, free of charge, to any person obtaining a copy
+; of this software and associated documentation files (the "Software"), to deal
+; in the Software without restriction, including without limitation the rights
+; to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+; copies of the Software, and to permit persons to whom the Software is
+; furnished to do so, subject to the following conditions:
+;
+; The above copyright notice and this permission notice shall be included in all
+; copies or substantial portions of the Software.
+;
+; THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+; IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+; FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+; AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+; LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+; OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+; SOFTWARE.
+;
+; task_a. Proof task A (bank 0x90, console ASCI0). Drives the console,
+; drive-letter, search, file, grow, pair, and COM phases, then reports.
+; Three user tasks run one copy in every bank; shared flags live in
+; common and each task's FCB and DMA buffer live in its own bank.
+; Call. Framed once at boot. Return. Never returns; ends via com_done.
 task_a:
+
         ; A task can write IL. The resume path puts 0xE0 back before
         ; the enable, so the next tick still vectors at the common table.
         di
@@ -212,13 +237,19 @@ task_a:
         ld a, (pair_seen)
         or a
         jp z, fail_h
+; pair_wait_b. Wait for task B's pair phase. Spins on pair_b_ok through
+; yield. Call. Pair phase. Return. B ready.
 pair_wait_b:
+
         ld a, (pair_b_ok)
         or a
         jr nz, pair_b_ready
         call yield
         jr pair_wait_b
+; pair_b_ready. Task B ready. Records pair_ok. Call. B ready.
+; Return. Recorded.
 pair_b_ready:
+
         ld a, 1
         ld (pair_ok), a
 
@@ -329,34 +360,48 @@ pair_b_ready:
         call page_prove
         ld a, 1
         ld (trap_go), a
+; trap_wait. Wait for the TRAP proof flag. Spins on trap_ok through yield.
 trap_wait:
+
         ld a, (trap_ok)
         or a
         jr nz, trap_done
         call yield
         jr trap_wait
+; trap_done. TRAP proved. Arms COM mode and moves to the COM wait.
 trap_done:
+
         ld a, 1
         ld (com_mode), a
         ld (com_go), a
         ld a, 6
         out (PORT_PHASE), a
+; com_wait_b. Wait for the COM exit. Spins on com_dead through yield.
 com_wait_b:
+
         ld a, (com_dead)
         or a
         jr nz, com_launch
         call yield
         jr com_wait_b
+; com_launch. Launch both COM images. Issues FN_COM once.
 com_launch:
+
         ld c, FN_COM
         call syscall
+; com_wait_x. Wait for both COM exits. Spins until com_exits reaches 3.
 com_wait_x:
+
         ld a, (com_exits)
         cp 3
         jr z, com_done
         call yield
         jr com_wait_x
+; com_done. COM proved. Checks both COM results and stacks, then reports
+; the banner and stops the proof. Call. Both COMs exited. Return. Never;
+; ends at proof_done.
 com_done:
+
         ld a, (com_b_ok)
         or a
         jp z, fail_z
@@ -378,7 +423,11 @@ com_done:
         out (PORT_STOP), a
         jp proof_done
 
+; task_b. Proof task B (bank 0xA0, console ASCI1). Drives the second
+; console, the pair overlap, the TRAP kill path, and the COM launch.
+; Call. Framed once at boot. Return. Never returns.
 task_b:
+
         ld a, 1
         ld hl, a_phase
         call wait_ge
@@ -434,7 +483,9 @@ task_b:
         jp nz, fail_r
         ld a, 3
         ld (b_phase), a
+; b_count_lp. Task B counter loop. Counts to b_snap, then hangs parked.
 b_count_lp:
+
         ld a, (pair_go)
         or a
         jr z, b_count_body
@@ -450,7 +501,9 @@ b_count_lp:
         jp z, fail_b
         ld a, 1
         ld (pair_b_ok), a
+; b_count_body. Counter body. One count per pass; snapshot at the mark.
 b_count_body:
+
         ld a, (a_phase)
         cp 4
         jr nc, b_dir
@@ -459,7 +512,9 @@ b_count_body:
         call yield
         jr b_count_lp
 
+; b_dir. Task B directory phase. Exercises the B: letter and search.
 b_dir:
+
         ld c, 14
         ld e, 1
         ld d, 0
@@ -491,73 +546,116 @@ b_dir:
         jp nz, fail_i
         ld a, 5
         ld (b_phase), a
+; b_hang. Parked hang. Yields forever once the phase is recorded.
 b_hang:
+
         ld a, (com_go)
         or a
         jr z, b_hang_y
         jp 0
+; b_hang_y. Parked yield. One yield per pass; never exits.
 b_hang_y:
+
         call yield
         jr b_hang
 
+; task_c. Proof task C (bank 0xB0). Spins a counter; on trap_go raises
+; the TRAP bit in ITC and warm-boots through JP 0 to prove the trap path.
+; Call. Framed once at boot. Return. Never returns.
 task_c:
+
         ld a, (trap_go)
         or a
         jr z, task_c_spin
         ld a, 0x80
         out0 (ITC), a
         jp 0
+; task_c_spin. Counter spin. Increments c_count and yields until trap_go.
 task_c_spin:
+
         ld hl, c_count
         call inc_word
         call yield
         jr task_c
 
+; fail_p. Phase P failed (DMA/user-number checks). Stops with 'P'.
 fail_p:
         ld e, 'P'
+
         jp nu_fail
+; fail_l. Phase L failed (drive letters / mount). Stops with 'L'.
 fail_l:
         ld e, 'L'
+
         jp nu_fail
+; fail_r. Phase R failed (search/read). Stops with 'R'.
 fail_r:
         ld e, 'R'
+
         jp nu_fail
+; fail_h. Phase H failed (HELLO open/read). Stops with 'H'.
 fail_h:
         ld e, 'H'
+
         jp nu_fail
+; fail_k. Phase K failed. Stops with 'K'.
 fail_k:
         ld e, 'K'
+
         jp nu_fail
+; fail_y. Phase Y failed. Stops with 'Y'.
 fail_y:
         ld e, 'Y'
+
         jp nu_fail
+; fail_d. Phase D failed. Stops with 'D'.
 fail_d:
         ld e, 'D'
+
         jp nu_fail
+; fail_b. Phase B failed. Stops with 'B'.
 fail_b:
         ld e, 'B'
+
         jp nu_fail
+; fail_i. Phase I failed. Stops with 'I'.
 fail_i:
         ld e, 'I'
+
         jp nu_fail
+; fail_j. Phase J failed. Stops with 'J'.
 fail_j:
         ld e, 'J'
+
         jp nu_fail
+; fail_z. Phase Z failed. Stops with 'Z'.
 fail_z:
         ld e, 'Z'
+
         jp nu_fail
+; fail_o. Phase O failed. Stops with 'O'.
 fail_o:
         ld e, 'O'
+
         jp nu_fail
+; fail_t. Phase T failed. Stops with 'T'.
 fail_t:
         ld e, 'T'
+
         jp nu_fail
+; fail_u. Phase U failed. Stops with 'U'.
 fail_u:
         ld e, 'U'
+
         jp nu_fail
 
-; RST, BIOS, and NMI. TRAP is task C: ticks cannot raise the pin.
+; page_prove. Prove page zero. Fires all seven RST slots, reads back the
+; wboot vector, calls the BIOS CONST/CONIN/CONOUT entries, and calls the
+; NMI vector at 0x0066. RST, BIOS, and NMI are proved here; TRAP is task
+; C because ticks cannot raise the pin.
+; Call. Page planted. Return. page_ok set. Clobber. AF, BC, DE, HL.
 page_prove:
+
         rst $08
         rst $10
         rst $18
@@ -596,22 +694,36 @@ page_prove:
         ld (page_ok), a
         ret
 
+; call_hl. Indirect call. Jumps to the address in HL. Call. HL set.
+; Return. To the caller of the target.
 call_hl:
+
         jp (hl)
 
+; bdos_call. BDOS call. Calls CALL 5 with C/E/DE staged. Call. C holds
+; the function. Return. HL/A hold the status. Clobber. AF, BC, DE, HL.
 bdos_call:
+
         call 0x0005
         ret
 
+; yield. Yield the CPU. Issues FN_YIELD and returns on resume.
+; Call. Any task. Return. Resumed. Clobber. AF, BC.
 yield:
+
         ld c, FN_YIELD
         call syscall
         ret
 
-; HL = flag byte, A = minimum value. Returns when the flag is >= A.
+; wait_ge. Wait for a flag floor. Spins through yield until (HL) >= A.
+; Call. HL holds the flag byte, A the minimum. Return. Flag reached.
+; Clobber. AF, B.
 wait_ge:
+
         ld b, a
+; wg_lp. Flag poll. One check per pass; yields while below the floor.
 wg_lp:
+
         ld a, (hl)
         cp b
         ret nc
@@ -622,8 +734,11 @@ wg_lp:
         pop hl
         jr wg_lp
 
-; HL = word address. Increments it with interrupts off.
+; inc_word. 16-bit increment under DI. Increments the word at HL with
+; interrupts off; ei/ret is the return so the publishing store stays before EI.
+; Call. HL holds the word. Return. Incremented. Clobber. AF and IFF.
 inc_word:
+
         di
         ld e, (hl)
         inc hl
@@ -639,8 +754,11 @@ inc_word:
         ei
         ret
 
-; HL = word address. DE = value.
+; load_word. 16-bit load under DI. Returns the word at HL in DE; both bytes
+; are read with interrupts off so the word is not torn.
+; Call. HL holds the word. Return. DE holds the value. Clobber. AF, DE, IFF.
 load_word:
+
         di
         ld e, (hl)
         inc hl
@@ -651,7 +769,11 @@ load_word:
         ei
         ret
 
+; scan_dir. Scan one directory cluster for a name. Call. DE names the
+; cluster, HL the 11-byte name. Return. Z when found with DI holding the
+; entry. Clobber. AF, BC, HL.
 scan_dir:
+
         xor a
         ld (dir_hello), a
         ld (dir_onlyb), a
@@ -661,7 +783,9 @@ scan_dir:
         ld c, 17
         ld de, fcb_work
         call bdos_call
+; sd_lp. Directory sector loop. Walks the sectors of the cluster.
 sd_lp:
+
         cp 0xFF
         ret z
         ld (dir_idx), a
@@ -670,14 +794,18 @@ sd_lp:
         jr nz, sd_ob
         ld a, 1
         ld (dir_hello), a
+; sd_ob. One-byte compare of the directory entry name.
 sd_ob:
+
         ld a, (dir_idx)
         ld hl, name_onlyb
         call cmp_ent
         jr nz, sd_ct
         ld a, 1
         ld (dir_onlyb), a
+; sd_ct. Entry counter. Counts entries in the sector.
 sd_ct:
+
         ld hl, (dir_n)
         inc hl
         ld (dir_n), hl
@@ -687,7 +815,10 @@ sd_ct:
         call bdos_call
         jr sd_lp
 
+; drain_rx. Drain the console ring. Discards bytes until the ring is empty.
+; Call. Console idle expected. Return. Drained. Clobber. AF, HL.
 drain_rx:
+
         call const
         or a
         ret z
@@ -697,12 +828,17 @@ drain_rx:
         call bdos_call
         jr drain_rx
 
+; set_fcb. Stage an 11-byte name into fcb_work. Call. HL holds the name.
+; Return. Staged. Clobber. AF, BC, DE, HL.
 set_fcb:
+
         push hl
         ld hl, fcb_work
         ld b, 36
         xor a
+; sf_z. Name terminator. Pads the FCB name with spaces.
 sf_z:
+
         ld (hl), a
         inc hl
         djnz sf_z
@@ -712,18 +848,24 @@ sf_z:
         ldir
         ret
 
+; set_wild. Stage the wildcard search FCB. Question marks in all 11 bytes.
 set_wild:
+
         ld hl, fcb_work
         ld b, 36
         xor a
+; sw_z. Wildcard terminator. Pads with '?'.
 sw_z:
+
         ld (hl), a
         inc hl
         djnz sw_z
         ld hl, fcb_work+1
         ld b, 11
         ld a, '?'
+; sw_q. Wildcard fill. Writes the '?' bytes.
 sw_q:
+
         ld (hl), a
         inc hl
         djnz sw_q
@@ -731,7 +873,10 @@ sw_q:
 
 ; A = directory index 0..3. HL = 11-byte name. The record's first
 ; byte is the user number, so the name starts at byte 1. Z on a match.
+; cmp_ent. Compare a directory entry with the staged name. Call. DI names
+; the entry, fcb_work the name. Return. Z on match. Clobber. AF, BC, HL.
 cmp_ent:
+
         push hl
         ld l, a
         ld h, 0
@@ -745,7 +890,9 @@ cmp_ent:
         inc hl
         pop de
         ld b, 11
+; ce_lp. Name compare loop. Eleven bytes, space-padded.
 ce_lp:
+
         ld a, (de)
         cp (hl)
         ret nz
@@ -755,11 +902,16 @@ ce_lp:
         xor a
         ret
 
+; ck_hello. Check the HELLO record. Verifies the 0x5A+i pattern.
+; Call. Record in bdos_rec. Return. Z on match. Clobber. AF, BC, HL.
 ck_hello:
+
         ld hl, 0x0080
         ld b, 64
         ld c, 0x5A
+; ck_lp. Record check loop. 128 bytes of 0x5A+i.
 ck_lp:
+
         ld a, (hl)
         cp c
         ret nz
@@ -770,7 +922,9 @@ ck_lp:
         or a
         ret
 
+; reload_rec. Re-read the HELLO record from disk for the recheck.
 reload_rec:
+
         ld hl, saved_rec
         ld de, 0x0080
         ld bc, 128
@@ -785,7 +939,12 @@ reload_rec:
 ; would make zero_gap erase the second record. GAP is closed at one
 ; record after three were stored, then a random write at record 2 has
 ; to zero the hole and publish 3 records.
+; prove_grow. Prove record growth. A write past the old end shows the new
+; record count before close; a second file's write leaves earlier records
+; alone; a hole reads back as zeros. Call. Files staged. Return. GROW proved.
+; Clobber. AF, BC, DE, HL.
 prove_grow:
+
         ld hl, name_grow
         call set_fcb
         ld c, 22
@@ -994,21 +1153,31 @@ prove_grow:
         ret
 
 ; A = fill byte. 128 bytes at the current DMA.
+; fill_dma. Fill the DMA record with a byte. Call. A holds the byte.
+; Return. bdos_rec filled. Clobber. AF, BC, DE, HL.
 fill_dma:
+
         ld hl, (bdos_dma)
         ld b, 128
+; fd_lp. DMA fill loop. 128 bytes of A.
 fd_lp:
+
         ld (hl), a
         inc hl
         djnz fd_lp
         ret
 
 ; A = expected byte. Z when all 128 DMA bytes match.
+; ck_rec. Check the DMA record against a byte. Call. A holds the byte.
+; Return. Z on match. Clobber. AF, BC, HL.
 ck_rec:
+
         ld hl, (bdos_dma)
         ld b, 128
         ld c, a
+; ckr_lp. Record check loop. 128 bytes.
 ckr_lp:
+
         ld a, (hl)
         cp c
         ret nz
@@ -1019,7 +1188,10 @@ ckr_lp:
 
 ; A = record count. Z when function 35 stored that count in r0 and
 ; r1 = r2 = 0.
+; ck_nrec. Check a file record on disk. Call. A holds the record number.
+; Return. Z on match with the saved expectation. Clobber. AF, BC, DE, HL.
 ck_nrec:
+
         ld hl, fcb_work+33
         cp (hl)
         ret nz
@@ -1032,11 +1204,15 @@ ck_nrec:
         or a
         ret
 
+; cmp_saved. Compare the disk record with saved_rec. Return. Z on match.
 cmp_saved:
+
         ld hl, 0x0080
         ld de, saved_rec
         ld b, 128
+; cs_lp. Saved-record compare loop. 128 bytes.
 cs_lp:
+
         ld a, (de)
         cp (hl)
         ret nz
@@ -1046,7 +1222,12 @@ cs_lp:
         xor a
         ret
 
+; report. Print the proof banner. Emits SPAWN/FIT/CAN/HELLO/OTH/N/COPY/
+; GROW/S1/S2/CS/SRCH/BD/CD/BONLY/PAIR/OVF/PAGE/TRAP/COM and the counts,
+; then PASS. Call. All phases done. Return. Banner printed.
+; Clobber. AF, BC, DE, HL.
 report:
+
         ld a, 1
         out (PORT_BANNER), a
         ld hl, s_spawn
@@ -1138,11 +1319,17 @@ report:
         ld hl, s_pass
         jp puts
 
+; puthex16. Print HL as four hex digits. Call. HL holds the value.
+; Return. Printed. Clobber. AF, BC, HL.
 puthex16:
+
         ld a, d
         call puthex8
         ld a, e
+; puthex8. Print A as two hex digits. Call. A holds the value.
+; Return. Printed. Clobber. AF, BC.
 puthex8:
+
         push af
         rrca
         rrca
@@ -1150,7 +1337,10 @@ puthex8:
         rrca
         call puthex_nib
         pop af
+; puthex_nib. Print the low nibble of A as one digit. Call. A set.
+; Return. Printed. Clobber. AF.
 puthex_nib:
+
         and 0x0F
         add a, '0'
         cp '0'+10
@@ -1158,7 +1348,10 @@ puthex_nib:
         add a, 7
         jp putc
 
+; putdec8. Print A as decimal without leading zeros. Call. A holds 0-255.
+; Return. Printed. Clobber. AF, BC, DE.
 putdec8:
+
         push hl
         ld l, a
         ld h, 0
@@ -1166,7 +1359,12 @@ putdec8:
         pop hl
         ret
 
+; putdec. Print HL as decimal without leading zeros; always emits the
+; units digit. Quotient steps are one failing sbc hl,de per decimal place.
+; Call. HL holds the value under 10000. Return. Printed.
+; Clobber. AF, BC, DE, HL.
 putdec:
+
         push bc
         ld c, 0
         ld de, 10000
@@ -1183,9 +1381,14 @@ putdec:
         pop bc
         ret
 
+; putdec_dig. Emit one decimal digit plus '0'. Call. A holds 0-9.
+; Return. Printed. Clobber. AF.
 putdec_dig:
+
         ld a, '0'-1
+; putdec_lp. Decimal place loop. Subtracts the place value to a quotient.
 putdec_lp:
+
         inc a
         or a
         sbc hl, de
@@ -1197,7 +1400,9 @@ putdec_lp:
         or a
         ret z
         ld a, '0'
+; putdec_em. Emit the units digit. Always prints, even when zero.
 putdec_em:
+
         ld c, 1
         jp putc
 

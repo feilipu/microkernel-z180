@@ -1,3 +1,25 @@
+; src/monitor/ccpimage.asm
+;
+; Copyright (c) November 2026 Phillip Stevens (feilipu)
+;
+; Permission is hereby granted, free of charge, to any person obtaining a copy
+; of this software and associated documentation files (the "Software"), to deal
+; in the Software without restriction, including without limitation the rights
+; to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+; copies of the Software, and to permit persons to whom the Software is
+; furnished to do so, subject to the following conditions:
+;
+; The above copyright notice and this permission notice shall be included in all
+; copies or substantial portions of the Software.
+;
+; THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+; IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+; FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+; AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+; LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+; OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+; SOFTWARE.
+;
 ; ROM-resident CP/M 2.2 CCP plus a console BDOS.
 ; The bytes are linked at 0xE000. cpm copies them into bank 7.
 ; EXIT and Ctrl-^ return to the shell. JP 0 reloads this image.
@@ -21,10 +43,14 @@ defc __Exit         = mon_break
         SECTION rodata_lib
         ORG 0xE000
 
-        INCLUDE "../../CPM-IDE/common/cpm22ccp.asm"
+        INCLUDE "../../../CPM-IDE/common/cpm22ccp.asm"
 
 ; Console BDOS. Disk calls return "not found". Function 0 reloads the CCP.
+; bdos. Shell CCP BDOS. Implements the calls HELLO.COM and SPIN.COM need:
+; warm boot, console IO, drive, DMA, and the exit back to the shell.
+; Call. C holds the function, DE the parameter. Return. Per function.
 bdos:
+
         ld a, c
         or a
         jp z, ccp_warm
@@ -55,45 +81,65 @@ bdos:
         ld a, 0xFF
         ret
 
+; bd_ok. Call done. Returns to the CCP with the status.
 bd_ok:
+
         xor a
         ret
 
+; bd_ver. Version call. Returns the 0x22 version word.
 bd_ver:
+
         ld hl, 0x0022
         ld a, l
         ret
 
+; bd_sel. Select drive call. Records the drive; only A: exists.
 bd_sel:
+
         ld a, e
         ld (bd_drive), a
+; bd_ok2. Drive call done. Returns the status.
 bd_ok2:
+
         xor a
         ret
 
+; bd_drv. Current drive call. Returns 0 for A:.
 bd_drv:
+
         ld a, (bd_drive)
         ret
 
+; bd_usr. User number call. Records and returns it.
 bd_usr:
+
         ld a, e
         cp 0xFF
         jr z, bd_uget
         ld (bd_user), a
         ret
+; bd_uget. User get. Returns the recorded number.
 bd_uget:
+
         ld a, (bd_user)
         ret
 
+; bd_dma. Set DMA call. Records the address.
 bd_dma:
+
         ld (bd_dmaa), de
         jr bd_ok2
 
+; bd_out. Console out call. Routes to the shell putc.
 bd_out:
+
         ld a, e
         jp bd_putc
 
+; bd_raw. Raw console call. Returns the byte without cooking.
 bd_raw:
+
         ld a, e
         cp 0xFF
         jr nz, bd_out
@@ -102,7 +148,9 @@ bd_raw:
         ret z
         jp bd_in_ne
 
+; bd_str. Print string call. $-terminated output.
 bd_str:
+
         ld a, (de)
         cp '$'
         ret z
@@ -112,7 +160,9 @@ bd_str:
         inc de
         jr bd_str
 
+; bd_stat. Console status call. Returns ready or not.
 bd_stat:
+
         di
         ld a, (rx_head)
         ld hl, rx_tail
@@ -124,19 +174,25 @@ bd_stat:
         ei
         xor a
         ret
+; bd_ready. Ready path. Returns nonzero.
 bd_ready:
+
         ei
         ld a, 0xFF
         ret
 
+; bd_in. Console in call. Reads one cooked byte.
 bd_in:
+
         call bd_in_ne
         push af
         call bd_putc
         pop af
         ret
 
+; bd_in_ne. Echo and wait. Echoes and blocks for the byte.
 bd_in_ne:
+
         call rx_take
         jr c, bd_got
         di
@@ -146,24 +202,36 @@ bd_in_ne:
         and STAT0_RDRF
         jr z, bd_wait
         in0 a, (RDR0)
+; bd_ei. Enable around the wait. Lets the console ISR deliver.
 bd_ei:
+
         ei
+; bd_got. Byte arrived. Returns it.
 bd_got:
+
         cp 0x1E
         jp z, mon_break
         ret
+; bd_wait. Console wait. Spins for the ring byte.
 bd_wait:
+
         ei
         jr bd_in_ne
 
 ; DE = max, length, characters. CR or LF ends the line.
+; bd_line. Edited line call. Line-edits with backspace and Ctrl-C break;
+; Ctrl-C kills back to the shell. Call. DE holds the buffer. Return. Line
+; staged. Clobber. AF, BC, DE, HL.
 bd_line:
+
         ld a, (de)
         ld b, a
         inc de
         xor a
         ld (de), a
+; bdl_lp. Line edit loop. One keystroke per pass.
 bdl_lp:
+
         push bc
         push de
         call bd_in_ne
@@ -195,7 +263,9 @@ bdl_lp:
         add hl, de
         ld (hl), c
         jr bdl_lp
+; bdl_bs. Edit backspace. Erases one character.
 bdl_bs:
+
         ld a, (de)
         or a
         jr z, bdl_lp
@@ -208,7 +278,9 @@ bdl_bs:
         ld a, 0x08
         call bd_putc
         jr bdl_lp
+; bdl_kill. Edit kill. Ctrl-C breaks to the shell.
 bdl_kill:
+
         ld a, (de)
         or a
         jr z, bdl_lp
@@ -221,16 +293,22 @@ bdl_kill:
         ld a, 0x08
         call bd_putc
         jr bdl_kill
+; bdl_cr. Edit done. Terminates the line.
 bdl_cr:
+
         ld a, 0x0D
         call bd_putc
         ld a, 0x0A
         jp bd_putc
 
+; bd_putc. CCP putc. Routes the byte to the shell putc.
 bd_putc:
+
         push bc
         push af
+; bdp_w. Putc wait. Spins for TDRE.
 bdp_w:
+
         in0 a, (STAT0)
         and STAT0_TDRE
         jr z, bdp_w

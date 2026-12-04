@@ -1,4 +1,26 @@
--- Host model for the bank-switch proof.
+-- tests/models/consoles-bank-switch.lua
+--
+-- Copyright (c) November 2026 Phillip Stevens (feilipu)
+--
+-- Permission is hereby granted, free of charge, to any person obtaining a copy
+-- of this software and associated documentation files (the "Software"), to deal
+-- in the Software without restriction, including without limitation the rights
+-- to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+-- copies of the Software, and to permit persons to whom the Software is
+-- furnished to do so, subject to the following conditions:
+--
+-- The above copyright notice and this permission notice shall be included in all
+-- copies or substantial portions of the Software.
+--
+-- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+-- IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+-- FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+-- AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+-- LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+-- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+-- SOFTWARE.
+--
+-- Host model for the consoles-bank-switch proof.
 --
 -- z88dk-ticks does not move bytes for Z180 DMA, and a lua memory hook
 -- replaces the built-in MMU. This script owns the 1 MB, the MMU, PRT0,
@@ -148,8 +170,8 @@ local banner_on = false
 local frozen = false
 local last_pc = 0
 
-local proof_path = os.getenv("MK_BANK_SWITCH_PROOF") or "/home/phillip/firstmate/data/mk-bank-switch/bank-switch/host-io.txt"
-local fat_path = os.getenv("MK_BANK_SWITCH_FAT") or "/home/phillip/firstmate/data/mk-bank-switch/bank-switch/fat16.bin"
+local proof_path = os.getenv("MK_BANK_SWITCH_PROOF") or "./host-io.txt"
+local fat_path = os.getenv("MK_BANK_SWITCH_FAT") or "./fat16.bin"
 local progress_path = (proof_path:match("^(.*)/") or ".") .. "/progress.txt"
 
 local fat_file = io.open(fat_path, "rb")

@@ -1,3 +1,31 @@
+; tests/storage/disk/image/proof.asm
+;
+; Copyright (c) November 2026 Phillip Stevens (feilipu)
+;
+; Permission is hereby granted, free of charge, to any person obtaining a copy
+; of this software and associated documentation files (the "Software"), to deal
+; in the Software without restriction, including without limitation the rights
+; to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+; copies of the Software, and to permit persons to whom the Software is
+; furnished to do so, subject to the following conditions:
+;
+; The above copyright notice and this permission notice shall be included in all
+; copies or substantial portions of the Software.
+;
+; THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+; IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+; FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+; AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+; LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+; OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+; SOFTWARE.
+;
+;
+; Frozen proof fixture for storage-disk.
+; Disk server proof. Enter at start; proof runs from proof_main.
+; The shipped server is src/disk/disk.asm (disk_thread).
+; Byte-frozen: entry points are documented, nothing renames or moves.
+;
 ; Host proof for the increment-8 disk server.
 ;
 ; Logical map after CBAR = 0xF0. Both task banks are a DMA copy of
@@ -21,7 +49,7 @@
         ; preamble-mmu, preamble-timer, preamble-device-init.
         ; code_lib, code_driver, code_clib, code_l, and bss_compiler
         ; are introduced here with no ORG so the published objects
-        ; append after code_bank0. mk/z88dk_link.py lists this file
+        ; append after code_bank0. tools/z88dk_link.py lists this file
         ; first. It does not assign those origins.
 
         SECTION code_reset
