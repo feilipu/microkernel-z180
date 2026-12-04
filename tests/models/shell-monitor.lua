@@ -52,10 +52,13 @@ local script = {
     "mkb 7",
     "md 7 0",
     "disk",
+    "help",
+    "banks",
     "format yes",
     "xget HELLO.COM",
     "xget SPIN.COM",
     "xget HELLO.COM",
+    "xget RET.COM",
     "mkb 1",
     "loadb HELLO.COM 1 100",
     "md 1 100",
@@ -71,7 +74,7 @@ local script = {
 }
 local script_i = 1
 local xgot = 0
-local cpm_exit_sent = false
+local cpm_stage = 0
 local xstate = "idle"
 local break_arm = false
 local break_sent = false
@@ -112,6 +115,7 @@ end
 
 local hello_pkt = packet(string.char(0xC3, 0x00, 0x00))
 local spin_pkt = packet(string.char(0xFB, 0x18, 0xFE))
+local ret_pkt = packet(string.char(0xC9))
 
 local function be32(b1, b2, b3, b4)
     return ((b1 << 24) | (b2 << 16) | (b3 << 8) | b4) & 0xFFFFFFFF
@@ -234,7 +238,7 @@ local function note_tx(value)
     tx[#tx + 1] = value
     local n = #tx
     if value == 0x15 and (xstate == "idle" or xstate == "need") then
-        local pkts = { hello_pkt, spin_pkt, hello_pkt }
+        local pkts = { hello_pkt, spin_pkt, hello_pkt, ret_pkt }
         local pkt = pkts[xgot + 1] or hello_pkt
         for i = 1, #pkt do
             push_rx(string.byte(pkt, i))
@@ -252,9 +256,14 @@ local function note_tx(value)
         xstate = "idle"
         return
     end
-    if not cpm_exit_sent and n >= 3 and tx[n - 2] == 10 and tx[n - 1] == string.byte("A") and tx[n] == string.byte(">") then
-        cpm_exit_sent = true
-        queue_line("exit")
+    if n >= 3 and tx[n - 2] == 10 and tx[n - 1] == string.byte("A") and tx[n] == string.byte(">") then
+        if cpm_stage == 0 then
+            cpm_stage = 1
+            queue_line("RET")
+        elseif cpm_stage == 1 then
+            cpm_stage = 2
+            queue_line("exit")
+        end
     end
     if n >= 3 and tx[n - 2] == 10 and tx[n - 1] == string.byte(">") and tx[n] == string.byte(" ") then
         if script_i <= #script and xstate == "idle" then

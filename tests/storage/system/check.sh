@@ -111,6 +111,13 @@ need(text.count("out0 (BBR), a") >= 2, "scheduler BBR writes missing")
 need("task_bbr_system" in text and "task_bbr_task" in text, "BBR sites unnamed")
 rule = "The operational rule is one writer per file until an MP/M lock layer exists."
 need(rule in text, "one-writer rule missing")
+need("wake_tx" in text, "tx wake missing")
+need("wait_tx0" in text and "wait_tx1" in text, "tx waiters missing")
+need("tx_pend0" in text and "tx_pend1" in text, "tx pend missing")
+need("conout_full" in text, "tx block missing")
+need("jp conout_0" not in text and "jp conout_1" not in text, "tx polling spin remains")
+need("defc NEST_LIMIT         = 8" in text, "NEST_LIMIT != 8 for tx burst")
+need("ccp:" in text and "_cpm_bdos_head" in text, "bdos base missing")
 
 syms = {}
 for line in map_path.read_text().splitlines():
@@ -144,13 +151,24 @@ for name, addr in (
     need(got == addr, f"{name} {got}")
 need(syms.get("__code_bdos_head") == syms.get("ccp"),
      f"code_bdos {syms.get('__code_bdos_head')} ccp {syms.get('ccp')}")
+ccp = syms.get("ccp") or 0
+# BDOS entry shape vs CPM-IDE 3.0: serno +0, JP fbase +6, errors +9, fbase +17.
+need(blob[ccp:ccp+6] == bytes([0x00,0x16,0x00,0x00,0x00,0x00]), f"serno {blob[ccp:ccp+6].hex()}")
+need(blob[ccp+6] == 0xC3, f"JP opcode {blob[ccp+6]:#x}")
+need(blob[ccp+7] | (blob[ccp+8]<<8) == ccp+17, f"JP target {blob[ccp+7]|blob[ccp+8]<<8:#x}")
+for _name in ("badsctr","badslct","rodisk","rofile"):
+    _addr = syms.get(_name)
+    need(_addr is not None, f"missing {_name}")
+need(blob[ccp+9] | (blob[ccp+10]<<8) == syms.get("badsctr"), "bad sector vector")
+need(blob[ccp+11] | (blob[ccp+12]<<8) == syms.get("badslct"), "bad select vector")
+need(blob[ccp+13] | (blob[ccp+14]<<8) == syms.get("rodisk"), "ro disk vector")
+need(blob[ccp+15] | (blob[ccp+16]<<8) == syms.get("rofile"), "ro file vector")
 cursor = syms.get("__code_bank0_tail")
 for name in ("code_lib", "bss_compiler"):
     head = syms.get(f"__{name}_head")
     tail = syms.get(f"__{name}_tail")
     need(head == cursor, f"{name} head {head} cursor {cursor}")
     cursor = tail
-ccp = syms.get("ccp") or 0
 need(cursor is not None and cursor <= ccp - 0x800, f"packed library ends {cursor}")
 need(syms.get("__code_common_tail", 0x10000) <= 0xFF5D, "code_common past the canary")
 

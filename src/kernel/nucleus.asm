@@ -441,15 +441,24 @@ const_yield:
         xor a
         jp return_switch
 
-; sys_conout. Console output. Retries the port putc until the byte is
-; queued; the enable between tries lets the TX ISR drain one byte.
-; putc drops a full-ring byte with L = 1 and arms TIE on that path.
-; Call. svc_port holds the port, svc_arg the byte. Return. A = 0.
+; sys_conout. Console output. Queues via putc; when the Tx ring is full
+; blocks on the Tx waiter instead of spinning. The Tx ISR (top half)
+; drains one byte per TIE+TDRE in serve; the decision wakes the waiter
+; when space appears, queues the pending byte, and returns success.
+; Boot stays polled: smoke, loader, install, and the host-port putc use
+; direct TDR writes with no TIE and no ISR, because the rings, TCBs,
+; vectors, and in_kernel are not up yet (enabling TIE there hung the
+; smoke test: the ISR read an uninitialised TxCount/TxIn and wrote TDR
+; while TDRE was clear). Handover is after proof_main sets in_kernel,
+; kernel SP, rings, IL/IM2, and PRT: tasks use this path, which arms TIE
+; only when queuing, and the ISR owns the drain. Call. svc_port holds
+; the port, svc_arg the byte. Return. A = 0. Blocked tasks resume via
+; wake_tx.
 sys_conout:
         ld a, (svc_port)
         or a
         jr nz, conout_1
-; conout_0. Port 0 putc loop. Retries until the byte is queued.
+; conout_0. Port 0 queue try. Queues the byte or blocks on Tx0 full.
 conout_0:
         ld a, (svc_arg)
         ld l, a
@@ -457,11 +466,8 @@ conout_0:
         ld a, l
         or a
         jr z, conout_ok
-        ld a, 0xE0
-        out0 (IL), a
-        ei
-        jp conout_0
-; conout_1. Port 1 putc loop. Retries until the byte is queued.
+        jr conout_full
+; conout_1. Port 1 queue try. Same shape as port 0 on ASCI1.
 conout_1:
         ld a, (svc_arg)
         ld l, a
@@ -469,10 +475,29 @@ conout_1:
         ld a, l
         or a
         jr z, conout_ok
-        ld a, 0xE0
-        out0 (IL), a
-        ei
-        jp conout_1
+; conout_full. Tx full. Blocks with the pending byte; wake_tx queues it
+; when space appears. Level-triggered (TxCount), so no DI recheck: the
+; next decision wakes even if space freed in the window. No polling spin.
+conout_full:
+        call mark_blocked
+        ld a, (svc_port)
+        or a
+        jr nz, conf_1
+        ld hl, (pxCurrentTCB)
+        ld (wait_tcb_tx0), hl
+        ld a, (svc_arg)
+        ld (tx_pend0), a
+        ld hl, wait_tx0
+        inc (hl)
+        jp nu_decision
+conf_1:
+        ld hl, (pxCurrentTCB)
+        ld (wait_tcb_tx1), hl
+        ld a, (svc_arg)
+        ld (tx_pend1), a
+        ld hl, wait_tx1
+        inc (hl)
+        jp nu_decision
 ; conout_ok. CONOUT done. Returns result 0 to the caller.
 conout_ok:
         xor a
@@ -818,12 +843,59 @@ wake1_have:
         ld hl, (wait_tcb1)
         jp wake_ready
 
-; nu_decision. Scheduler decision. Wakes consoles with bytes, checks the
-; kernel canary, walks ready lists from READY_TOP down, and resumes the
-; next owner. An empty machine stops in fail_empty.
+; wake_tx. Tx-blocked wake. For each port with a waiter and space in
+; the Tx ring, queues the pending byte via putc; on success clears the
+; waiter, stores result 0, and readies the thread. The Tx ISR has
+; already drained at least one byte (TIE+TDRE in serve), so space means
+; the queue will accept. Call. Enabled, BANK_0 mapped. Return. Waiters
+; updated. Clobber. AF, BC, DE, HL.
+wake_tx:
+        ld a, (wait_tx0)
+        or a
+        jr z, wake_tx1
+        ld a, (asci0TxCount)
+        cp __ASCI0_TX_SIZE-1
+        jr nc, wake_tx1
+        ld a, (tx_pend0)
+        ld l, a
+        call asm_asci0_putc
+        ld a, l
+        or a
+        jr nz, wake_tx1
+        xor a
+        ld (wait_tx0), a
+        ld hl, (wait_tcb_tx0)
+        xor a
+        call set_result
+        call wake_ready
+wake_tx1:
+        ld a, (wait_tx1)
+        or a
+        ret z
+        ld a, (asci1TxCount)
+        cp __ASCI1_TX_SIZE-1
+        ret nc
+        ld a, (tx_pend1)
+        ld l, a
+        call asm_asci1_putc
+        ld a, l
+        or a
+        ret nz
+        xor a
+        ld (wait_tx1), a
+        ld hl, (wait_tcb_tx1)
+        xor a
+        call set_result
+        jp wake_ready
+
+; nu_decision. Scheduler decision. Wakes consoles with bytes, wakes Tx
+; waiters with space, checks the kernel canary, walks ready lists from
+; READY_TOP down, and resumes the next owner. An empty machine stops in
+; fail_empty.
 ; Call. Enabled, BANK_0 mapped, kernel stack live. Return. Never returns.
 nu_decision:
         call wake_consoles
+        call wake_tx
         ld a, (KERNEL_CANARY)
         cp CANARY_KERNEL
         jp nz, fail_canary_kernel
@@ -1329,3 +1401,9 @@ wait1:          defb 0
 wait_tcb0:      defw 0
 wait_tcb1:      defw 0
 conin_port:     defb 0
+wait_tx0:       defb 0
+wait_tx1:       defb 0
+wait_tcb_tx0:   defw 0
+wait_tcb_tx1:   defw 0
+tx_pend0:       defb 0
+tx_pend1:       defb 0

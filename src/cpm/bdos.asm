@@ -22,18 +22,21 @@
 ;
 ; Per-bank CP/M 2.2 stub for the shipped system.
 ;
-; ccp is the warm-boot entry. The bytes from here through bdos_block_end
-; are one copy in each bank. Absolute loads in the extracted BDOS hit
+; ccp is the BDOS base. The bytes from here through bdos_block_end
+; are one copy in each bank. Layout matches CPM-IDE 3.0 (and classic
+; BDOS): 6 serial bytes at +0, JP fbase at +6, 4 error vectors at +9,
+; then fbase. Page zero CALL 5 enters at +6 (JP fbase). CALL 0 enters
+; via bios_wboot. Absolute loads in the extracted BDOS hit
 ; the bank that BBR currently maps. The disk thread DMA-copies disk_ctx
 ; and does not copy the stack below bdos_stack.
 ;
 ; Functions 13-24 and 33-35 run on the disk thread. 25, 26, and 32 stay
 ; in this bank. The included fragments are cpm22bdos.asm, unchanged.
 
-; ccp. CCP entry. Jumps to the warm-boot entry; page zero plants JP 0
-; here. Call. CALL 0 from a user program. Return. Never (warm boot).
+; ccp. BDOS base. Equals _cpm_bdos_head/bdos; same offsets, jumps,
+; and error bytes as CPM-IDE 3.0. Call. Never directly; page zero
+; CALL 5 enters at +6, CALL 0 via bios_wboot. Return. N/A.
 ccp:
-        jp wboot
 
 
 defc NFUNCTS            = 41

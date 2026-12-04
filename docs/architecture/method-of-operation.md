@@ -107,7 +107,9 @@ This image has no thread-delete call. A proof ends by writing `PORT_STOP` and ju
 
 Page zero of a user bank is `JP` at address 0 to `wboot`, and `JP` at address 5 to `_cpm_bdos_fbase` (`src/kernel/system.asm:276–293`). A task reaches BDOS with `call 0x0005` (`src/cpm/tasks.asm:699–707`).
 
-`_cpm_bdos_fbase` is the CPM-IDE fragment `cpm22bdos.asm` lines 170–217, copied unchanged into `bdos_fbase.inc`. It indexes `functns` in the stub (`src/cpm/bdos.asm:62–68`).
+`_cpm_bdos_fbase` is the CPM-IDE fragment `cpm22bdos.asm` lines 170–217, copied unchanged into `bdos_fbase.inc`. It indexes `functns` in the stub (`src/cpm/bdos.asm`).
+
+BDOS entry shape matches CPM-IDE 3.0 (and classic BDOS): 6 serial bytes at +0 (`00 16 00 00 00 00`: `SNH=0`, `VER*10+REL=0x16` for 2.2, `REV=0`, `SNL=0`), `JP fbase` at +6 (callers enter at +6 via `CALL 5`), 4 error vectors at +9 (`badsctr`, `badslct`, `rodisk`, `rofile` into the disk ROM), then `fbase`. `ccp` equals `_cpm_bdos_head`/`bdos` at +0; same offsets, same jumps, same error bytes as `common/cpm22bdos.asm:170–217`. Page zero `CALL 5` lands at +6, `CALL 0` via `bios_wboot`.
 
 | BDOS function | Where it runs |
 | --- | --- |
@@ -132,6 +134,8 @@ A result returns through `return_a`, which stores the byte in the TCB and resume
 
 Console output calls `asm_asci0_putc` or `asm_asci1_putc`. Console input calls `asm_asci0_getc` or `asm_asci1_getc`. Those bodies are the z88dk SCZ180 driver, generated into `asci.inc` by `tools/adapt/drives_consoles.py`. The nucleus calls them and does not reimplement the ring.
 
+Transmit is interrupt-driven in normal operation on both channels under the same top/bottom-half discipline as receive: `sys_conout` queues via `putc` (which arms `TIE` when queuing), the `serve` top half drains one byte per `TIE`+`TDRE`, and `wake_tx` in `nu_decision` queues the pending byte and readies the waiter when space appears. When the Tx ring is full the caller blocks on `wait_tx0`/`wait_tx1` with `tx_pend0`/`tx_pend1` instead of spinning; there is no polling spin. Boot stays polled (smoke, loader, install, and the host-port `putc` use direct `TDR` writes with no `TIE` and no ISR) because the rings, TCBs, vectors, and `in_kernel` are not up yet; enabling `TIE` there hung the smoke test (ISR read uninitialised `TxCount`/`TxIn` and wrote `TDR` while `TDRE` was clear). Handover is after `proof_main` sets `in_kernel`, kernel SP, rings, `IL`/`IM2`, and PRT: tasks use `sys_conout`, which arms `TIE` only when queuing, and the ISR owns the drain. Tick/char budgets stay consistent: `CHAR_T` 3520 T-states per byte, `TICK_T` 144000 per 256 Hz tick.
+
 ## 5. Interrupt path
 
 Mode 2 delivers PRT0, ASCI0, and ASCI1 through the table at `0xFFE0`. The stubs `prt0_isr`, `asci0_isr`, and `asci1_isr` push AF, record the source, and build the register image (`src/kernel/nucleus.asm:42–82`).
@@ -148,7 +152,7 @@ After `in_kernel` is set (`src/kernel/nucleus.asm` `tick_flag`):
 - ASCI0 calls `asm_asci0_interrupt`. ASCI1 calls `asm_asci1_interrupt`. The generated driver stores the byte and sets `asci0_rx_wake` or `asci1_rx_wake`, then `ret`. The driver's own `ei` / `ret` pair is not what returns from the interrupt. The nucleus returns.
 - PRT counts `prt_ticks` and issues the TCR / TMDR0L clear pair again.
 
-Kernel-mode entry runs when `in_kernel` is already set (`src/kernel/nucleus.asm:185–208`). The image was pushed on the kernel stack. This path does not write a TCB and does not write `BBR`. It increments `nest_depth`, calls `serve`, decrements the depth, pops the image, and `reti`. Depth at or above `NEST_LIMIT` (4) stops in `fail_nest`. The ASCI top half does not touch a TCB (`src/kernel/nucleus.asm:36`).
+Kernel-mode entry runs when `in_kernel` is already set (`src/kernel/nucleus.asm`). The image was pushed on the kernel stack. This path does not write a TCB and does not write `BBR`. It increments `nest_depth`, calls `serve`, decrements the depth, pops the image, and `reti`. Depth at or above `NEST_LIMIT` stops in `fail_nest`: 4 in the frozen stages, 8 in the shipped system (`src/kernel/z180.inc:162`) because burst transmit on both channels (TX ISR + `wake_tx` + decisions) nests deeper than the console-only stages. The ASCI top half does not touch a TCB.
 
 A kernel enable runs only after the kernel stack is the live stack and `in_kernel` is already 1. Task resume clears `in_kernel` before its `ei`. The epilogue is `ei` / `ret` or `ei` / `reti`. `docs/architecture/ei-landing.md` is the map of which regions are critical and why each enable has the shape it has.
 

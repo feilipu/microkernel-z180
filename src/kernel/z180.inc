@@ -159,7 +159,7 @@ defc FN_COM             = 11
 defc FRAME_BYTES        = 22
 defc FRAME_A            = 21
 
-defc NEST_LIMIT         = 4
+defc NEST_LIMIT         = 8
 
 defc PORT_OFF           = 0x20
 defc PORT_HOLD          = 0x21

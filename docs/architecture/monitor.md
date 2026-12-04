@@ -8,7 +8,7 @@ Three files are easy to mix up.
 | --- | --- | --- |
 | Device in U1 | Polled loader, read back as `sc131-loader-poll.bin`, sha256 `b28d20d6a24579bca58c078368d1b21afb87cdfbe34e8b5a7df4587e92c2bd22` | One `COPY` line, then halt. No prompt. |
 | Shell image, not in the socket | `/Users/phillip/Container/ubuntu-data/rom-backups/sc131-yash.bin`, 524288 bytes, sha256 `7c1e4c068bbfdede7c31d76cc249d33ed565c124bab79db5c4489ba41b12cf2a` | `SC131 yash`, then `> `. |
-| Committed ROM | `rom/sc131.bin`, sha256 `a382ce1430f2f6a544450f9d5ddb159ad6ec88cbe75ef93ad07fd79aaafd2f59` | The smoke image. It halts. It does not enter the shell or the loader (`docs/rom/rom-layout.md`). |
+| Committed ROM | `rom/sc131.bin`, sha256 `ff751aa41c2193d3eaa0a5cc99747a6b1310b75ca323e43a3e64573fe39ce246` | The smoke image. It halts. It does not enter the shell or the loader (`docs/rom/rom-layout.md`). |
 
 The shell image is the 64 KB monitor at address 0 and `rom/sc131.bin` from `0x10000` to the end (`src/monitor/pack.py`). Packing does not write the socket. Do not burn it unless that was asked for. The rollback for the chip that is in U1 is `rom-backups/known-good-romwbw.bin`, sha256 `8d743d54c1e88dd363e5688f78fb8815e4f4a347fa0d33b5f427d7389abdbb55`.
 
@@ -63,13 +63,19 @@ The prompt is LF, `>`, space. Names follow YAZ180 `yabios/main.c` (`src/monitor/
 | `loadb name n [hex]` | Read a root file into the bank. The origin must sit in `0x0100`–`0xEFFF`. |
 | `saveb n name` | Write `0x0100`–`0xEFFF` (`0xEF00` bytes) to a root file. |
 | `md n hex` | Print 16 bytes from the bank. |
+| `disk` | Show card sectors and bytes. |
+| `cpm` | Copy the ROM CCP into bank 7 and enter it. Prints `CP/M`. `exit` returns. |
 | `format yes` | Cold-format the SD card as FAT32. Any other second token prints usage and does not write. |
 | `xget name` | Receive one root file, XMODEM-128 checksum. |
 | `banks` | Print banks 1–7 as warm (`W`) or cold (`C`). |
 | `halt` | Print `HALT` and stop. |
-| `help` | Print the banner. |
+| `help` | Print the full command, state, message, startup, and control listing. |
 
-`CALL 5` is `ld a,0xFF` / `ret` (`src/monitor/monitor.asm:1699–1702`). There is no BDOS and no CCP in this image. A guest that expects `A>` will not find one.
+`help` lists every command with its options, the bank states (`W` warm: initialised by `mkb`/`loadb`, ready to enter; `C` cold: never initialised or cleared by `rmb`), every operation message with its short meaning (`Initialised Bank`, `Deleted Bank`, `Cloned Bank`, `Cold bank`, `cold page`, `Bank 0 refused`, `FAT32`, `CP/M`, `format yes` usage, `no disk`, `no FAT`, `Waiting for XMODEM`, `bytes`/`sectors`, `timeout`, `cancelled`, `Loaded`, `Returned`, `HALT`, `A>`, `Exiting CP/M`), the startup lines (`SC131 yash` banner at reset and `JP 0`, `Ctrl-^ 0x1E or JP 0 returns here`), and the control codes (`CR 0x0D`/`LF 0x0A`, `BS 0x08`/`DEL 0x7F`, XMODEM `SOH 0x01` `EOT 0x04` `ACK 0x06` `NAK 0x15` `CAN 0x18`). The startup banner stays `SC131 yash` plus a `Type help` hint; `help` is the presentation change, command behavior is byte-identical.
+
+`CALL 5` in a guest bank (no CCP) is `ld a,0xFF` / `ret`. In bank 7 (CCP), `CALL 5` is the console BDOS (`src/monitor/ccpimage.asm:55`): function 0 reloads the CCP via `ccp_warm`, 1/2/6/9/10/11/12/13/14/25/26/32 run the console/drive/DMA/user calls, others return `0xFF`.
+
+`cpm` reloads on every entry path: `JP 0` plants `JP ccp_warm` at `0x0000` (`cpm_page0`), BDOS function 0 `JP ccp_warm` (`ccpimage.asm`), and TPA return reloads via `ccp_patch`: the DRI return `JP CMMND1` after `CALL 0100` at `0xE75A` is overwritten with `JP ccp_warm`, so a `RET` from the TPA copies the ROM image again, replants page zero, resets BDOS state (`bd_drive`, `bd_user`, `bd_dmaa` via the copy), and re-enters `0xE000` with `C=0`. After return/reset the bank is warm and the serial port is ready the moment the shell prompt returns.
 
 `initb` switches `BBR` from common code, loads `SP` from `0x003B`, sets receive interrupt enable, enables interrupts, and jumps (`src/monitor/monitor.asm:1008–1026`). Ctrl-^ (`0x1E`) in the ASCI0 service routine jumps to the shell without returning (`src/monitor/monitor.asm:1417–1424`). Any other received byte is discarded. A guest that runs with interrupts disabled does not see Ctrl-^. Reset still enters the shell, because the shell is the image at physical 0.
 
@@ -85,6 +91,6 @@ The card is the SC131 SD on the clocked serial port. Chip select is external por
 
 ## Proof
 
-`tests/shell/monitor/check.sh` assembles the image, runs it under `z88dk-ticks` to `mon_done`, and checks the transcript and the card dump. The scripted card is formatted, receives `HELLO.COM`, receives `SPIN.COM`, replaces `HELLO.COM`, loads each into a bank, enters them, clones a bank, and halts. `HELLO.COM` is `JP 0`, so the page-zero jump returns to the shell. `SPIN.COM` is `EI` / `JR $`, and the model injects Ctrl-^ only after `BBR` is `0xA0` and receive interrupts are enabled.
+`tests/shell/monitor/check.sh` assembles the image, runs it under `z88dk-ticks` to `mon_done`, and checks the transcript and the card dump. The scripted card is formatted, receives `HELLO.COM`, receives `SPIN.COM`, replaces `HELLO.COM`, receives `RET.COM` (`C9`, return), loads each into a bank, enters them, runs `help` and `banks`, enters the CCP, runs `RET` (return reloads via `ccp_patch`), runs `exit`, clones a bank, and halts. `HELLO.COM` is `JP 0`, so the page-zero jump returns to the shell. `RET.COM` is `RET`, so the DRI return reloads the CCP before the next `A>` prompt. `SPIN.COM` is `EI` / `JR $`, and the model injects Ctrl-^ only after `BBR` is `0xA0` and receive interrupts are enabled. The checker requires the full `help` listing (every command, `W`/`C` states, operation messages, startup and control codes), two `A>` prompts (return reload) plus `Exiting CP/M` (exit), and the card dump with `HELLO`, `SPIN`, and `RET` bodies.
 
 Do not pass `-b lua`. Do not pass `-w`. `-w` makes ticks exit 1 after a run that reached `-end`. The checker wants exit 0 and no `counter limit` line.

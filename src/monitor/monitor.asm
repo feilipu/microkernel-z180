@@ -114,9 +114,56 @@ mon_prompt:
 
 s_banner:
         defm "SC131 yash", 10
-        defm "mkb rmb cpb initb loadb saveb md", 10
-        defm "disk cpm    format yes    xget name", 10
+        defm "Type help for commands.", 10
         defm "Ctrl-^ or JP 0 returns here", 10, 0
+s_help_head:
+        defm "SC131 yash - SC131 shell", 10
+        defm "Commands:", 10
+        defm "  mkb n - make bank n 1-7 warm", 10
+        defm "  rmb n - clear warm lock n", 10
+        defm "  cpb s d - copy bank s to d", 10
+        defm "  initb n [hhhh] - enter bank n at hhhh, default 0100", 10
+        defm "  loadb name n [hhhh] - load root file into bank n", 10
+        defm "  saveb n name - save bank n 0100-EFFF to root file", 10
+        defm "  md n hhhh - dump 16 bytes from bank n", 10
+        defm "  disk - show card sectors and bytes", 10
+        defm "  cpm - enter ROM CCP in bank 7", 10
+        defm "  format yes - cold-format SD as FAT32", 10
+        defm "  xget name - receive root file by XMODEM-128", 10
+        defm "  banks - list banks 1-7 as W warm or C cold", 10
+        defm "  halt - print HALT and stop", 10
+        defm "  help - print this listing", 10
+        defm "Bank states:", 10
+        defm "  W warm - initialised by mkb/loadb, ready to enter", 10
+        defm "  C cold - never initialised or cleared by rmb", 10
+        defm "Operation messages:", 10
+        defm "  Initialised Bank: n - mkb warmed bank n", 10
+        defm "  Deleted Bank: n - rmb cleared bank n", 10
+        defm "  Cloned Bank: s into Bank: d - cpb copied", 10
+        defm "  Cold bank - initb refused, bank not warm", 10
+        defm "  cold page - initb refused, byte 0 not C3", 10
+        defm "  Bank 0 refused - bank 0 is shell flash", 10
+        defm "  FAT32 - format done", 10
+        defm "  CP/M - entering CCP in bank 7", 10
+        defm "  format yes - usage, second word must be yes", 10
+        defm "  no disk - card missing or not ready", 10
+        defm "  no FAT - card has no FAT volume", 10
+        defm "  Waiting for XMODEM - xget ready, NAK starts it", 10
+        defm "  bytes/sectors - count suffixes for disk and files", 10
+        defm "  timeout - xget 30 NAKs without packet", 10
+        defm "  cancelled - xget CAN received", 10
+        defm "  Loaded - loadb/xget/saveb staged bytes", 10
+        defm "  Returned - Ctrl-^ or guest break to shell", 10
+        defm "  HALT - halt command stopped CPU", 10
+        defm "  A> - CCP prompt in bank 7", 10
+        defm "  Exiting CP/M - CCP EXIT back to shell", 10
+        defm "Startup:", 10
+        defm "  SC131 yash - shell banner at reset and JP 0", 10
+        defm "  Ctrl-^ 0x1E or JP 0 returns here - break to shell", 10
+        defm "Controls:", 10
+        defm "  CR 0x0D LF 0x0A end line", 10
+        defm "  BS 0x08 DEL 0x7F erase one char", 10
+        defm "  SOH 0x01 EOT 0x04 ACK 0x06 NAK 0x15 CAN 0x18", 10, 0
 s_prompt:
         defm 10, "> ", 0
 s_back:
@@ -778,10 +825,11 @@ ph_bad:
         or a
         ret
 
-; do_help. help command. Reprints the banner text.
+; do_help. help command. Prints the full command, state, message,
+; startup, and control listing. Call. Shell. Return. Printed.
 do_help:
 
-        ld hl, s_banner
+        ld hl, s_help_head
         jp put_str
 
 ; do_halt. halt command. Prints HALT and halts the CPU. Call. Shell.
@@ -1549,12 +1597,16 @@ bank_go:
 
 ; Copy the ROM CCP into bank 7 and enter it with C = 0.
 ; ccp_warm. CCP warm entry. Enters the ROM CCP copy in bank 7.
-; Call. Bank 7 staged. Return. On CCP exit.
+; Reloads on JP 0, on BDOS function 0, and on TPA return: cpm_load
+; copies the ROM image, ccp_patch rewrites the DRI return JP to this
+; entry, and cpm_page0 plants page zero. Call. Bank 7 staged.
+; Return. On CCP exit.
 ccp_warm:
 
         di
         ld sp, STACK_TOP
         call cpm_load
+        call ccp_patch
         call cpm_page0
         xor a
         ld (rx_head), a
@@ -1602,6 +1654,31 @@ cl_lp:
         ld a, h
         cp 0xF0
         jr c, cl_lp
+        ret
+
+; ccp_patch. Patch the bank-7 CCP copy so a TPA return reloads.
+; The DRI CCP does CALL 0100 then JP CMMND1 on return; that return
+; would continue with a possibly overwritten CCP. Overwrite that JP
+; (at 0xE75A, the JP after CALL TBASE/MOVECD/DSKSEL in cpm22ccp.asm)
+; with JP ccp_warm, so every return reloads CCP, page zero, and BDOS
+; state. cpm_load copies the unpatched ROM image first; this patch
+; runs after every load so the next return also reloads. Call. Bank 0
+; mapped. Return. Patched. Clobber. AF, DE, HL.
+ccp_patch:
+
+        di
+        ld a, 0x80
+        out0 (BBR), a
+        ld hl, 0xE75A
+        ld (hl), 0xC3
+        inc hl
+        ld de, ccp_warm
+        ld (hl), e
+        inc hl
+        ld (hl), d
+        xor a
+        out0 (BBR), a
+        ei
         ret
 
 ; cpm_page0. Plant the CCP page zero in bank 7. Writes the template with

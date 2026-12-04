@@ -75,17 +75,18 @@ def need(cond, msg):
 
 need(len(blob) == 65536, f"image {len(blob)}")
 need("SC131 yash" in banner, "banner")
+need("Type help" in banner, "startup hint")
 need("67584 sectors" in banner, "sector count")
 need("34603008 bytes" in banner, "byte count")
-need("no FAT" not in banner, "fat")
+need("\nno FAT\n" not in banner, "fat")
 need(b"\xED\x7B\x35\x00" in blob, "stack at 0035")
 need("Initialised Bank: 7" in banner, "mkb 7")
 need("C3 " in banner, "page0 JP")
 need("FAT32" in banner, "format")
-need("no disk" not in banner, "disk error")
-need("Cold bank" not in banner, "cold")
-need("timeout" not in banner, "xmodem timeout")
-need("cancelled" not in banner, "xmodem cancel")
+need("\nno disk\n" not in banner, "disk error")
+need("\nCold bank\n" not in banner, "cold")
+need("\ntimeout\n" not in banner, "xmodem timeout")
+need("\ncancelled\n" not in banner, "xmodem cancel")
 need("128 bytes" in banner, "xget size")
 need("Initialised Bank: 1" in banner, "mkb 1")
 need("Loaded 128 bytes" in banner, "loadb")
@@ -94,10 +95,36 @@ need("Cloned Bank: 1 into Bank: 3" in banner, "cpb")
 need("Deleted Bank: 1" in banner, "rmb")
 need("Initialised Bank: 2" in banner, "mkb 2")
 need("A>" in banner, "ccp prompt")
-need("Exiting CP/M" in banner, "ccp exit")
+need(banner.count("A>") >= 3, "ccp return reload prompts")
+need(banner.count("Exiting CP/M") >= 2, "ccp exit after return")
 need("HALT" in banner, "halt")
 need("ticks_exit=0" in err, "ticks exit")
 need("counter limit" not in err, "counter limit")
+need("  mkb n -" in banner, "help mkb")
+need("  rmb n -" in banner, "help rmb")
+need("  cpb s d" in banner, "help cpb")
+need("  initb n" in banner, "help initb")
+need("  loadb name" in banner, "help loadb")
+need("  saveb n name" in banner, "help saveb")
+need("  md n hhhh" in banner, "help md")
+need("  disk -" in banner, "help disk")
+need("  cpm -" in banner, "help cpm")
+need("  format yes -" in banner, "help format")
+need("  xget name -" in banner, "help xget")
+need("  banks -" in banner, "help banks")
+need("  halt -" in banner, "help halt")
+need("  help -" in banner, "help help")
+need("  W warm" in banner, "help warm state")
+need("  C cold" in banner, "help cold state")
+need("  Cold bank -" in banner, "help cold bank")
+need("  cold page -" in banner, "help cold page")
+need("  Bank 0 refused" in banner, "help bank0")
+need("  Waiting for XMODEM" in banner, "help xmodem wait")
+need("  timeout -" in banner, "help timeout")
+need("  cancelled -" in banner, "help cancel")
+need("  Ctrl-^ 0x1E" in banner, "help controls")
+need("  SOH 0x01" in banner, "help xmodem codes")
+need("7 W" in banner, "banks warm")
 
 def load_card(path):
     raw = path.read_bytes() if path.exists() else b""
@@ -154,6 +181,7 @@ def clus_of(e):
 
 need(b"HELLO   COM" in names, "HELLO.COM missing")
 need(b"SPIN    COM" in names, "SPIN.COM missing")
+need(b"RET     COM" in names, "RET.COM missing")
 if b"HELLO   COM" in names and 0 in card:
     e = names[b"HELLO   COM"]
     need(int.from_bytes(e[28:32], "little") == 128, "HELLO size")
@@ -166,6 +194,12 @@ if b"SPIN    COM" in names and 0 in card:
     lba = 32 + 2 * fatsz + (clus_of(e) - 2) * csize
     body = card.get(lba, b"")
     need(body[:3] == bytes((0xFB, 0x18, 0xFE)), "SPIN bytes")
+if b"RET     COM" in names and 0 in card:
+    e = names[b"RET     COM"]
+    need(int.from_bytes(e[28:32], "little") == 128, "RET size")
+    lba = 32 + 2 * fatsz + (clus_of(e) - 2) * csize
+    body = card.get(lba, b"")
+    need(body[:1] == b"\xC9", "RET bytes")
 
 if fail:
     print("FAIL")
