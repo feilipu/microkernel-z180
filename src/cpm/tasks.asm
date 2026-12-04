@@ -358,6 +358,44 @@ pair_b_ready:
         call bdos_call
         cp 0xFF
         jp z, fail_y
+; Nine more renames alternate TEMP2 and TEMP3. Each must move the one
+; claim, not leak a slot: a leak exhausts OW_N before the last rename.
+        xor a
+        ld (ren_phase), a
+        ld b, 9
+ren_lp:
+        push bc
+        ld a, (ren_phase)
+        or a
+        jr nz, ren_back
+        ld hl, name_temp2
+        call set_fcb
+        ld hl, name_temp3
+        ld de, fcb_work+17
+        ld bc, 11
+        ldir
+        ld a, 1
+        jr ren_do
+ren_back:
+        ld hl, name_temp3
+        call set_fcb
+        ld hl, name_temp2
+        ld de, fcb_work+17
+        ld bc, 11
+        ldir
+        xor a
+ren_do:
+        ld (ren_phase), a
+        ld c, 23
+        ld de, fcb_work
+        call bdos_call
+        inc a
+        jp z, fail_y
+        pop bc
+        djnz ren_lp
+; The odd count leaves TEMP3. Erase it to release the moved claim.
+        ld hl, name_temp3
+        call set_fcb
         ld c, 19
         ld de, fcb_work
         call bdos_call
@@ -445,9 +483,33 @@ trap_wait:
         jr nz, trap_done
         call yield
         jr trap_wait
-; trap_done. TRAP proved. Arms COM mode and moves to the COM wait.
+; trap_done. TRAP proved. Proves the kill path reaped task C's write
+; claim, then arms COM mode and moves to the COM wait.
 trap_done:
 
+; Task C made KILL.TXT and left the claim open before its TRAP kill.
+; Wait for the file, then erase it: erase is refused while another bank
+; holds the name, so success proves FN_KILL reaped the dead bank.
+        xor a
+        ld (kill_try_n), a
+kill_try:
+        ld hl, name_kill
+        call set_fcb
+        ld c, 19
+        ld de, fcb_work
+        call bdos_call
+        inc a
+        jr nz, kill_ok
+        ld hl, kill_try_n
+        inc (hl)
+        ld a, (hl)
+        cp 64
+        jp z, fail_y
+        call yield
+        jr kill_try
+kill_ok:
+        ld a, 1
+        ld (kill_reaped), a
         ld a, 1
         ld (com_mode), a
         ld (com_go), a
@@ -687,6 +749,19 @@ share_prove_b:
         call set_sh
         ld a, 20
         out (PORT_MARK), a
+; Bank A holds SHARE.TXT on the shared A:. A rename by this bank must
+; be refused, not take the name out from under the holder.
+        ld hl, name_share
+        call set_fcb
+        ld hl, name_share2
+        ld de, fcb_work+17
+        ld bc, 11
+        ldir
+        ld c, 23
+        ld de, fcb_work
+        call bdos_call
+        cp 0xFF
+        jp nz, fail_s
         ld hl, name_share
         call set_fcb
         ld a, 0x22
@@ -806,16 +881,20 @@ share_prove_b:
         out (PORT_MARK), a
         ret
 
-; A = mask. Set those sh_bits bits. One task writes at a time, so the
-; read-modify-write keeps the other task's bits. Call. A holds the
-; mask. Return. Bits set. Clobber. AF, HL.
+; A = mask. Set those sh_bits bits. The read-modify-write runs under
+; DI so a tick cannot lose the other task's bit; callers run enabled.
+; Call. A holds the mask. Return. Bits set. Clobber. AF, HL.
 set_sh:
 
+        push af
         push hl
+        di
         ld hl, sh_bits
         or (hl)
         ld (hl), a
         pop hl
+        pop af
+        ei
         ret
 
 ; A = mask. Wait until an sh_bits bit in the mask is set. Yields
@@ -853,6 +932,21 @@ task_c:
         ld a, (trap_go)
         or a
         jr z, task_c_spin
+; Make KILL.TXT on the shared A: and leave the write claim open. The
+; FN_KILL below must reap it, or task A's erase is refused.
+        ld c, 14
+        ld e, 0
+        ld d, 0
+        call bdos_call
+        or a
+        jp nz, fail_y
+        ld hl, name_kill
+        call set_fcb
+        ld c, 22
+        ld de, fcb_work
+        call bdos_call
+        inc a
+        jp z, fail_y
         ld a, 0x80
         out0 (ITC), a
         jp 0
@@ -1708,6 +1802,10 @@ report:
         call puts
         ld a, (trap_ok)
         call putdec8
+        ld hl, s_kill
+        call puts
+        ld a, (kill_reaped)
+        call putdec8
         ld hl, s_com
         call puts
         ld a, (com_ok)
@@ -1875,16 +1973,22 @@ srca_ok:        defb 0
 share_ok:       defb 0
 map16_n:        defb 0
 map_drv:        defb 0
+ren_phase:      defb 0
+kill_try_n:     defb 0
+kill_reaped:    defb 0
 
 name_hello:     defb 'H','E','L','L','O',' ',' ',' ','T','X','T'
 name_onlyb:     defb 'O','N','L','Y','B',' ',' ',' ','T','X','T'
 name_copy:      defb 'C','O','P','Y',' ',' ',' ',' ','T','X','T'
 name_temp:      defb 'T','E','M','P',' ',' ',' ',' ','T','X','T'
 name_temp2:     defb 'T','E','M','P','2',' ',' ',' ','T','X','T'
+name_temp3:     defb 'T','E','M','P','3',' ',' ',' ','T','X','T'
+name_kill:      defb 'K','I','L','L',' ',' ',' ',' ','T','X','T'
 name_grow:      defb 'G','R','O','W',' ',' ',' ',' ','T','X','T'
 name_side:      defb 'S','I','D','E',' ',' ',' ',' ','T','X','T'
 name_gap:       defb 'G','A','P',' ',' ',' ',' ',' ','T','X','T'
 name_share:     defb 'S','H','A','R','E',' ',' ',' ','T','X','T'
+name_share2:    defb 'S','H','A','R','E','2',' ',' ','T','X','T'
 name_other:     defb 'O','T','H','E','R',' ',' ',' ','T','X','T'
 name_usetst:    defb 'U','S','E','T','S','T',' ',' ','T','X','T'
 name_srca:      defb 'S','R','C','_','A',' ',' ',' ','T','X','T'
@@ -1929,6 +2033,8 @@ s_ovf:          defm " OVF="
 s_page:         defm " PAGE="
                 defb 0
 s_trap:         defm " TRAP="
+                defb 0
+s_kill:         defm " KILL="
                 defb 0
 s_com:          defm " COM="
                 defb 0

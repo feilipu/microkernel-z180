@@ -8,7 +8,7 @@ Three files are easy to mix up.
 | --- | --- | --- |
 | Device in U1 | Polled loader, read back as `sc131-loader-poll.bin`, sha256 `b28d20d6a24579bca58c078368d1b21afb87cdfbe34e8b5a7df4587e92c2bd22` | One `COPY` line, then halt. No prompt. |
 | Shell image, not in the socket | `/Users/phillip/Container/ubuntu-data/rom-backups/sc131-yash.bin`, 524288 bytes, sha256 `7c1e4c068bbfdede7c31d76cc249d33ed565c124bab79db5c4489ba41b12cf2a` | `SC131 yash`, then `> `. |
-| Committed ROM | `rom/sc131.bin`, sha256 `84dc024b67ffb786b1ab3276cebeafcc06f7e7d10b0569da71bfc6990dd9946b` | The smoke image. It halts. It does not enter the shell or the loader (`docs/rom/rom-layout.md`). |
+| Committed ROM | `rom/sc131.bin`, sha256 `c6329f8b806eb7f105ab73a0062f78952a99c71286b5d3a222b5187fb90062c5` | The smoke image. It halts. It does not enter the shell or the loader (`docs/rom/rom-layout.md`). |
 
 The shell image is the 64 KB monitor at address 0 and `rom/sc131.bin` from `0x10000` to the end (`src/monitor/pack.py`). Packing does not write the socket. Do not burn it unless that was asked for. The rollback for the chip that is in U1 is `rom-backups/known-good-romwbw.bin`, sha256 `8d743d54c1e88dd363e5688f78fb8815e4f4a347fa0d33b5f427d7389abdbb55`.
 

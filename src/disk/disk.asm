@@ -37,7 +37,9 @@
 ; The cross-bank open-file record below keeps that rule: function 15
 ; open and function 20 read do not claim, so a second bank may read a
 ; file another bank is writing, while functions 21, 22, and 34 take a
-; write claim and a second writer is refused.
+; write claim and a second writer is refused. Function 23 moves the
+; claim from the old name to the new one. Function 30 mutates a
+; directory entry, so it is refused while another bank holds the name.
 ;
 ; disk_ctx is the per-task DMA, user, drive, search, and open file.
 ; The copy uses DMA. It does not include the BDOS stack.
@@ -48,6 +50,11 @@ EXTERN _cpm_dir_sclust
 EXTERN clst2sect
 EXTERN fat_move_window
 EXTERN fatwin
+
+; CPM-IDE disk ROM failure status, documented in
+; docs/architecture/console-and-disks.md: A = 0xFF with H = 0, so the
+; full status word is 0x00FF. Compare the word, not one byte.
+defc ROM_STATUS_FAIL   = 0x00FF
 
 ; rom_go. BDOS disk dispatch. Indexes romfns by function number and jumps
 ; to the CPM-IDE disk ROM handler. The handler returns to the caller.
@@ -83,6 +90,7 @@ disk_thread:
 ; one FN_PAUSE turn first. Call. Mounted. Return. Never returns.
 disk_loop:
 
+        call disk_reap
         ld c, FN_ACCEPT
         call syscall
         or a
@@ -101,6 +109,7 @@ disk_pulled:
 
         call ctx_pull
         call drives_install
+        jr nz, disk_no_bank
         ld a, (fn_save)
         cp 16
         jr z, ow_close
@@ -110,8 +119,15 @@ disk_pulled:
         jr z, ow_claim
         cp 22
         jr z, ow_claim
+        cp 23
+        jr z, ow_rename
+        cp 30
+        jr z, ow_attr
         cp 34
         jr z, ow_claim
+; Every other staged function here is read-only or register-only:
+; 13, 14, 15, 17, 18, 20, 24, 33, 35, 36. A new mutating function must
+; join the guard list above, not fall through to disk_dispatch.
         jr disk_dispatch
 ow_close:
         call ow_release
@@ -127,8 +143,23 @@ ow_claim:
         call disk_dispatch_call
         call ow_drop_if_fail
         jr disk_after
+ow_rename:
+        call ow_rename_go
+        jr nz, ow_deny
+        jr disk_after
+ow_attr:
+        call ow_other
+        jr nz, ow_deny
+        jr disk_dispatch
+; disk_no_bank. drives_install refused a bank with no drive row. Deny
+; instead of running the ROM under whatever row the previous caller
+; left installed.
+disk_no_bank:
+        ld hl, ROM_STATUS_FAIL
+        ld (status), hl
+        jr disk_after
 ow_deny:
-        ld hl, 0x00FF
+        ld hl, ROM_STATUS_FAIL
         ld (status), hl
         jr disk_after
 disk_dispatch:
@@ -137,7 +168,7 @@ disk_after:
         call ctx_push
         ld c, FN_DONE
         call syscall
-        jr disk_loop
+        jp disk_loop
 
 disk_dispatch_call:
         ld a, (fn_save)
@@ -151,13 +182,36 @@ disk_dispatch_call:
         ld de, bdos_fcb
         jr disk_rom
 ; disk_reg. Register-only call. Functions 13, 14, 24 pass E unstaged.
+; Function 14 selects a letter, so check the installed row here: the
+; one-writer claim does not cover select.
 disk_reg:
 
+        ld a, (fn_save)
+        cp 14
+        jr nz, disk_reg_go
+        ld a, (eparam)
+        cp 16
+        jr nc, disk_reg_bad
+        add a, a
+        add a, a
+        ld e, a
+        ld d, 0
+        ld hl, _cpm_dir_sclust
+        add hl, de
+        ld a, (hl)
+        or a
+        jr z, disk_reg_bad
+disk_reg_go:
         ld a, (eparam)
         ld e, a
         ld d, 0
         ld a, (fn_save)
         ld c, a
+        jr disk_rom
+disk_reg_bad:
+        ld hl, ROM_STATUS_FAIL
+        ld (status), hl
+        ret
 ; disk_rom. ROM call. Runs rom_go for the staged function and stores HL
 ; in status. Call. C holds the function. Return. Status stored.
 ; Clobber. AF, BC, DE, HL.
@@ -350,15 +404,16 @@ ctx_dma:
 ; The operational rule is one writer per file until an MP/M lock layer exists.
 ; drives_install. Install the caller's drive row. Copies the 16
 ; letter-clusters of the calling bank's drive_map row into
-; _cpm_dir_sclust. Call. disk_waiter holds the TCB. Return. Installed.
-; Clobber. AF, BC, DE, HL.
+; _cpm_dir_sclust. A bank with no row is refused so it cannot inherit
+; the previous caller's map. Call. disk_waiter holds the TCB.
+; Return. Z installed, NZ no row. Clobber. AF, BC, DE, HL.
 drives_install:
         ld hl, (disk_waiter)
         inc hl
         inc hl
         ld a, (hl)
         call bank_index
-        ret nc
+        jr nc, di_no_row
         add a, a
         add a, a
         add a, a
@@ -382,23 +437,31 @@ di_lp:
         inc de
         inc hl
         djnz di_lp
+        xor a
+        ret
+di_no_row:
+        or 1
         ret
 
 ; A = BBR. Carry set and A = 0..3 when it is a launched bank.
 ; bank_index. Map a bank BBR to its drive_map row. Bank A is row 0,
-; bank B row 1, bank C row 2, the spare bank row 3. Any other BBR is
-; not a launched bank. Call. A holds the BBR. Return. Carry with the
-; row, or clear for no row. Clobber. AF.
+; bank B row 1, bank C row 2, the spare bank row 3. Only the exact
+; BBRs map: 0x91-0x9F, 0xA1-0xAF, and so on are not launched. Call.
+; A holds the BBR. Return. Carry with the row, or clear for no row.
+; Clobber. AF, B.
 bank_index:
-        cp BBR_A
-        jr c, bi_no
-        cp BBR_SPARE+1
-        jr nc, bi_no
+        ld b, a
+        and 0x0F
+        jr nz, bi_no
+        ld a, b
         sub BBR_A
+        jr c, bi_no
         srl a
         srl a
         srl a
         srl a
+        cp 4
+        jr nc, bi_no
         scf
         ret
 bi_no:
@@ -410,20 +473,21 @@ bi_no:
 ; (cluster 6); bank A's C: is cluster 9 and bank B's C: is cluster 10.
 ; Bank A mounts every letter D: through P: (clusters 11 through 23);
 ; bank B leaves P: unmounted. Bank C keeps A: and its own C: but no B:.
-; The spare row mounts nothing. A zero letter is refused by ow_take,
-; so selects on it deny without reaching the ROM.
+; The spare row mounts nothing. A zero letter denies every guarded
+; function through ow_id, and the select path checks the installed row
+; in disk_dispatch_call, so neither reaches the ROM.
 drive_map:
         defb 2, 6, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23
         defb 2, 6, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 0
         defb 2, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
         defb 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 
-; Four write claims. flag, owner BBR, directory cluster, 11-byte name.
-; Eight write claims. The proof workload keeps GROW and SIDE open from
-; the grow phase and orphans TEMP through the rename; four slots deny
-; the letter walk's take, five is the observed minimum, and eight leaves
-; margin. The walk closes every file it makes, so the table does not
-; grow without bound.
+; Eight write claims. flag, owner BBR, directory cluster, 11-byte name.
+; The proof workload keeps GROW and SIDE open from the grow phase; four
+; slots deny the letter walk's take, five is the observed minimum, and
+; eight leaves margin. Rename moves a claim instead of orphaning it, and
+; FN_KILL reaps a dead bank's claims. The walk closes every file it
+; makes, so the table does not grow without bound.
 defc OW_N              = 8
 defc OW_SZ             = 14
 
@@ -432,6 +496,7 @@ ow_cl:          defb 0
 ow_bbr:         defb 0
 ow_nm:          defs 11, 0
 ow_fresh:       defw 0
+ow_old_held:    defb 0
 
 ; Carry set when the staged FCB names a mounted letter.
 ; ow_id. Identify the staged name. Resolves the FCB drive (explicit or
@@ -472,6 +537,21 @@ ow_drv:
         ret
 ow_bad:
         or a
+        ret
+
+; Carry set with ow_cl and ow_nm on a staged rename destination.
+; ow_id_new. Identify the destination of a rename. CP/M 23 keeps the
+; source drive and takes the new name from FCB+17. Call. Staged.
+; Return. Carry set, or clear for an unmounted source letter.
+; Clobber. AF, BC, DE, HL.
+ow_id_new:
+        call ow_id
+        ret nc
+        ld hl, bdos_fcb+17
+        ld de, ow_nm
+        ld bc, 11
+        ldir
+        scf
         ret
 
 ; Z when this bank may write. NZ denies. A new claim sets ow_fresh.
@@ -550,19 +630,84 @@ ow_none:
         xor a
         ret
 
+; Z when the rename ran, NZ when another bank holds either name.
+; ow_rename_go. Guard BDOS 23. The old name must be free or held by
+; this bank; the destination must be free or held by this bank. Run
+; the ROM, then move this bank's claim from the old name to the new
+; one. A refused rename leaves the old claim where it was, because the
+; file still has the old name. Call. Staged FCB. Return. Z done with
+; status stored, NZ deny. Clobber. AF, BC, DE, HL.
+ow_rename_go:
+        xor a
+        ld (ow_old_held), a
+        call ow_id
+        jp nc, ow_no
+        call ow_find
+        jr z, ow_ren_dst
+        inc hl
+        ld a, (ow_bbr)
+        cp (hl)
+        jp nz, ow_no
+        ld a, 1
+        ld (ow_old_held), a
+ow_ren_dst:
+        call ow_id_new
+        jp nc, ow_no
+        call ow_find
+        jr z, ow_ren_call
+        inc hl
+        ld a, (ow_bbr)
+        cp (hl)
+        jp nz, ow_no
+ow_ren_call:
+        call disk_dispatch_call
+        ld hl, ROM_STATUS_FAIL
+        ld de, (status)
+        or a
+        sbc hl, de
+        ret z
+        ld a, (ow_old_held)
+        or a
+        ret z
+        call ow_release
+        call ow_id_new
+        ret nc
+        call ow_find
+        jr z, ow_ren_take
+        xor a
+        ret
+ow_ren_take:
+        ld a, d
+        or e
+        jp z, ow_no
+        ld h, d
+        ld l, e
+        ld (hl), 1
+        inc hl
+        ld a, (ow_bbr)
+        ld (hl), a
+        inc hl
+        ld a, (ow_cl)
+        ld (hl), a
+        inc hl
+        ex de, hl
+        ld hl, ow_nm
+        ld bc, 11
+        ldir
+        xor a
+        ret
+
 ; A make or write that the ROM rejected must not keep a fresh claim.
 ; ow_drop_if_fail. Drop a fresh claim the ROM rejected. Compares the
-; stored status with 0xFF and clears a claim taken by this call when
-; the ROM refused. Call. Status stored. Return. Dropped.
-; Clobber. AF, HL.
+; full status word with the named ROM failure, ROM_STATUS_FAIL, and
+; clears a claim taken by this call when the ROM refused. Call. Status
+; stored. Return. Dropped. Clobber. AF, DE, HL.
 ow_drop_if_fail:
-        ld a, (status)
-        cp 0xFF
-        jr z, ow_drop
-        ld hl, 0
-        ld (ow_fresh), hl
-        ret
-ow_drop:
+        ld hl, (status)
+        ld de, ROM_STATUS_FAIL
+        or a
+        sbc hl, de
+        jr nz, ow_drop_ok
         ld hl, (ow_fresh)
         ld a, h
         or l
@@ -572,13 +717,17 @@ ow_drop:
         ld hl, 0
         ld (ow_fresh), hl
         ret
+ow_drop_ok:
+        ld hl, 0
+        ld (ow_fresh), hl
+        ret
 
-; A = owner BBR. Drop every claim that bank still holds. Relog calls
-; this so a restarted bank does not keep a name the new program
-; never opened. Other banks' claims stay.
+; A = owner BBR. Drop every claim that bank still holds. disk_reap
+; calls this for a bank the kernel killed, so a dead task does not
+; keep a name the next program never opened. Other banks' claims stay.
 ; ow_release_bank. Release one bank's claims. Walks the table and
-; clears every slot owned by A. Call. A holds the owner BBR.
-; Return. Cleared. Clobber. AF, BC, HL.
+; clears every slot owned by A. Call. A holds the owner BBR. Disk
+; thread only. Return. Cleared. Clobber. AF, BC, HL.
 ow_release_bank:
         ld (ow_rel_bbr), a
         ld hl, ow_tab
@@ -608,6 +757,56 @@ orb_step:
         ret
 
 ow_rel_bbr:     defb 0
+
+; reap_tab. One slot per launched bank. The kernel records a killed
+; task's BBR here; disk_reap releases that bank's claims before the
+; next request, so ow_tab keeps a single writer, the disk thread.
+reap_tab:       defs 4, 0
+
+; A = BBR of a killed bank. reap_add records it for disk_reap.
+; Called from sys_kill with interrupts off. Return. Recorded, or a
+; duplicate ignored. Clobber. AF, B, E, HL.
+reap_add:
+        ld e, a
+        ld hl, reap_tab
+        ld b, 4
+ra_lp:
+        ld a, (hl)
+        or a
+        jr z, ra_store
+        cp e
+        ret z
+        inc hl
+        djnz ra_lp
+        ld hl, reap_tab
+ra_store:
+        ld a, e
+        ld (hl), a
+        ret
+
+; Release claims owned by banks the kernel killed. Runs in the disk
+; thread before accepting the next request. The read-and-clear of each
+; slot is atomic against reap_add. Call. Disk thread. Return. Reaped.
+; Clobber. AF, BC, DE, HL.
+disk_reap:
+        ld hl, reap_tab
+        ld b, 4
+dr_lp:
+        di
+        ld a, (hl)
+        ld (hl), 0
+        ei
+        or a
+        jr z, dr_next
+        push hl
+        push bc
+        call ow_release_bank
+        pop bc
+        pop hl
+dr_next:
+        inc hl
+        djnz dr_lp
+        ret
 
 ; Walk the claims. Z and DE = free slot (or DE = 0) when absent.
 ; NZ and HL = the match when present. Clobbers B.

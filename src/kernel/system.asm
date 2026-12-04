@@ -533,8 +533,9 @@ wait_mask:      defb 0
 ; bit 2 read_ok, bit 3 other_ok, bit 4 priv_ok, bit 5 srcb_ok,
 ; bit 6 sh_b_done, bit 7 usel_ok. Set once, never cleared. It lives
 ; here, not beside svc_arg: the syscall entry stores DE there, so the
-; caller's D would rewrite it on every call. Bit set and wait helpers
-; are task-side, in src/cpm/tasks.asm.
+; caller's D would rewrite it on every call. The set helper masks
+; interrupts so the read-modify-write cannot lose a bit; the wait
+; helper is task-side, in src/cpm/tasks.asm.
 sh_bits:        defb 0
 
 common_code_end:

@@ -165,6 +165,12 @@ local snap_back_as = nil
 local snap_back_tx = nil
 local evt_away = nil
 local evt_back = nil
+-- Flush-inject probe. MK_ROAM_FLUSH_INJECT=1 sends the Ctrl-^ S pair
+-- after the reattach flush has emitted its first byte, to exercise the
+-- pair machine during the flush instead of after it quiesces.
+local flush_inject = os.getenv("MK_ROAM_FLUSH_INJECT") == "1"
+local flush_injected = false
+local back_tx0 = nil
 local relog_bank = nil
 local evts = {}
 local tx_mark = 0
@@ -458,9 +464,19 @@ local function service_tx(cycles)
         stage = 2
         note_progress(cycles)
     elseif stage == 2 and evt_back == 1 and #fifo0 == 0 then
+        if flush_inject and not flush_injected and back_tx0 ~= nil
+            and #tx0 > back_tx0 then
+            -- Inject onto the reattach flush: it has emitted a byte and
+            -- has not quiesced. A lost pair fails the ROAM> stage below.
+            if inject_pair(0x1E, string.byte("S")) then
+                flush_injected = true
+                stage = 3
+                tx_mark = #tx0
+                note_progress(cycles)
+            end
         -- Wait for the reattach flush to drain before roaming on: an
         -- inject into a flushing console can lose the lead-in pair.
-        if #tx0 ~= quiesce_n then
+        elseif #tx0 ~= quiesce_n then
             quiesce_n = #tx0
             quiesce_at = cycles
         elseif cycles - quiesce_at > 200000 then
@@ -619,6 +635,7 @@ local function write_proof()
     f:write(string.format("DISK_READS=%d\n", disk_reads))
     f:write(string.format("DISK_WRITES=%d\n", disk_writes))
     f:write(string.format("INJECTED=%d\n", injected and 1 or 0))
+    f:write(string.format("FLUSH_INJECT=%d\n", flush_injected and 1 or 0))
     f:write(string.format("WAIT_MASK=%d\n", wait_mask))
     local mark_last = -1
     for _, cyc in pairs(mark_cycle) do
@@ -808,6 +825,7 @@ function io_out(port, value, cycles)
             elseif value == 1 and snap_away_tx ~= nil and snap_back_tx == nil then
                 snap_back_as = last_as
                 snap_back_tx = #tx0
+                back_tx0 = #tx0
                 evt_back = value
             end
         end

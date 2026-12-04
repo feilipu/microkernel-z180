@@ -270,3 +270,79 @@ print(f"common_code_end={common:#06x}" if common is not None else "common_code_e
 print(f"away_as={away_as} back_as={back_as} flush={flush_n} A={io.get('A_COUNT')} B={io.get('B_COUNT')}")
 print("ROAM_OK")
 PY
+
+# Flush-inject probe. Inject the Ctrl-^ S pair after the reattach flush
+# has emitted its first byte, instead of waiting for the line to quiesce.
+# The pair must still reach the classifier: ROAM> and the guest PASS
+# prove it. The bank-1 counter snapshot is deliberately earlier, which
+# is why the quiesced run above keeps its own strict A_COUNT=64 check.
+FLUSH="$PROOF/flush"
+mkdir -p "$FLUSH"
+rm -f "$FLUSH/banner.txt" "$FLUSH/ticks.err" "$FLUSH/host-io.txt" \
+    "$FLUSH/tx0.bin" "$FLUSH/tx1.bin" "$FLUSH/progress.txt"
+set +e
+MK_ROAM_FLUSH_INJECT=1 \
+MK_ROAM_PROOF="$FLUSH/host-io.txt" \
+MK_ROAM_FAT="$PROOF/fat16.bin" \
+    "$TICKS" -mz180 -x "$MAP" -end proof_done -int 128 -lua "$REPO/tests/models/consoles-roam.lua" \
+    -counter 400000000 "$BIN" >"$FLUSH/banner.txt" 2>"$FLUSH/ticks.err"
+rc=$?
+set -e
+echo "ticks_exit=$rc" >>"$FLUSH/ticks.err"
+
+python3 - "$FLUSH/banner.txt" "$FLUSH/ticks.err" "$FLUSH/host-io.txt" "$FLUSH/tx0.bin" << 'PY'
+import pathlib, sys
+banner_path, err_path, io_path, tx_path = map(pathlib.Path, sys.argv[1:5])
+banner = banner_path.read_text(errors="replace")
+err = err_path.read_text(errors="replace")
+io_text = io_path.read_text(errors="replace") if io_path.exists() else ""
+tx = tx_path.read_bytes() if tx_path.exists() else b""
+fail = []
+
+def need(cond, msg):
+    if not cond:
+        fail.append(msg)
+
+need("ticks_exit=0" in err, "ticks stderr:\n" + err[-2000:])
+need("counter limit" not in err.lower(), "ticks hit the cycle counter")
+lines = [ln for ln in banner.splitlines() if ln != ""]
+if not lines:
+    need(False, "banner empty")
+body = lines
+if lines:
+    try:
+        int(lines[-1])
+        body = lines[:-1]
+    except ValueError:
+        pass
+io = {}
+for line in io_text.splitlines():
+    if "=" in line:
+        k, v = line.split("=", 1)
+        io[k] = v
+
+def ioint(key):
+    try:
+        return int(io.get(key, "-1"))
+    except ValueError:
+        need(False, f"{key}={io.get(key)}")
+        return -1
+
+need(ioint("FLUSH_INJECT") == 1, f"FLUSH_INJECT {io.get('FLUSH_INJECT')}")
+# The early switch truncates the flushed A run, so the strict
+# A_COUNT=64 and A_COUNT==LAST_AS checks stay in the quiesced run.
+need(4 <= ioint("A_COUNT") < 64, f"A_COUNT {io.get('A_COUNT')} is not an early flush snapshot")
+need(ioint("SHELL") == 1, f"SHELL {io.get('SHELL')}")
+need(ioint("STARTED") == 5, f"STARTED {io.get('STARTED')}")
+need(ioint("G_COUNT") == 32, f"G_COUNT {io.get('G_COUNT')}")
+need(io.get("EVTS") == "2,1,4,5", f"EVTS {io.get('EVTS')}")
+need(b"ROAM> " in tx, "ROAM> prompt missing after flush inject")
+need(b"PASS" in tx, "guest PASS missing after flush inject")
+if fail:
+    print("FLUSH FAIL")
+    for msg in fail:
+        print(msg)
+    sys.exit(1)
+print(f"A_COUNT={io.get('A_COUNT')} FLUSH_INJECT={io.get('FLUSH_INJECT')}")
+print("ROAM_FLUSH_OK")
+PY

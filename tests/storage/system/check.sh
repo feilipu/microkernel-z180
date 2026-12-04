@@ -46,15 +46,12 @@ rm -f "$PROOF/banner.txt" "$PROOF/ticks.err" "$PROOF/host-io.txt" \
 # below are packed into the letter directories by tools/mkfat_map.py;
 # the proof reads them back to prove host-subdirectory sourcing.
 rm -rf "$PROOF/cpm-src"
-mkdir -p "$PROOF/cpm-src"/A "$PROOF/cpm-src"/B "$PROOF/cpm-src"/D \
-    "$PROOF/cpm-src"/E
+mkdir -p "$PROOF/cpm-src"/A "$PROOF/cpm-src"/B
 python3 - "$PROOF/cpm-src" << 'PY'
 import pathlib
 src = pathlib.Path(__import__("sys").argv[1])
 (src / "A" / "SRC_A.TXT").write_bytes(bytes([0x41]) * 128)
 (src / "B" / "SRC_B.TXT").write_bytes(bytes([0x42]) * 128)
-(src / "D" / "HELLO.TXT").write_bytes(bytes([0x44 + (i % 16) for i in range(64)]))
-(src / "E" / "MARK_E.TXT").write_bytes(bytes([0x45]) * 300)
 PY
 
 python3 "$REPO/tests/fixtures/mkfat_system.py" "$PROOF/fat16.bin" \
@@ -296,6 +293,7 @@ need(merged.get("PAIR") == "1", f"PAIR {merged.get('PAIR')}")
 need(merged.get("OVF") == "1", f"OVF {merged.get('OVF')}")
 need(merged.get("PAGE") == "1", f"PAGE {merged.get('PAGE')}")
 need(merged.get("TRAP") == "1", f"TRAP {merged.get('TRAP')}")
+need(merged.get("KILL") == "1", f"KILL {merged.get('KILL')}")
 need(merged.get("COM") == "1", f"COM {merged.get('COM')}")
 need(merged.get("SHARE") == "1", f"SHARE {merged.get('SHARE')}")
 need(merged.get("DENY") == "1", f"DENY {merged.get('DENY')}")

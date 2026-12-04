@@ -1199,18 +1199,24 @@ mk_apnext:
         call u32_copy
         call fat_get
         jp nc, mk_ap_x
-        ld a, (fatent)
+; End of chain is the standard 0x0FFFFFF8-0x0FFFFFFF range, the same
+; test free_chain uses. alloc_clus emits 0x0FFFFFFF; a card formatted
+; elsewhere may end at 0x0FFFFFF8.
+        ld a, (fatent+3)
+        and 0xF0
+        jr nz, mk_aphave
+        ld a, (fatent+3)
+        cp 0x0F
+        jr nz, mk_aphave
+        ld a, (fatent+2)
         cp 0xFF
         jr nz, mk_aphave
         ld a, (fatent+1)
         cp 0xFF
         jr nz, mk_aphave
-        ld a, (fatent+2)
-        cp 0xFF
-        jr nz, mk_aphave
-        ld a, (fatent+3)
-        cp 0x0F
-        jr nz, mk_aphave
+        ld a, (fatent)
+        cp 0xF8
+        jr c, mk_aphave
         call alloc_clus
         jp nc, mk_ap_x
         ld hl, fatent

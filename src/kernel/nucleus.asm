@@ -339,6 +339,15 @@ pause_ready:
 ; A TRAP kill leaves the count alone so the COM launch can tell the two
 ; apart. Call. Enabled dispatch. Return. Never returns.
 sys_kill:
+        ; A dead bank must not keep write claims. Record its BBR for the
+        ; disk thread, which releases them before its next request.
+        ld hl, (pxCurrentTCB)
+        inc hl
+        inc hl
+        ld a, (hl)
+        di
+        call reap_add
+        ei
         ld a, (com_mode)
         or a
         jr z, kill_block

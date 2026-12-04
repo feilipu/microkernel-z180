@@ -44,7 +44,7 @@ One disk thread is the only caller of mini-FAT (`tests/consoles/bank-switch/imag
 
 `_cpm_dir_sclust` is one 16-entry table. A letter's entry is the directory cluster that letter opens. Zero means the letter is not mounted. Before every `rom_go`, `drives_install` copies the calling bank's row of `drive_map` into that table (`tests/consoles/bank-switch/image/disk.asm:255–289`). Sharing is two banks naming the same cluster. Isolation is two banks naming different clusters, or one of them naming zero.
 
-The map this image installs (`tests/consoles/bank-switch/image/disk.asm:291–298`):
+The map this **bank-switch test image** installs (`tests/consoles/bank-switch/image/disk.asm:291–298`):
 
 | Bank | `BBR` | A: | B: | C: | D:–P: |
 | --- | --- | --- | --- | --- | --- |
@@ -53,16 +53,21 @@ The map this image installs (`tests/consoles/bank-switch/image/disk.asm:291–29
 | 3 | `0xB0` | cluster 2 | unmounted | unmounted | unmounted |
 | 4–7 | `0xC0`–`0xF0` | unmounted | unmounted | unmounted | unmounted |
 
-Banks 1, 2, and 3 share A:. Bank 1's C: and bank 2's C: are different empty directories. Bank 3 keeps A: so the program that runs after a relog can open the fixture file on that letter. `disk_letters` writes cluster 2 on A: and cluster 6 on B: once, at mount, and checks that cluster 2 starts with `H`, cluster 6 starts with `O`, and clusters 9 and 10 start empty (`tests/consoles/bank-switch/image/disk.asm:157–204`). That write only checks the volume. The next request replaces the table from `drive_map`, so B: is unmounted for the banks above.
+This table is not the shipped map. `src/disk/disk.asm` rows are: bank A and bank B share A: (cluster 2) and B: (cluster 6); bank A's private C: is 9 and bank B's is 10; bank A mounts D:–P: (clusters 11–23); bank B leaves P: unmounted; bank C keeps A: and its own C: (10) with no B:; the spare row mounts nothing. Do not apply the table above to `src/`.
 
-The one-writer table is four slots (`OW_N`, `OW_SZ` 14). The key is the directory cluster plus the 11-byte name. The owner is the bank's `BBR`.
+In the test image, banks 1, 2, and 3 share A:. Bank 1's C: and bank 2's C: are different empty directories. Bank 3 keeps A: so the program that runs after a relog can open the fixture file on that letter. `disk_letters` writes cluster 2 on A: and cluster 6 on B: once, at mount, and checks that cluster 2 starts with `H`, cluster 6 starts with `O`, and clusters 9 and 10 start empty (`tests/consoles/bank-switch/image/disk.asm:157–204`). That write only checks the volume. The next request replaces the table from `drive_map`, so B: is unmounted for the banks above.
+
+The test image's one-writer table is four slots (`OW_N`, `OW_SZ` 14). The shipped table is eight slots. The key is the directory cluster plus the 11-byte name. The owner is the bank's `BBR`.
 
 | BDOS function | Rule |
 | --- | --- |
 | 15 open, 20 read | Do not claim. A second bank may read a file another bank is writing. The write updates the directory size before close. |
 | 21, 22, 34 | Take the slot (`ow_take`). The same bank may take it again. |
+| 23 rename | Refuse when another bank holds either name (`ow_rename_go`); otherwise run the ROM and move this bank's claim from the old name to the new one. A refused rename keeps the old claim because the file still has the old name. |
+| 30 attributes | Refuse when another bank holds the name (`ow_other`); the call does not take or release a claim. |
 | 16 close | Release this bank's slot (`ow_release`). |
 | 19 erase | Refuse when another bank holds the name (`ow_other`), otherwise release. |
+| `FN_KILL` | Record the dead bank's `BBR` (`reap_add`); the disk thread releases its claims (`disk_reap`, `ow_release_bank`) before the next request. |
 
 A miss, an unmounted letter, or a full table denies the call. The status word is `0x00FF` and `rom_go` does not run (`tests/consoles/bank-switch/image/disk.asm:103–112`). The per-bank stub returns that low byte as `A = 0xFF`. Close uses the FCB the write updated. Rebuilding the FCB zeroes the record count, and function 16 then stores an empty directory entry over the file (`tests/consoles/bank-switch/image/tasks.asm:78–81`).
 
@@ -106,7 +111,7 @@ Three details the roam proof established beyond the bank-switch shape:
 - `cl_fin` consumes the classified span instead of rewinding it: the receive count is recomputed as receive-pointer minus read-pointer each pass, and a held lead-in stays in the hold state rather than being re-fed as a second byte. Rewinding re-presents a lead-in to itself, which desynchronises the pair machine and loses commands.
 - Detached output still buffers (16 bytes plus the waiter) and the reattach flush still wakes the writer. The guest's first 16 `G` bytes flush on attach; the 17th wakes it; it prints the remaining 15, reports `PASS`, and stops.
 
-The host proof roams `1`–`2`–`1`, drops to the shell with Ctrl-^ `S`, waits for the `ROAM> ` flush to drain, attaches the guest bank with `5`, and requires 32 `G` bytes plus `PASS` on the console. The banner line `F=` is how many saved `A` bytes the bank-1 reattach flush sent. The model waits for a quiet line before roaming on, because an inject into a flushing console can lose the lead-in pair. The checker's success line is `ROAM_OK` (`EVTS=2,1,4,5`, `SHELL=1`, `STARTED=5`, `G_COUNT=32`, `A_COUNT=64`, `B_COUNT=16`).
+The host proof roams `1`–`2`–`1`, drops to the shell with Ctrl-^ `S`, waits for the `ROAM> ` flush to drain, attaches the guest bank with `5`, and requires 32 `G` bytes plus `PASS` on the console. The banner line `F=` is how many saved `A` bytes the bank-1 reattach flush sent. The primary run waits for a quiet line so its `A_COUNT=64` snapshot stays deterministic. A second run sets `MK_ROAM_FLUSH_INJECT=1` and sends the Ctrl-^ `S` pair after the reattach flush emits its first byte: the pair still reaches the classifier and the shell/guest path completes, which is the `ROAM_FLUSH_OK` line. The checker's success lines are `ROAM_OK` (`EVTS=2,1,4,5`, `SHELL=1`, `STARTED=5`, `G_COUNT=32`, `A_COUNT=64`, `B_COUNT=16`) and `ROAM_FLUSH_OK`.
 
 ## Warm after return/reset, ready on reattach
 
