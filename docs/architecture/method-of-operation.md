@@ -200,7 +200,7 @@ The sector backend the shipped system links is `ramdisk.asm`. That image does no
 | z88dk ASCI0 init and putc, buffers | `asci_ca1.inc` | boot-loader only |
 | z88dk SCZ180 ASCI interrupt, getc, putc, init, both ports | `asci.inc` | io-console and every later stage, plus the shipped system |
 | CPM-IDE `cpm22bdos.asm` lines 170–217, 411–597, 2278–2459 | `bdos_fbase.inc`, `bdos_char.inc`, `bdos_edit.inc` | io-personality stage and the shipped system, in the user-bank stub |
-| CPM-IDE `cpm22bdos.asm` lines 731–2271 and 2461–4024, then the e2d17b2 grown-size publish and `zero_gap` fill | `bdos_disk.inc` | shipped system, in `BANK_0` |
+| CPM-IDE `cpm22bdos.asm` lines 731–2271 and 2461–4029, then the e2d17b2 grown-size publish and `zero_gap` fill | `bdos_disk.inc` | shipped system, in `BANK_0` |
 | z88dk classic minifat, the file list in `docs/upstream/z88dk-additions.md` | linked objects | storage-disk stage, and the BDOS subset in the shipped system, in `BANK_0` |
 | z88dk `libsrc/target/scz180/device/csio/z180/csio_sd_*.asm` and `libsrc/l/util/8-8080/l_mirror.asm` | linked objects | storage-disk stage |
 | `tests/storage/disk/image/sdconst.inc` | source file (`diskio-bounded-wait`) | storage-disk stage (`sdtime.asm` reads the constants) |

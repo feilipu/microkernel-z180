@@ -8,7 +8,7 @@ Three files are easy to mix up.
 | --- | --- | --- |
 | Device in U1 | Polled loader, read back as `sc131-loader-poll.bin`, sha256 `b28d20d6a24579bca58c078368d1b21afb87cdfbe34e8b5a7df4587e92c2bd22` | One `COPY` line, then halt. No prompt. |
 | Shell image, not in the socket | `/Users/phillip/Container/ubuntu-data/rom-backups/sc131-yash.bin`, 524288 bytes, sha256 `7c1e4c068bbfdede7c31d76cc249d33ed565c124bab79db5c4489ba41b12cf2a` | `SC131 yash`, then `> `. |
-| Committed ROM | `rom/sc131.bin`, sha256 `c6329f8b806eb7f105ab73a0062f78952a99c71286b5d3a222b5187fb90062c5` | The smoke image. It halts. It does not enter the shell or the loader (`docs/rom/rom-layout.md`). |
+| Committed ROM | `rom/sc131.bin`, sha256 `aab815172163e18078c2e0dac09e1e2340d2b77cdd358f144023f6011b1a1205` | The smoke image. It halts. It does not enter the shell or the loader (`docs/rom/rom-layout.md`). |
 
 The shell image is the 64 KB monitor at address 0 and `rom/sc131.bin` from `0x10000` to the end (`src/monitor/pack.py`). Packing does not write the socket. Do not burn it unless that was asked for. The rollback for the chip that is in U1 is `rom-backups/known-good-romwbw.bin`, sha256 `8d743d54c1e88dd363e5688f78fb8815e4f4a347fa0d33b5f427d7389abdbb55`.
 
@@ -48,7 +48,7 @@ Programmer, when a burn has been asked for:
 
 `parse_bank` keeps the bank number. The add that builds `BBR` would otherwise leave that number in `A` (`src/monitor/monitor.asm:506–538`).
 
-`mkb` writes a page-zero template: `JP` to the break entry at `0x0000`, `JP` to `bdos_unready` at `0x0005`, the same `JP` in the restart slots, and the word at `0x003B` set to `0xF000` (`src/monitor/monitor.asm:1439`). `rmb` clears the warm lock only. `cpb` copies `0x0000`–`0xEFFF` and the lock, and refuses a copy onto itself.
+`mkb` copies 256 bytes from `page0_template`. Offset `0x0000` is `JP mon_break`. Offset `0x0005` is `JP bdos_unready`. The word at `0x0035` is `0xF000`. `bank_go` loads `SP` from `0x0035`. The JPs after `0x0005` are packed. They are not on the RST boundaries. `rmb` clears the warm lock only. `cpb` copies `0x0000`–`0xEFFF` and the lock, and refuses a copy onto itself.
 
 ## Commands
 
@@ -78,7 +78,7 @@ The prompt is LF, `>`, space. Names follow YAZ180 `yabios/main.c` (`src/monitor/
 
 `cpm` reloads on every entry path: `JP 0` plants `JP ccp_warm` at `0x0000` (`cpm_page0`), BDOS function 0 `JP ccp_warm` (`ccpimage.asm`), and TPA return reloads via `ccp_patch`: the DRI return `JP CMMND1` after `CALL 0100` at `0xE75A` is overwritten with `JP ccp_warm`, so a `RET` from the TPA copies the ROM image again, replants page zero, resets BDOS state (`bd_drive`, `bd_user`, `bd_dmaa` via the copy), and re-enters `0xE000` with `C=0`. After return/reset the bank is warm and the serial port is ready the moment the shell prompt returns.
 
-`initb` switches `BBR` from common code, loads `SP` from `0x003B`, sets receive interrupt enable, enables interrupts, and jumps (`src/monitor/monitor.asm:1008–1026`). Ctrl-^ (`0x1E`) in the ASCI0 service routine jumps to the shell without returning (`src/monitor/monitor.asm:1417–1424`). Any other received byte is discarded. A guest that runs with interrupts disabled does not see Ctrl-^. Reset still enters the shell, because the shell is the image at physical 0.
+`initb` switches `BBR` from common code, loads `SP` from `0x0035`, sets receive interrupt enable, enables interrupts, and jumps (`bank_go`). Ctrl-^ (`0x1E`) in the ASCI0 service routine jumps to the shell without returning (`src/monitor/monitor.asm:1417–1424`). Any other received byte is discarded. A guest that runs with interrupts disabled does not see Ctrl-^. Reset still enters the shell, because the shell is the image at physical 0.
 
 ## Disk
 

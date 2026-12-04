@@ -533,7 +533,9 @@ def extract_bdos(build):
         print(f"wrote {build / name} ({end - start + 1} lines)")
 
     disk_head = extract_range(lines, 731, 2271, "romfns:", 'defm    "Select$"', "bdos_disk.inc")
-    disk_tail = extract_range(lines, 2461, 4024, "ed_mesg:", "bit7:", "bdos_disk.inc")
+    disk_tail = extract_range(lines, 2461, 4029, "ed_mesg:", "bit7:", "bdos_disk.inc")
+    if "defb    $80,$40,$20,$10,$08,$04,$02,$01" not in disk_tail:
+        raise SystemExit("bdos disk tail is missing the bit7 mask table")
     externs = (
         "; The ROM calls z88dk classic minifat. Those names are not in the\n"
         "; copied line ranges; the declarations above the ROM are.\n"
@@ -561,7 +563,7 @@ def extract_bdos(build):
         "EXTERN _fat_getfree\n"
     )
     disk = (
-        "; Copied from CPM-IDE common/cpm22bdos.asm lines 731-2271 and 2461-4024.\n"
+        "; Copied from CPM-IDE common/cpm22bdos.asm lines 731-2271 and 2461-4029.\n"
         "; Do not edit. ed_line is the stub's copy, not a second one.\n"
         "; port_grown_size applies CPM-IDE e2d17b2 when this copy is older:\n"
         "; a grown size is published before the write returns, and the\n"

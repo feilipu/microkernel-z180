@@ -9,7 +9,7 @@ Single-board Z180 machines (SC131, YAZ180) run one program per bank under ROM mo
 - `rom/sc131.bin` — the 512 KB SC131 flash image. This is the burn.
 
   ```
-  c6329f8b806eb7f105ab73a0062f78952a99c71286b5d3a222b5187fb90062c5
+  aab815172163e18078c2e0dac09e1e2340d2b77cdd358f144023f6011b1a1205
   ```
 
 - `src/` — the machine that the ROM packs:

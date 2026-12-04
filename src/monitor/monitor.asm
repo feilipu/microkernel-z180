@@ -1056,7 +1056,7 @@ cp_loop:
         jp putc
 
 ; do_initb. initb command. Switches BBR from common code, loads SP from
-; 0x003B, sets receive interrupt enable, enables interrupts, and jumps to
+; 0x0035, sets receive interrupt enable, enables interrupts, and jumps to
 ; the guest. Call. line holds 'initb N'. Return. Never; enters the bank.
 do_initb:
 
@@ -1572,9 +1572,10 @@ sv_bad:
         INCLUDE "disk.asm"
         INCLUDE "fatfile.asm"
 
-; page0_template. Guest page-zero template. JP to the break entry at
-; 0x0000, JP to bdos_unready at 0x0005, the same JP in the restart slots,
-; and the word at 0x003B set to 0xF000. mkb plants this in the bank.
+; page0_template. Guest page-zero template. mkb copies 256 bytes.
+; 0x0000 is JP mon_break. 0x0005 is JP bdos_unready. The word at
+; 0x0035 is 0xF000. bank_go loads SP from that word. The JPs after
+; 0x0005 are packed. They are not on the RST boundaries.
 page0_template:
 
         jp mon_break
@@ -1597,7 +1598,12 @@ page0_template:
         jp mon_break
         jp mon_break
         defw 0xF000
-        defs 256-0x3D
+        defs 256-0x37
+page0_pad_end:
+
+IF page0_pad_end - page0_template != 256
+        ERROR "page0 template is not 256 bytes"
+ENDIF
 
         SECTION code_common
         ORG 0xF000
