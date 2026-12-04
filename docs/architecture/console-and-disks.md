@@ -88,6 +88,26 @@ The rebuild (`tests/consoles/bank-switch/image/policy.asm:683–746`):
 
 The host proof sends Ctrl-^ `3`, Ctrl-^ `R` as one burst after the console is back on bank 1 and the disk work has published its mark. `RELOG_BANK` must be `0x83`. Bank 1 then reads the fixture and the shared file again and prints `PASS`.
 
+## Roam: drop to shell, start a guest, attach
+
+This is the operator path proved in `tests/consoles/roam/`. The shell bank runs a roam shell instead of an interactive line editor: on attach it prints `ROAM> `, issues `FN_START` with `0xFF` (first free bank), and reports `START 5`. The started guest prints 32 `G` bytes, then reports `PASS` and stops the machine.
+
+| Second byte | What the console path does |
+| --- | --- |
+| `S` | Drop this port to the shell bank (`apply_shell`). The shell is an ordinary bank, so attach runs the same path as a digit. |
+| `4`–`7` | Attach this serial port to that bank. The entry word must be non-zero: `sys_start` publishes the guest's entry (`tests/consoles/roam/image/policy.asm`), so a start followed by that digit attaches. Banks without a program still refuse. |
+| `1`–`3` | Attach this serial port to that bank (the counter printers and the parked bank). |
+
+The lead-in stays Ctrl-^ (`0x1E`). It does not collide with the multiplexers the operator already runs: herdr's default prefix is `ctrl+b`, tmux defaults to `ctrl+b`, GNU screen defaults to `ctrl+a`. A terminal that sends `0x1E` for Ctrl-^ (the standard caret-notation byte, distinct from `0x01`–`0x08` used by CCP line editing and from `0x03`/`0x13` flow control) reaches the console path, which takes the pair before the guest ring.
+
+Three details the roam proof established beyond the bank-switch shape:
+
+- `sys_start` restores the system bank after `plant_page0` before reading `sw_index` again, publishes the guest entry so a later digit can attach, and stamps the new TCB `PRIO_USER` so a later wake rejoins the user list instead of the idle list.
+- `cl_fin` consumes the classified span instead of rewinding it: the receive count is recomputed as receive-pointer minus read-pointer each pass, and a held lead-in stays in the hold state rather than being re-fed as a second byte. Rewinding re-presents a lead-in to itself, which desynchronises the pair machine and loses commands.
+- Detached output still buffers (16 bytes plus the waiter) and the reattach flush still wakes the writer. The guest's first 16 `G` bytes flush on attach; the 17th wakes it; it prints the remaining 15, reports `PASS`, and stops.
+
+The host proof roams `1`–`2`–`1`, drops to the shell with Ctrl-^ `S`, waits for the `ROAM> ` flush to drain, attaches the guest bank with `5`, and requires 32 `G` bytes plus `PASS` on the console. The banner line `F=` is how many saved `A` bytes the bank-1 reattach flush sent. The model waits for a quiet line before roaming on, because an inject into a flushing console can lose the lead-in pair. The checker's success line is `ROAM_OK` (`EVTS=2,1,4,5`, `SHELL=1`, `STARTED=5`, `G_COUNT=32`, `A_COUNT=64`, `B_COUNT=16`).
+
 ## Warm after return/reset, ready on reattach
 
 A CP/M program that returns (`RET` to the CCP) or issues BDOS function 0 (system reset, `CALL 5` with `C=0`) reloads the bank to warm before the next prompt. In the shell (`src/monitor`), `JP 0` (`cpm_page0` plants `JP ccp_warm`), BDOS 0 (`JP ccp_warm`), and TPA return (`ccp_patch` rewrites the DRI `JP CMMND1` at `0xE75A` to `JP ccp_warm`) all copy the ROM CCP again, replant page zero, reset BDOS state, and re-enter `0xE000`. In the bank-switch proof the same warm shape is `plant_page0`, zero `bdos_line` through `disk_ctx_end`, `bdos_dma=0x0080`, and a fresh frame at `CCP_ORG`. After return/reset the program area is reloaded, page zero is `C3` at 0 and 5, and BDOS state is reinitialised; the moment the serial port reattaches to that bank (`attach_port` + `flush_bank` for bank-switch, shell prompt for the monitor) the bank is ready with no stale console or drive state.

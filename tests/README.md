@@ -20,7 +20,7 @@ Transcript artifacts, per case, under `build/proofs/<case>/`:
 - every case: `banner.txt`, `ticks.err` (with a `ticks_exit=0` trailer);
 - `boot-loader`: `native-banner.txt`, `native-proof.txt`, `native-ticks.err`, `model-banner.txt`, `model-proof.txt`, `model-ticks.err`, plus generated `page0.inc`, `asci_ca1.inc`;
 - `io-console`, `io-personality`: `host-io.txt`, `echo.bin`;
-- `storage-disk`, `storage-system`, `consoles-bank-switch`: `host-io.txt`, `fat16.bin`; the system cases also write `tx0.bin`, `tx1.bin`;
+- `storage-disk`, `storage-system`, `consoles-bank-switch`, `consoles-roam`: `host-io.txt`, `fat16.bin`; the system cases also write `tx0.bin`, `tx1.bin`;
 - `kernel-tick` and every later case: `progress.txt` (a live side-channel; the checker does not read it);
 - `shell-monitor`: `banner.txt`, `ticks.err`, `card.bin`;
 - `rom`: `sc131-a.bin`, `sc131-b.bin` (the two clean rebuilds) under `build/rom/`.
@@ -102,10 +102,10 @@ The program banner contains a line that is exactly `PASS`, and a line `T4=1024 T
 The program banner contains a line that is exactly `PASS` (`tests/storage/system/check.sh`). Required fields:
 
 ```
-SPAWN=FF FIT=00 CAN=C3 HELLO=1 OTH=0 N=<at least 40> COPY=1 GROW=1 S1=0001 S2=0001 CS=1 SRCH=1 BD=1 CD=1 BONLY=1 PAIR=1 OVF=1 PAGE=1 TRAP=1 COM=1
+SPAWN=FF FIT=00 CAN=C3 HELLO=1 OTH=0 N=<at least 40> COPY=1 GROW=1 S1=0001 S2=0001 CS=1 SRCH=1 BD=1 CD=1 BONLY=1 PAIR=1 OVF=1 PAGE=1 TRAP=1 COM=1 SHARE=1 DENY=1 READ=1 OTHR=1 PRIV=1 MISS=1 USEL=1 SRCA=1 SRCB=1 MAP16=16
 ```
 
-`SPAWN=FF` is the refusal (`spawn_image` in `src/cpm/spawn.asm` returns `A = 0xFF` and writes nothing). `GROW=1` is `prove_grow`: a write past the old end shows the new record count before close, a second file does not make the next write erase the earlier records, and a hole reads back as zeros. `PAGE`, `TRAP`, and `COM` are the page-zero, trap-handler, and two-COM proofs. The checker's success line is `INC9_OK`. The banner's last number is the z88dk-ticks tail after `jp 0`. `MAX_CYCLES` in that image's host-io file is the host duration.
+`SPAWN=FF` is the refusal (`spawn_image` in `src/cpm/spawn.asm` returns `A = 0xFF` and writes nothing). `GROW=1` is `prove_grow`: a write past the old end shows the new record count before close, a second file does not make the next write erase the earlier records, and a hole reads back as zeros. `SHARE=1 DENY=1 READ=1 OTHR=1 PRIV=1 MISS=1` is the cross-bank share: bank A holds SHARE.TXT on the shared A:, bank B reads it and is refused a write, files OTHER.TXT on that A: and SHARE.TXT on its private C:, and bank A's search of its own C: misses, proving the per-bank maps differ. `USEL=1` is the refused select of bank B's unmounted P:. `SRCA=1 SRCB=1` are the host marker files the launch tool packed from the arbitrary host subdirectory. `MAP16=16` is the all-letters walk: bank A selects each drive 0 through 15 and makes, writes, closes, reopens, and reads back one file. `PAGE`, `TRAP`, and `COM` are the page-zero, trap-handler, and two-COM proofs. The checker's success line is `INC9_OK`. The banner's last number is the z88dk-ticks tail after `jp 0`. `MAX_CYCLES` in that image's host-io file is the host duration.
 
 ### consoles-bank-switch
 
@@ -116,6 +116,16 @@ EVT_AWAY=2 EVT_BACK=1 RELOG_BANK=83 MARK=5 STAGE=3 A_COUNT=32 B_COUNT>=8
 ```
 
 `A_COUNT` equals `LAST_AS`. Bank 1's counter moves by at least 4 while the console is on bank 2. The bytes after the return snapshot contain at least `F=` `A` bytes. `RELOG_BANK=83` is bank 3 restarted (`0x80` plus 3). The one-writer sentence is present twice, and `image/policy.asm` names the Ctrl-^ lead-in. The checker's success line is `BANK_SWITCH_OK`.
+
+### consoles-roam
+
+The program banner contains a line `F=<n>` (`tests/consoles/roam/check.sh`). The guest report `PASS` goes to the console stream (`tx0.bin`), not the banner. The ticks count is the last line. `F=` is at least 4. The checker also requires:
+
+```
+EVTS=2,1,4,5 SHELL=1 STARTED=5 G_COUNT=32 A_COUNT=64 B_COUNT=16
+```
+
+`EVTS` is the roam sequence: away to bank 2, back to bank 1, drop to the shell bank 4, attach the started guest bank 5. `SHELL=1` is the shell prompt seen after the drop; `STARTED=5` is the bank `FN_START` returned. `G_COUNT=32` is the guest's full run after attach, and `PASS` in `tx0.bin` is its report. `A_COUNT` equals `LAST_AS` (64): the per-bank task output with the shell and guest report strings (`ROAM> `, `START 5`, `PASS`) excluded from the count. `B_COUNT=16` is the full bank-2 run, all delivered while attached: the model waits for the sixteenth `B` before roaming back. The checker's success line is `ROAM_OK`.
 
 ## Bench, then the first socket
 

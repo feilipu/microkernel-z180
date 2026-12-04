@@ -58,6 +58,7 @@ local script = {
     "format yes",   -- GPT card: mistyped retype line aborts
     "format yes",   -- GPT card: retyped yes proceeds
     "format yes",   -- superfloppy now: formats without asking
+    "mkcpm SYS",
     "xget HELLO.COM",
     "xget SPIN.COM",
     "xget HELLO.COM",

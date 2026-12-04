@@ -45,7 +45,7 @@ include $(HERE)tests/cases.mk
 
 all: check
 
-check: check-consoles-bank-switch
+check: check-consoles-roam
 
 check-boot-smoke:
 	$(MAKE) -C $(HERE)$(CASE_DIR_boot-smoke) check
@@ -76,6 +76,9 @@ check-storage-system: check-storage-disk
 
 check-consoles-bank-switch: check-storage-system
 	$(MAKE) -C $(HERE)$(CASE_DIR_consoles-bank-switch) check
+
+check-consoles-roam: check-consoles-bank-switch
+	$(MAKE) -C $(HERE)$(CASE_DIR_consoles-roam) check
 
 $(addprefix image-,$(CASES)): image-%:
 	$(MAKE) -C $(HERE)$(CASE_DIR_$*) all

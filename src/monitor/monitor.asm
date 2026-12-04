@@ -130,6 +130,7 @@ s_help_head:
         defm "  cpm - enter ROM CCP in bank 7", 10
         defm "  format yes - cold-format SD as FAT32", 10
         defm "  GPT card - retype yes to confirm the erase", 10
+        defm "  mkcpm name - make CP/M drive tree name/A-P", 10
         defm "  xget name - receive root file by XMODEM-128", 10
         defm "  banks - list banks 1-7 as W warm or C cold", 10
         defm "  halt - print HALT and stop", 10
@@ -148,6 +149,9 @@ s_help_head:
         defm "  GPT protective MBR - erase warning, retype", 10
         defm "  format aborted - retype refused, card kept", 10
         defm "  CP/M - entering CCP in bank 7", 10
+        defm "  Initialised CP/M: name - mkcpm made drive tree", 10
+        defm "  exists - mkcpm refused, name taken", 10
+        defm "  mkcpm name - usage, one name makes the tree", 10
         defm "  format yes - usage, second word must be yes", 10
         defm "  no disk - card missing or not ready", 10
         defm "  no FAT - card has no FAT volume", 10
@@ -582,6 +586,10 @@ dispatch:
         ld bc, s_formn
         call cmd_is
         jp z, do_format
+        ld de, cmd_mkcpm
+        ld bc, s_mkcpn
+        call cmd_is
+        jp z, do_mkcpm
         ld de, cmd_xget
         ld bc, s_xgetn
         call cmd_is
@@ -611,6 +619,7 @@ cmd_md:     defm "md", 0
 cmd_disk:   defm "disk", 0
 cmd_cpm:    defm "cpm", 0
 cmd_format: defm "format", 0
+cmd_mkcpm: defm "mkcpm", 0
 cmd_xget:   defm "xget", 0
 cmd_banks:  defm "banks", 0
 cmd_halt:   defm "halt", 0
@@ -625,6 +634,7 @@ s_mdn:      defb 0
 s_diskn:   defb 0
 s_cpmn:     defb 0
 s_formn:    defb 0
+s_mkcpn:    defb 0
 s_xgetn:    defb 0
 s_banksn:   defb 0
 s_haltn:    defb 0
@@ -1197,6 +1207,70 @@ fmt_usage:
         jp put_str
 
 s_yes:  defm "yes", 0
+
+; do_mkcpm. mkcpm command. Makes the name11 drive tree: the named root
+; directory populated with A through P subdirectories. Call. line holds
+; 'mkcpm NAME'. Return. Tree made and reported, or the refusal text.
+do_mkcpm:
+
+        ld hl, line
+        call next_tok
+        jp nc, mkc_usage
+        push hl
+        ex de, hl
+        call name_pack
+        jp nc, mkc_need
+        ld a, (vol_ok)
+        or a
+        jr z, mkc_nd
+        call mk_cpm_tree
+        jr nc, mkc_taken
+        ld hl, s_mkcp
+        call put_str
+        pop hl
+; mkc_name. Name echo. Prints the token to the space.
+mkc_name:
+
+        ld a, (hl)
+        or a
+        jr z, mkc_done
+        cp ' '
+        jr z, mkc_done
+        call putc
+        inc hl
+        jr mkc_name
+; mkc_done. Tree reported. Prints the line end.
+mkc_done:
+
+        ld a, 0x0A
+        jp putc
+; mkc_need. Bad name. Drops the token and prints the usage text.
+mkc_need:
+
+        pop hl
+        ld hl, s_need
+        jp put_str
+; mkc_taken. Name taken. Drops the token; the directory already exists.
+mkc_taken:
+
+        pop hl
+        ld hl, s_mktaken
+        jp put_str
+; mkc_nd. Card refused. Drops the token; volume or tree write failed.
+mkc_nd:
+
+        pop hl
+        ld hl, s_nodisk
+        jp put_str
+; mkc_usage. Usage. Prints the confirmation text.
+mkc_usage:
+
+        ld hl, s_mkuse
+        jp put_str
+
+s_mkuse:  defm "mkcpm name (drive tree name/A-P)", 10, 0
+s_mkcp:   defm "Initialised CP/M: ", 0
+s_mktaken: defm "exists", 10, 0
 
 ; do_xget. xget command. Receives one file by XMODEM into the named bank
 ; at 0x0100. Timeouts, cancellations, and overruns print their text and
@@ -1887,6 +1961,17 @@ clus:           defs 4
 fatent:         defs 4
 clus_next:      defs 4
 fat_off:        defw 0
+; mkcpm scratch. Parent and dot-parent clusters, dot cluster, staged
+; letter name, letter, and parent slot. Call. mkcpm only.
+mk_parent:      defs 4
+mk_dotpar:      defs 4
+mk_dc:          defs 4
+mk_name:        defs 11
+mk_letter:      defb 0
+mk_slot:        defb 0
+mk_clu:         defs 4
+mk_sec:         defb 0
+mk_save:        defs 4
 file_size:      defs 4
 file_clus:      defs 4
 file_pos:       defw 0

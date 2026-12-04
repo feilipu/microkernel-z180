@@ -146,6 +146,7 @@ local max_cycles = 0
 
 local mark_cycle = {}
 local mark_delivered = {}
+local mark_value = 0
 
 local banner_on = false
 local frozen = false
@@ -527,6 +528,7 @@ local function write_proof()
         end
     end
     f:write(string.format("MARK_LAST=%d\n", mark_last))
+    f:write(string.format("MARK=%d\n", mark_value))
     f:write(string.format("RTS=%d\n", ((cntla0 & 0x10) ~= 0) and 1 or 0))
     f:close()
 end
@@ -637,6 +639,7 @@ function io_out(port, value, cycles)
         return 0
     end
     if port == PORT_MARK then
+        mark_value = value
         if value == 1 or value == 2 then
             mark_cycle[value] = cycles
         elseif value == 3 or value == 4 then

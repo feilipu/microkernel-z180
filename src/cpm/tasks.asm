@@ -253,6 +253,81 @@ pair_b_ready:
         ld a, 1
         ld (pair_ok), a
 
+; Share phase. Bank A holds SHARE.TXT on the shared A: while bank B
+; reads it and is refused a write. Readers share; a second writer
+; denies. The held claim closes before the TEMP work below. Call.
+; Task A after pair_ok. Return. SHARE held, read, denied, and closed.
+; Clobber. AF, BC, DE, HL.
+        ld a, 8
+        out (PORT_MARK), a
+        ld de, 0x0080
+        ld c, 26
+        call bdos_call
+        ld a, 9
+        out (PORT_MARK), a
+        ld hl, name_share
+        call set_fcb
+        ld c, 22
+        ld de, fcb_work
+        call bdos_call
+        inc a
+        jp z, fail_s
+        ld a, 10
+        out (PORT_MARK), a
+        ld a, 0x11
+        call fill_dma
+        xor a
+        ld (fcb_work+32), a
+        ld c, 21
+        ld de, fcb_work
+        call bdos_call
+        or a
+        jp nz, fail_s
+        ld a, 11
+        out (PORT_MARK), a
+        ld a, SH_RDY
+        call set_sh
+        ld a, SH_DENY
+        call wait_sh
+; fcb_work is the FCB that wrote the record. Close it as is:
+; rebuilding it here would close an empty entry over the file.
+        ld c, 16
+        ld de, fcb_work
+        call bdos_call
+        inc a
+        jp z, fail_s
+        ld a, 12
+        out (PORT_MARK), a
+        ld a, 1
+        ld (share_ok), a
+        ld a, SH_BDONE
+        call wait_sh
+; Bank A's C: is cluster 9. Bank B filed SHARE on its own C:.
+; A search of this bank's C: must miss, proving the maps differ.
+        ld c, 14
+        ld e, 2
+        ld d, 0
+        call bdos_call
+        or a
+        jp nz, fail_s
+        ld hl, name_share
+        call set_fcb
+        ld c, 17
+        ld de, fcb_work
+        call bdos_call
+        cp 0xFF
+        jp nz, fail_s
+        ld c, 14
+        ld e, 0
+        ld d, 0
+        call bdos_call
+        or a
+        jp nz, fail_s
+        ld a, 14
+        out (PORT_MARK), a
+        ld a, 1
+        ld (miss_ok), a
+
         ld hl, name_temp
         call set_fcb
         ld c, 22
@@ -347,6 +422,8 @@ pair_b_ready:
         jp z, fail_j
         ld a, 1
         ld (cd_ok), a
+        call srca_prove
+        call map16_prove
         di
         call task_canary_addr
         ld (hl), 0
@@ -483,7 +560,10 @@ task_b:
         jp nz, fail_r
         ld a, 3
         ld (b_phase), a
-; b_count_lp. Task B counter loop. Counts to b_snap, then hangs parked.
+; b_count_lp. Task B counter loop. Runs the pair half once pair_go is
+; set, then the share half once it is staged, then counts to b_snap.
+; Call. Framed once at boot. Return. Never; parks in b_hang.
+; Clobber. AF, BC, DE, HL.
 b_count_lp:
 
         ld a, (pair_go)
@@ -501,6 +581,10 @@ b_count_lp:
         jp z, fail_b
         ld a, 1
         ld (pair_b_ok), a
+        ld a, SH_RDY
+        call wait_sh
+        call share_prove_b
+        jr b_count_lp
 ; b_count_body. Counter body. One count per pass; snapshot at the mark.
 b_count_body:
 
@@ -558,6 +642,208 @@ b_hang_y:
 
         call yield
         jr b_hang
+
+; Share bit masks for sh_bits in the nucleus. Set once, never cleared.
+defc SH_RDY            = 0x01
+defc SH_DENY           = 0x02
+defc SH_READ           = 0x04
+defc SH_OTHR           = 0x08
+defc SH_PRIV           = 0x10
+defc SH_SRCB           = 0x20
+defc SH_BDONE          = 0x40
+defc SH_USEL           = 0x80
+
+; share_prove_b. Bank B half of the share phase. Selects the shared A:,
+; reads the held file, takes the refused write, files OTHER on the
+; shared A:, files SHARE on the private C:, reads the host marker on B:,
+; proves P: is unmounted, and selects B: back. Call. share_ready set.
+; Return. sh_bits progress set. Clobber. AF, BC, DE, HL.
+share_prove_b:
+
+        ld c, 14
+        ld e, 0
+        ld d, 0
+        call bdos_call
+        or a
+        jp nz, fail_s
+        ld hl, name_share
+        call set_fcb
+        ld c, 15
+        ld de, fcb_work
+        call bdos_call
+        inc a
+        jp z, fail_s
+        xor a
+        ld (fcb_work+32), a
+        ld c, 20
+        ld de, fcb_work
+        call bdos_call
+        or a
+        jp nz, fail_s
+        ld a, 0x11
+        call ck_rec
+        jp nz, fail_s
+        ld a, SH_READ
+        call set_sh
+        ld a, 20
+        out (PORT_MARK), a
+        ld hl, name_share
+        call set_fcb
+        ld a, 0x22
+        call fill_dma
+        xor a
+        ld (fcb_work+32), a
+        ld c, 21
+        ld de, fcb_work
+        call bdos_call
+        or a
+        jp z, fail_s
+        ld a, SH_DENY
+        call set_sh
+        ld a, 21
+        out (PORT_MARK), a
+        ld hl, name_other
+        call set_fcb
+        ld c, 22
+        ld de, fcb_work
+        call bdos_call
+        inc a
+        jp z, fail_s
+        ld a, 0x22
+        call fill_dma
+        xor a
+        ld (fcb_work+32), a
+        ld c, 21
+        ld de, fcb_work
+        call bdos_call
+        or a
+        jp nz, fail_s
+        ld c, 16
+        ld de, fcb_work
+        call bdos_call
+        inc a
+        jp z, fail_s
+        ld a, SH_OTHR
+        call set_sh
+        ld a, 22
+        out (PORT_MARK), a
+        ld c, 14
+        ld e, 2
+        ld d, 0
+        call bdos_call
+        or a
+        jp nz, fail_s
+        ld hl, name_share
+        call set_fcb
+        ld c, 22
+        ld de, fcb_work
+        call bdos_call
+        inc a
+        jp z, fail_s
+        ld a, 0x33
+        call fill_dma
+        xor a
+        ld (fcb_work+32), a
+        ld c, 21
+        ld de, fcb_work
+        call bdos_call
+        or a
+        jp nz, fail_s
+        ld c, 16
+        ld de, fcb_work
+        call bdos_call
+        inc a
+        jp z, fail_s
+        ld a, SH_PRIV
+        call set_sh
+        ld a, 23
+        out (PORT_MARK), a
+        ld c, 14
+        ld e, 1
+        ld d, 0
+        call bdos_call
+        or a
+        jp nz, fail_s
+        ld hl, name_srcb
+        call set_fcb
+        ld c, 15
+        ld de, fcb_work
+        call bdos_call
+        inc a
+        jp z, fail_s
+        xor a
+        ld (fcb_work+32), a
+        ld c, 20
+        ld de, fcb_work
+        call bdos_call
+        or a
+        jp nz, fail_s
+        ld a, 0x42
+        call ck_rec
+        jp nz, fail_s
+        ld a, SH_SRCB
+        call set_sh
+        ld a, 24
+        out (PORT_MARK), a
+; Bank B's row leaves P: unmounted. The select itself is refused.
+        ld c, 14
+        ld e, 15
+        ld d, 0
+        call bdos_call
+        cp 0xFF
+        jp nz, fail_s
+        ld a, SH_USEL
+        call set_sh
+        ld c, 14
+        ld e, 1
+        ld d, 0
+        call bdos_call
+        or a
+        jp nz, fail_s
+        ld a, SH_BDONE
+        call set_sh
+        ld a, 25
+        out (PORT_MARK), a
+        ret
+
+; A = mask. Set those sh_bits bits. One task writes at a time, so the
+; read-modify-write keeps the other task's bits. Call. A holds the
+; mask. Return. Bits set. Clobber. AF, HL.
+set_sh:
+
+        push hl
+        ld hl, sh_bits
+        or (hl)
+        ld (hl), a
+        pop hl
+        ret
+
+; A = mask. Wait until an sh_bits bit in the mask is set. Yields
+; meanwhile. Call. A holds the mask. Return. Bit set. Clobber. AF, BC.
+wait_sh:
+
+        ld c, a
+ws_lp:
+        ld a, (sh_bits)
+        and c
+        ret nz
+        push bc
+        call yield
+        pop bc
+        jr ws_lp
+
+; A = mask. Print 1 when an sh_bits bit in the mask is set, else 0.
+; Call. A holds the mask. Return. Printed. Clobber. AF, BC, DE.
+put_sh:
+
+        ld c, a
+        ld a, (sh_bits)
+        and c
+        ld a, 1
+        jr nz, ps_go
+        xor a
+ps_go:
+        jp putdec8
 
 ; task_c. Proof task C (bank 0xB0). Spins a counter; on trap_go raises
 ; the TRAP bit in ITC and warm-boots through JP 0 to prove the trap path.
@@ -648,6 +934,118 @@ fail_u:
         ld e, 'U'
 
         jp nu_fail
+; fail_s. Phase S failed (shared-file lock steps). Stops with 'S'.
+fail_s:
+        ld e, 'S'
+
+        jp nu_fail
+; fail_v. Phase V failed (host marker or letter walk). Stops with 'V'.
+fail_v:
+        ld e, 'V'
+
+        jp nu_fail
+
+; srca_prove. Prove the host marker. Opens the SRC_A file the launch
+; tool packed from the arbitrary host subdirectory and checks that its
+; record is the staged fill. Call. Task A after the console phases.
+; Return. srca_ok set. Clobber. AF, BC, DE, HL.
+srca_prove:
+
+        ld hl, name_srca
+        call set_fcb
+        ld c, 15
+        ld de, fcb_work
+        call bdos_call
+        inc a
+        jp z, fail_v
+        xor a
+        ld (fcb_work+32), a
+        ld c, 20
+        ld de, fcb_work
+        call bdos_call
+        or a
+        jp nz, fail_v
+        ld a, 0x41
+        call ck_rec
+        jp nz, fail_v
+        ld a, 30
+        out (PORT_MARK), a
+        ld a, 1
+        ld (srca_ok), a
+        ret
+
+; map16_prove. Prove all sixteen letters. Selects each drive 0 through
+; 15, makes USETST.TXT, writes one record, closes, reopens, reads it
+; back, and counts the letter. Bank A's row mounts every letter, and
+; the drive is A: again on return. Call. Task A after the console
+; phases. Return. map16_n counts 16. Clobber. AF, BC, DE, HL.
+map16_prove:
+
+        xor a
+        ld (map16_n), a
+        ld (map_drv), a
+mp_lp:
+        ld c, 14
+        ld a, (map_drv)
+        ld e, a
+        ld d, 0
+        call bdos_call
+        or a
+        jp nz, fail_v
+        ld hl, name_usetst
+        call set_fcb
+        ld c, 22
+        ld de, fcb_work
+        call bdos_call
+        inc a
+        jp z, fail_v
+        ld a, 0x5A
+        call fill_dma
+        xor a
+        ld (fcb_work+32), a
+        ld c, 21
+        ld de, fcb_work
+        call bdos_call
+        or a
+        jp nz, fail_v
+        ld c, 16
+        ld de, fcb_work
+        call bdos_call
+        inc a
+        jp z, fail_v
+        ld hl, name_usetst
+        call set_fcb
+        ld c, 15
+        ld de, fcb_work
+        call bdos_call
+        inc a
+        jp z, fail_v
+        xor a
+        ld (fcb_work+32), a
+        ld c, 20
+        ld de, fcb_work
+        call bdos_call
+        or a
+        jp nz, fail_v
+        ld a, 0x5A
+        call ck_rec
+        jp nz, fail_v
+        ld hl, map16_n
+        inc (hl)
+        ld a, (map_drv)
+        inc a
+        ld (map_drv), a
+        cp 16
+        jp c, mp_lp
+        ld c, 14
+        ld e, 0
+        ld d, 0
+        call bdos_call
+        or a
+        jp nz, fail_v
+        ld a, 31
+        out (PORT_MARK), a
+        ret
 
 ; page_prove. Prove page zero. Fires all seven RST slots, reads back the
 ; wboot vector, calls the BIOS CONST/CONIN/CONOUT entries, and calls the
@@ -1314,10 +1712,71 @@ report:
         call puts
         ld a, (com_ok)
         call putdec8
+        ld hl, s_share
+        call puts
+        ld a, (share_ok)
+        call putdec8
+        ld hl, s_deny
+        call puts
+        ld a, SH_DENY
+        call put_sh
+        ld hl, s_read
+        call puts
+        ld a, SH_READ
+        call put_sh
+        ld hl, s_othr
+        call puts
+        ld a, SH_OTHR
+        call put_sh
+        ld hl, s_priv
+        call puts
+        ld a, SH_PRIV
+        call put_sh
+        ld hl, s_miss
+        call puts
+        ld a, (miss_ok)
+        call putdec8
+        ld hl, s_usel
+        call puts
+        ld a, SH_USEL
+        call put_sh
+        ld hl, s_srca
+        call puts
+        ld a, (srca_ok)
+        call putdec8
+        ld hl, s_srcb
+        call puts
+        ld a, SH_SRCB
+        call put_sh
+        ld hl, s_map16
+        call puts
+        ld a, (map16_n)
+        call putdec8
         ld a, 10
         call putc
         ld hl, s_pass
         jp puts
+
+; puts. Print a zero-terminated string to the host port. Linked for the
+; proof stop path (nu_fail); the passing run never calls it. This copy
+; lives in the bank window (identical in every bank) so common keeps its
+; byte for sh_bits. Call. HL holds the string. Return. Z, HL past the
+; terminator. Clobber. AF.
+puts:
+
+        ld a, (hl)
+        or a
+        ret z
+        call putc
+        inc hl
+        jr puts
+
+; putc. Host-port byte out. Writes TDR0 directly (polled, no driver).
+; Call. A holds the byte. Return. Sent. Clobber. None.
+putc:
+
+        out (TDR0), a
+        ret
 
 ; puthex16. Print HL as four hex digits. Call. HL holds the value.
 ; Return. Printed. Clobber. AF, BC, HL.
@@ -1408,6 +1867,14 @@ putdec_em:
 
 fcb_work:       defs 36, 0
 saved_rec:      defs 128, 0
+; Bank-local progress. Each bank holds its own copy; cross-bank signals
+; live packed in sh_bits in the nucleus. Call. Task-local.
+; Return. Untouched by other banks.
+miss_ok:        defb 0
+srca_ok:        defb 0
+share_ok:       defb 0
+map16_n:        defb 0
+map_drv:        defb 0
 
 name_hello:     defb 'H','E','L','L','O',' ',' ',' ','T','X','T'
 name_onlyb:     defb 'O','N','L','Y','B',' ',' ',' ','T','X','T'
@@ -1417,6 +1884,11 @@ name_temp2:     defb 'T','E','M','P','2',' ',' ',' ','T','X','T'
 name_grow:      defb 'G','R','O','W',' ',' ',' ',' ','T','X','T'
 name_side:      defb 'S','I','D','E',' ',' ',' ',' ','T','X','T'
 name_gap:       defb 'G','A','P',' ',' ',' ',' ',' ','T','X','T'
+name_share:     defb 'S','H','A','R','E',' ',' ',' ','T','X','T'
+name_other:     defb 'O','T','H','E','R',' ',' ',' ','T','X','T'
+name_usetst:    defb 'U','S','E','T','S','T',' ',' ','T','X','T'
+name_srca:      defb 'S','R','C','_','A',' ',' ',' ','T','X','T'
+name_srcb:      defb 'S','R','C','_','B',' ',' ',' ','T','X','T'
 
 s_fail:         defm "FAIL "
                 defb 0
@@ -1459,6 +1931,26 @@ s_page:         defm " PAGE="
 s_trap:         defm " TRAP="
                 defb 0
 s_com:          defm " COM="
+                defb 0
+s_share:        defm " SHARE="
+                defb 0
+s_deny:         defm " DENY="
+                defb 0
+s_read:         defm " READ="
+                defb 0
+s_othr:         defm " OTHR="
+                defb 0
+s_priv:         defm " PRIV="
+                defb 0
+s_miss:         defm " MISS="
+                defb 0
+s_usel:         defm " USEL="
+                defb 0
+s_srca:         defm " SRCA="
+                defb 0
+s_srcb:         defm " SRCB="
+                defb 0
+s_map16:        defm " MAP16="
                 defb 0
 s_pass:         defb 'P','A','S','S',10,0
 

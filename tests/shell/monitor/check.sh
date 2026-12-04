@@ -107,6 +107,11 @@ need("HALT" in banner, "halt")
 need("ticks_exit=0" in err, "ticks exit")
 need("counter limit" not in err, "counter limit")
 need("  mkb n -" in banner, "help mkb")
+need("  mkcpm name" in banner, "help mkcpm")
+need("  Initialised CP/M: name" in banner, "help mkcpm done")
+need("  exists - mkcpm refused" in banner, "help mkcpm exists")
+need("  mkcpm name - usage" in banner, "help mkcpm usage")
+need("Initialised CP/M: SYS" in banner, "mkcpm tree")
 need("  rmb n -" in banner, "help rmb")
 need("  cpb s d" in banner, "help cpb")
 need("  initb n" in banner, "help initb")
@@ -220,6 +225,54 @@ if 0 in abort:
     need(abort.get(1, b"")[:8] == b"EFI PART", "abort GPT header kept")
 need(6 not in abort and 7 not in abort, "abort boot copies untouched")
 need(32 not in abort, "abort FAT untouched")
+
+# mkcpm proof: the SYS tree has all 16 letter directories with dot and
+# dotdot entries, and the letters after the first sector live on the
+# grown cluster.
+need(b"SYS        " in names, "SYS missing")
+if b"SYS        " in names and 0 in card:
+    e = names[b"SYS        "]
+    need(e[11] == 0x10, "SYS not a directory")
+    need(int.from_bytes(e[28:32], "little") == 0, "SYS size")
+    sys_lba = 32 + 2 * fatsz + (clus_of(e) - 2) * csize
+    sys_sec = card.get(sys_lba, b"")
+    need(sys_sec[:11] == b".          ", "SYS dot")
+    need(sys_sec[32:43] == b"..         ", "SYS dotdot")
+    need(sys_sec[11] == 0x10 and sys_sec[43] == 0x10, "SYS dot attr")
+    got = {}
+    for s in ents(sys_sec):
+        got[s[:11]] = s
+    # Letters after the first sector live on the grown cluster.
+    # Walk the SYS chain for the full A-P set.
+    import struct as _st
+    chain = [clus_of(e)]
+    seen = {clus_of(e)}
+    while True:
+        _off = chain[-1] * 4
+        _sec = card.get(32 + _off // 512, b"")
+        _nxt = _st.unpack("<I", _sec[_off % 512:_off % 512 + 4])[0]
+        _nxt &= 0x0FFFFFFF
+        if _nxt < 2 or _nxt >= 0x0FFFFFF8 or _nxt in seen:
+            break
+        seen.add(_nxt)
+        chain.append(_nxt)
+        _sec = card.get(32 + 2 * fatsz + (_nxt - 2) * csize, b"")
+        for s in ents(_sec):
+            got[s[:11]] = s
+    for i in range(16):
+        letter = bytes([0x41 + i]) + b"          "
+        need(letter in got, f"letter {chr(0x41 + i)} missing")
+        if letter in got:
+            le = got[letter]
+            need(le[11] == 0x10, f"letter {chr(0x41 + i)} not a directory")
+            need(int.from_bytes(le[28:32], "little") == 0,
+                 f"letter {chr(0x41 + i)} size")
+            llba = 32 + 2 * fatsz + (clus_of(le) - 2) * csize
+            lsec = card.get(llba, b"")
+            need(lsec[:11] == b".          ",
+                 f"letter {chr(0x41 + i)} dot")
+            need(lsec[32:43] == b"..         ",
+                 f"letter {chr(0x41 + i)} dotdot")
 
 if fail:
     print("FAIL")

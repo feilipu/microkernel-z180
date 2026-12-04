@@ -480,26 +480,6 @@ dma_wait:
         jr nz, dma_wait
         ret
 
-; puts. Print a zero-terminated string to the host port. Linked for the
-; proof stop path (nu_fail); the passing run never calls it.
-; Call. HL holds the string. Return. Z, HL past the terminator.
-; Clobber. AF.
-puts:
-
-        ld a, (hl)
-        or a
-        ret z
-        call putc
-        inc hl
-        jr puts
-
-; putc. Host-port byte out. Writes TDR0 directly (polled, no driver).
-; Call. A holds the byte. Return. Sent. Clobber. None.
-putc:
-
-        out (TDR0), a
-        ret
-
 ; proof_done. Proof end. Disables interrupts and halts. The ticks run
 ; stops at this address (-end proof_done). Call. Proof complete.
 ; Return. Never.
@@ -549,6 +529,13 @@ a_n:            defw 0
 hello_rc:       defb 0
 copy_rc:        defb 0
 wait_mask:      defb 0
+; sh_bits. Packed share-phase bits. Bit 0 share_ready, bit 1 deny_ok,
+; bit 2 read_ok, bit 3 other_ok, bit 4 priv_ok, bit 5 srcb_ok,
+; bit 6 sh_b_done, bit 7 usel_ok. Set once, never cleared. It lives
+; here, not beside svc_arg: the syscall entry stores DE there, so the
+; caller's D would rewrite it on every call. Bit set and wait helpers
+; are task-side, in src/cpm/tasks.asm.
+sh_bits:        defb 0
 
 common_code_end:
 

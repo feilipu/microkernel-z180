@@ -999,3 +999,430 @@ ls_capr:
 ls_none:
         scf
         ret
+
+; Make the name11 drive tree. Creates the named directory in the root
+; and A through P subdirectories inside it, one cluster each with dot
+; entries. A rerun with the same name is refused. Call. Name packed,
+; volume mounted. Return. Carry set with the tree made. Clobber. AF,
+; BC, DE, HL.
+mk_cpm_tree:
+
+        call dir_find
+        jp c, mk_refuse
+        ld hl, 0
+        ld (dir_i), hl
+; mk_pscan. Parent slot scan. First empty root slot wins.
+mk_pscan:
+
+        call dir_load
+        jp nc, mk_refuse
+        ld a, (dirent)
+        or a
+        jr z, mk_pslot
+        cp 0xE5
+        jr z, mk_pslot
+        ld hl, (dir_i)
+        inc hl
+        ld (dir_i), hl
+        jr mk_pscan
+; mk_pslot. Parent slot. Allocates the parent cluster. The allocator
+; scans from the clus_next hint, so no hint is staged here.
+mk_pslot:
+
+        call alloc_clus
+        jp nc, mk_refuse
+        ld hl, mk_save
+        ld de, clus
+        call u32_copy
+        ld hl, dirent
+        ld de, name11
+        ld b, 11
+        call mk_namecp
+        ld hl, dirent
+        call mk_setdir
+        call dir_store
+        jp nc, mk_refuse
+        ld hl, mk_parent
+        ld de, clus
+        call u32_copy
+        ld hl, mk_dotpar
+        ld de, const0
+        call u32_copy
+        call mk_initdir
+        jp nc, mk_refuse
+        ld hl, mk_clu
+        ld de, mk_parent
+        call u32_copy
+        xor a
+        ld (mk_sec), a
+        ld a, 2
+        ld (mk_slot), a
+        ld a, 'A'
+        ld (mk_letter), a
+; mk_llp. Letter loop. One subdirectory per drive letter.
+mk_llp:
+
+        call mk_letter_sub
+        jp nc, mk_refuse
+        ld a, (mk_letter)
+        inc a
+        ld (mk_letter), a
+        cp 'P'+1
+        jp c, mk_llp
+        scf
+        ret
+; mk_refuse. Refused. Returns clear.
+mk_refuse:
+
+        or a
+        ret
+
+; Make one letter subdirectory inside the parent. Call. mk_letter holds
+; the drive letter. Return. Carry set with the letter made.
+; Clobber. AF, BC, DE, HL.
+mk_letter_sub:
+
+        push hl
+        push de
+        push bc
+        ld hl, mk_name
+        ld b, 11
+        ld a, 0x20
+; mk_nsp. Name space fill. Pads the 11 bytes.
+mk_nsp:
+
+        ld (hl), a
+        inc hl
+        djnz mk_nsp
+        ld a, (mk_letter)
+        ld (mk_name), a
+        call alloc_clus
+        jp nc, mk_ls_x
+        ld hl, mk_save
+        ld de, clus
+        call u32_copy
+        ld hl, dirent
+        ld de, mk_name
+        ld b, 11
+        call mk_namecp
+        ld hl, dirent
+        call mk_setdir
+        call mk_append
+        jp nc, mk_ls_x
+        ld hl, mk_dotpar
+        ld de, mk_parent
+        call u32_copy
+        call mk_initdir
+        jp nc, mk_ls_x
+; mk_ls_x. Letter done. Returns the init result.
+mk_ls_x:
+
+        pop bc
+        pop de
+        pop hl
+        ret
+
+; Append one directory entry to the parent chain at the cursor.
+; Grows the chain with a fresh zeroed cluster when the cursor runs past
+; the end. Call. dirent staged, cursor initialised. Return. Carry set
+; with the entry written and the cursor past it. Clobber. AF, BC, DE, HL.
+mk_append:
+
+; mk_apld. Sector load. Loads the cursor sector.
+mk_apld:
+
+        call mk_secload
+        jp nc, mk_ap_x
+; mk_apsl. Slot loop. First empty slot at or past the cursor wins.
+mk_apsl:
+
+        ld hl, mk_slot
+        ld a, (hl)
+        cp 16
+        jp nc, mk_apfull
+        ld l, a
+        ld h, 0
+        add hl, hl
+        add hl, hl
+        add hl, hl
+        add hl, hl
+        add hl, hl
+        ld de, secbuf
+        add hl, de
+        ld a, (hl)
+        or a
+        jr z, mk_aphit
+        cp 0xE5
+        jr z, mk_aphit
+        ld hl, mk_slot
+        inc (hl)
+        jr mk_apsl
+; mk_aphit. Slot hit. Patches the entry and advances the cursor.
+mk_aphit:
+
+        ex de, hl
+        ld hl, dirent
+        ld bc, 32
+        ldir
+        call sd_write
+        jp nc, mk_ap_x
+        ld hl, mk_slot
+        inc (hl)
+        scf
+; mk_ap_x. Append done. Returns the write.
+mk_ap_x:
+
+        ret
+; mk_apfull. Sector full. Steps to the next sector or cluster.
+mk_apfull:
+
+        xor a
+        ld (mk_slot), a
+        ld a, (mk_sec)
+        inc a
+        ld (mk_sec), a
+        ld hl, vol_csize
+        cp (hl)
+        jp c, mk_apld
+        xor a
+        ld (mk_sec), a
+        call mk_apnext
+        jp nc, mk_ap_x
+        jp mk_apld
+; mk_apnext. Next cluster. Follows the chain, growing it with a fresh
+; zeroed cluster on end-of-chain. Call. Cursor at end. Return. Carry
+; set with mk_clu advanced. Clobber. AF, BC, DE, HL.
+mk_apnext:
+
+        ld hl, clus
+        ld de, mk_clu
+        call u32_copy
+        call fat_get
+        jp nc, mk_ap_x
+        ld a, (fatent)
+        cp 0xFF
+        jr nz, mk_aphave
+        ld a, (fatent+1)
+        cp 0xFF
+        jr nz, mk_aphave
+        ld a, (fatent+2)
+        cp 0xFF
+        jr nz, mk_aphave
+        ld a, (fatent+3)
+        cp 0x0F
+        jr nz, mk_aphave
+        call alloc_clus
+        jp nc, mk_ap_x
+        ld hl, fatent
+        ld de, clus
+        call u32_copy
+        ld hl, clus
+        ld de, mk_clu
+        call u32_copy
+        call fat_put
+        jp nc, mk_ap_x
+        ld hl, mk_clu
+        ld de, fatent
+        call u32_copy
+        ld hl, clus
+        ld de, fatent
+        call u32_copy
+        jp mk_apzero
+; mk_aphave. Chain continues. Advances into it.
+mk_aphave:
+
+        ld hl, mk_clu
+        ld de, fatent
+        call u32_copy
+        jp mk_apld
+; mk_apzero. Zero the new cluster, then take it.
+mk_apzero:
+
+        call clus_lba
+        jp nc, mk_ap_x
+        ld a, (vol_csize)
+        ld b, a
+; mk_apzlp. Zero loop. One zeroed sector per pass.
+mk_apzlp:
+
+        push bc
+        call sec_zero
+        call sd_write
+        pop bc
+        ret nc
+        ld hl, lba
+        call u32_inc
+        djnz mk_apzlp
+        scf
+        ret
+
+; Load the cursor sector. Call. mk_clu and mk_sec staged. Return.
+; secbuf holds the sector. Clobber. AF, BC, DE, HL.
+mk_secload:
+
+        ld hl, clus
+        ld de, mk_clu
+        call u32_copy
+        call clus_lba
+        ret nc
+        ld a, (mk_sec)
+        or a
+        jr z, mk_sl_rd
+        ld b, a
+        ld hl, lba
+; mk_sl_adv. Sector advance. Steps to the cursor sector.
+mk_sl_adv:
+
+        call u32_inc
+        djnz mk_sl_adv
+; mk_sl_rd. Sector read. Reads the cursor sector.
+mk_sl_rd:
+
+        call sd_read
+        ret
+
+; Initialise the saved letter cluster: zero its sectors, then write
+; the dot entries with the mk_dotpar parent. Call. mk_save holds the
+; new cluster. Return. Initialised. Clobber. AF, BC, DE, HL.
+mk_initdir:
+
+        ld hl, clus
+        ld de, mk_save
+        call u32_copy
+        call clus_lba
+        ret nc
+        ld a, (vol_csize)
+        ld b, a
+; mk_zlp. Sector zero loop. One zeroed sector per pass.
+mk_zlp:
+
+        push bc
+        call sec_zero
+        call sd_write
+        pop bc
+        ret nc
+        ld hl, lba
+        call u32_inc
+        djnz mk_zlp
+        call clus_lba
+        ret nc
+        call sd_read
+        ret nc
+        ld hl, mk_dc
+        ld de, clus
+        call u32_copy
+        ld hl, secbuf
+        ld a, '.'
+        call mk_dot
+        ld hl, mk_dc
+        ld de, mk_dotpar
+        call u32_copy
+        ld hl, secbuf+32
+        ld a, '.'
+        call mk_dot
+        ld hl, secbuf+33
+        ld a, '.'
+        ld (hl), a
+        call sd_write
+        ret
+
+; Write one dot entry at HL with the mk_dc cluster. Name, attribute,
+; and both cluster words are stored; the caller patches the second dot
+; for dotdot. Call. HL holds the entry, A holds '.'. Return. Written.
+; Clobber. AF, BC, DE, HL.
+mk_dot:
+
+        ld (hl), a
+        inc hl
+        ld b, 10
+        ld a, 0x20
+; mk_dsp. Dot space fill. Pads the name.
+mk_dsp:
+
+        ld (hl), a
+        inc hl
+        djnz mk_dsp
+        ld (hl), 0x10
+        inc hl
+        xor a
+        ld b, 8
+; mk_dz. Dot middle fill. Clears bytes 12 through 19.
+mk_dz:
+
+        ld (hl), a
+        inc hl
+        djnz mk_dz
+        ld a, (mk_dc+2)
+        ld (hl), a
+        inc hl
+        ld a, (mk_dc+3)
+        ld (hl), a
+        inc hl
+        xor a
+        ld (hl), a
+        inc hl
+        ld (hl), a
+        inc hl
+        ld (hl), a
+        inc hl
+        ld (hl), a
+        inc hl
+        ld a, (mk_dc)
+        ld (hl), a
+        inc hl
+        ld a, (mk_dc+1)
+        ld (hl), a
+        ret
+
+; Copy 11 name bytes. Call. HL holds dirent, DE the name.
+; Return. Copied. Clobber. AF, BC, DE, HL.
+mk_namecp:
+
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        djnz mk_namecp
+        ret
+
+; Finish a subdirectory entry at HL: attribute directory, both cluster
+; words from clus, size zero. The name is already staged. Call. HL holds
+; the entry start. Return. Finished. Clobber. AF, DE, HL.
+mk_setdir:
+
+        push hl
+        ld de, 11
+        add hl, de
+        ld (hl), 0x10
+        inc hl
+        xor a
+        ld b, 14
+; mk_szl. Entry zero fill. Clears bytes 12 through 25.
+mk_szl:
+
+        ld (hl), a
+        inc hl
+        djnz mk_szl
+        ld a, (clus)
+        ld (hl), a
+        inc hl
+        ld a, (clus+1)
+        ld (hl), a
+        inc hl
+        xor a
+        ld (hl), a
+        inc hl
+        ld (hl), a
+        inc hl
+        ld (hl), a
+        inc hl
+        ld (hl), a
+        pop hl
+        ld de, 20
+        add hl, de
+        ld a, (clus+2)
+        ld (hl), a
+        inc hl
+        ld a, (clus+3)
+        ld (hl), a
+        ret

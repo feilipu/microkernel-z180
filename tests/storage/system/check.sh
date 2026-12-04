@@ -42,7 +42,23 @@ rm -f "$PROOF/banner.txt" "$PROOF/ticks.err" "$PROOF/host-io.txt" \
     "$PROOF/tx0.bin" "$PROOF/tx1.bin" \
     "$PROOF/progress.txt" "$BUILD/asm.err" "$BUILD/size.err"
 
-python3 "$REPO/tests/fixtures/mkfat_system.py" "$PROOF/fat16.bin"
+# Launch content from an arbitrary host subdirectory. The marker files
+# below are packed into the letter directories by tools/mkfat_map.py;
+# the proof reads them back to prove host-subdirectory sourcing.
+rm -rf "$PROOF/cpm-src"
+mkdir -p "$PROOF/cpm-src"/A "$PROOF/cpm-src"/B "$PROOF/cpm-src"/D \
+    "$PROOF/cpm-src"/E
+python3 - "$PROOF/cpm-src" << 'PY'
+import pathlib
+src = pathlib.Path(__import__("sys").argv[1])
+(src / "A" / "SRC_A.TXT").write_bytes(bytes([0x41]) * 128)
+(src / "B" / "SRC_B.TXT").write_bytes(bytes([0x42]) * 128)
+(src / "D" / "HELLO.TXT").write_bytes(bytes([0x44 + (i % 16) for i in range(64)]))
+(src / "E" / "MARK_E.TXT").write_bytes(bytes([0x45]) * 300)
+PY
+
+python3 "$REPO/tests/fixtures/mkfat_system.py" "$PROOF/fat16.bin" \
+    --src "$PROOF/cpm-src"
 python3 "$REPO/tools/adapt/drives_consoles.py" "$BUILD"
 if [ -e "$BUILD/fatfs.inc" ] || [ -e "$BUILD/fatbss.inc" ] || \
    [ -e "$BUILD/sdio.inc" ] || [ -e "$BUILD/diskio_sd.c" ] || \
@@ -236,6 +252,7 @@ need(ioint("DISK_READS") > 0, f"DISK_READS {io.get('DISK_READS')}")
 need(ioint("DISK_WRITES") > 0, f"DISK_WRITES {io.get('DISK_WRITES')}")
 need(ioint("INJECTED") == 1, f"INJECTED {io.get('INJECTED')}")
 need(ioint("WAIT_MASK") == 3, f"WAIT_MASK {io.get('WAIT_MASK')}")
+need(ioint("MARK") == 31, f"MARK {io.get('MARK')}")
 need(ioint("FLOOD") > 0, f"FLOOD {io.get('FLOOD')}")
 
 lines = [ln for ln in banner.splitlines() if ln != ""]
@@ -280,6 +297,21 @@ need(merged.get("OVF") == "1", f"OVF {merged.get('OVF')}")
 need(merged.get("PAGE") == "1", f"PAGE {merged.get('PAGE')}")
 need(merged.get("TRAP") == "1", f"TRAP {merged.get('TRAP')}")
 need(merged.get("COM") == "1", f"COM {merged.get('COM')}")
+need(merged.get("SHARE") == "1", f"SHARE {merged.get('SHARE')}")
+need(merged.get("DENY") == "1", f"DENY {merged.get('DENY')}")
+need(merged.get("READ") == "1", f"READ {merged.get('READ')}")
+need(merged.get("OTHR") == "1", f"OTHR {merged.get('OTHR')}")
+need(merged.get("PRIV") == "1", f"PRIV {merged.get('PRIV')}")
+need(merged.get("MISS") == "1", f"MISS {merged.get('MISS')}")
+need(merged.get("USEL") == "1", f"USEL {merged.get('USEL')}")
+need(merged.get("SRCA") == "1", f"SRCA {merged.get('SRCA')}")
+need(merged.get("SRCB") == "1", f"SRCB {merged.get('SRCB')}")
+try:
+    map16 = int(merged.get("MAP16", "-1"))
+except ValueError:
+    map16 = -1
+    need(False, f"MAP16 {merged.get('MAP16')}")
+need(map16 == 16, f"MAP16 {merged.get('MAP16')}")
 need(io.get("CNTLB1") == "01", f"CNTLB1 {io.get('CNTLB1')}")
 # z88dk-ticks zeroes its counter when PC hits the start address.
 # COM ends at jp 0, so the banner's last number is only that tail.

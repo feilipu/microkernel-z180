@@ -1367,6 +1367,9 @@ asci1_rx_wake:  defb 0
 svc_slot:       defb 0
 svc_port:       defb 0
 svc_arg:        defb 0
+; D-sink. The syscall entry stores DE at svc_arg, so the caller's D
+; lands here. It must stay a plain pad: anything named here is
+; rewritten by every syscall.
                 defb 0
 
 write_hits:     defb 0
