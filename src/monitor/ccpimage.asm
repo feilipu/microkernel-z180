@@ -43,7 +43,10 @@ defc __Exit         = mon_break
         SECTION rodata_lib
         ORG 0xE000
 
-        INCLUDE "../../../CPM-IDE/common/cpm22ccp.asm"
+        ; Resolved through the build's include path (-I$(CPM_IDE)/common),
+        ; so no checkout-relative path is baked in here. The file is the
+        ; CPM-IDE CP/M 2.2 CCP, unchanged.
+        INCLUDE "cpm22ccp.asm"
 
 ; Console BDOS. Disk calls return "not found". Function 0 reloads the CCP.
 ; bdos. Shell CCP BDOS. Implements the calls HELLO.COM and SPIN.COM need:

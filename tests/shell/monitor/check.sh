@@ -32,12 +32,15 @@ PROOF_ROOT="${PROOF_ROOT:-$BUILD_ROOT/proofs}"
 BUILD="$BUILD_ROOT/images/monitor"
 PROOF="$PROOF_ROOT/shell-monitor"
 TICKS=z88dk-ticks
+# Reference checkout of CPM-IDE (CP/M 2.2 CCP source). Override for a
+# different layout: CPM_IDE=/path/to/CPM-IDE. Same pattern as Z88DK.
+CPM_IDE="${CPM_IDE:-/home/phillip/src/CPM-IDE}"
 
 mkdir -p "$BUILD" "$PROOF"
 rm -f "$PROOF/banner.txt" "$PROOF/ticks.err" "$PROOF/card.bin" "$BUILD/asm.err"
 
 rm -f "$BUILD"/monitor.bin "$BUILD"/monitor_*.bin
-( cd "$ROOT" && z88dk-z80asm -mz180 -b -m -s -I. -I../boot -O"$BUILD" monitor.asm ) 2>"$BUILD/asm.err"
+( cd "$ROOT" && z88dk-z80asm -mz180 -b -m -s -I. -I../boot -I"$CPM_IDE/common" -O"$BUILD" monitor.asm ) 2>"$BUILD/asm.err"
 if [ -s "$BUILD/asm.err" ]; then
     echo "assembler warnings or errors:" >&2
     cat "$BUILD/asm.err" >&2
