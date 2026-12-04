@@ -129,6 +129,7 @@ s_help_head:
         defm "  disk - show card sectors and bytes", 10
         defm "  cpm - enter ROM CCP in bank 7", 10
         defm "  format yes - cold-format SD as FAT32", 10
+        defm "  GPT card - retype yes to confirm the erase", 10
         defm "  xget name - receive root file by XMODEM-128", 10
         defm "  banks - list banks 1-7 as W warm or C cold", 10
         defm "  halt - print HALT and stop", 10
@@ -144,6 +145,8 @@ s_help_head:
         defm "  cold page - initb refused, byte 0 not C3", 10
         defm "  Bank 0 refused - bank 0 is shell flash", 10
         defm "  FAT32 - format done", 10
+        defm "  GPT protective MBR - erase warning, retype", 10
+        defm "  format aborted - retype refused, card kept", 10
         defm "  CP/M - entering CCP in bank 7", 10
         defm "  format yes - usage, second word must be yes", 10
         defm "  no disk - card missing or not ready", 10
@@ -191,7 +194,7 @@ s_fmt:
 s_cpm:
         defm "CP/M", 10, 0
 s_nofmt:
-        defm "format yes (superfloppy; erases GPT)", 10, 0
+        defm "format yes (superfloppy; GPT retypes yes)", 10, 0
 s_nodisk:
         defm "no disk", 10, 0
 s_wait:
@@ -208,6 +211,12 @@ s_can:
         defm "cancelled", 10, 0
 s_loaded:
         defm "Loaded ", 0
+s_gpthaz:
+        defm "GPT protective MBR. Format erases the partition table.", 10, 0
+s_gptask:
+        defm "Retype yes to format. Any other line aborts.", 10, 0
+s_fmtno:
+        defm "format aborted", 10, 0
 
 ; putc. Polled ASCI0 byte out. Saves AF, waits for TDRE, writes TDR0.
 ; Call. A holds the byte. Return. Sent. Clobber. AF.
@@ -1151,7 +1160,9 @@ do_cpm:
         jp ccp_warm
 
 ; do_format. format command. Formats the card FAT32 on 'format yes'; bare
-; 'format' prints the usage text. Call. Shell. Return. Formatted.
+; 'format' prints the usage text. A protective-MBR card runs the fmt_guard
+; retype gate before any write; a refused gate prints its reason line and
+; returns with the card untouched. Call. Shell. Return. Formatted.
 do_format:
 
         ld hl, line
@@ -1164,15 +1175,21 @@ do_format:
         jp nc, fmt_nd
         call sd_capacity
         jp nc, fmt_nd
+        call fmt_guard
+        jp nc, fmt_gate
         call format_go
         jp nc, fmt_nd
         ld hl, s_fmt
         jp put_str
-; fmt_nd. Format refused. The word was not 'yes'.
+; fmt_nd. Format refused. The card was missing or not ready.
 fmt_nd:
 
         ld hl, s_nodisk
         jp put_str
+; fmt_gate. Gate refused. fmt_guard already printed the reason line.
+fmt_gate:
+
+        ret
 ; fmt_usage. Format usage. Prints the confirmation text.
 fmt_usage:
 

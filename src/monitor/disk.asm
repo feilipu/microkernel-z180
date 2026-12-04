@@ -31,6 +31,7 @@
 ;   sd_cmd / sd_acmd41 - command frames.
 ;   sd_init / sd_capacity - init sequence and CSD size.
 ;   disk_show / disk_fs - geometry report and cold FAT32 mount.
+;   fmt_guard - protective-MBR retype gate ahead of format_go.
 
 ; mir_nib. Nibble mirror. Bit-reverses the low nibble of A. Call. A set.
 ; Return. A mirrored. Clobber. AF.
@@ -1394,6 +1395,58 @@ fat_head:
         ld (hl), 0xFF
         inc hl
         ld (hl), 0x0F
+        ret
+
+; fmt_guard. GPT format gate. The superfloppy write in format_go lands on
+; LBA 0, so a card with a protective MBR loses its partition table. Read
+; LBA 0 first and scan the four primary slots for $EE, the same any-slot
+; rule as the dfs_ee mount gate. A hit prints the hazard and demands the
+; volunteered word retyped on the console; an empty or mismatched line
+; aborts with no write run. No protective entry formats without asking.
+; An unreadable sector 0 also aborts; the layout stayed unproven.
+; Call. card_ok set, totsec filled. Return. C to format, NC when refused
+; and the reason line is already printed. Clobber. AF, BC, DE, HL.
+fmt_guard:
+        ld hl, const0
+        call lba_load
+        call sd_read
+        jr nc, fg_nod
+        ld hl, secbuf+450
+        ld b, 4
+fg_ee:
+        ld a, (hl)
+        cp 0xEE
+        jr z, fg_haz
+        ld de, 16
+        add hl, de
+        djnz fg_ee
+        scf
+        ret
+; fg_haz. Hazard print. Ask once; the retyped line decides.
+fg_haz:
+        ld hl, s_gpthaz
+        call put_str
+        ld hl, s_gptask
+        call put_str
+        call getline
+        ld hl, line
+        call skip_sp
+        ld de, s_yes
+        call cmd_is
+        jr nz, fg_no
+        scf
+        ret
+; fg_no. Retype refused. Aborts with the card untouched.
+fg_no:
+        ld hl, s_fmtno
+        call put_str
+        or a
+        ret
+; fg_nod. Sector 0 unreadable. Refuses for want of a layout verdict.
+fg_nod:
+        ld hl, s_nodisk
+        call put_str
+        or a
         ret
 
 ; Format. card_ok must already be set and totsec filled.

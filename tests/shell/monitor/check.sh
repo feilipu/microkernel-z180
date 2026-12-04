@@ -37,7 +37,7 @@ TICKS=z88dk-ticks
 CPM_IDE="${CPM_IDE:-/home/phillip/src/CPM-IDE}"
 
 mkdir -p "$BUILD" "$PROOF"
-rm -f "$PROOF/banner.txt" "$PROOF/ticks.err" "$PROOF/card.bin" "$BUILD/asm.err"
+rm -f "$PROOF/banner.txt" "$PROOF/ticks.err" "$PROOF/card.bin" "$PROOF/card.bin.abort" "$BUILD/asm.err"
 
 rm -f "$BUILD"/monitor.bin "$BUILD"/monitor_*.bin
 ( cd "$ROOT" && z88dk-z80asm -mz180 -b -m -s -I. -I../boot -I"$CPM_IDE/common" -O"$BUILD" monitor.asm ) 2>"$BUILD/asm.err"
@@ -83,6 +83,12 @@ need(b"\xED\x7B\x35\x00" in blob, "stack at 0035")
 need("Initialised Bank: 7" in banner, "mkb 7")
 need("C3 " in banner, "page0 JP")
 need("FAT32" in banner, "format")
+need("  GPT card -" in banner, "help gpt gate")
+need("  GPT protective MBR -" in banner, "help gpt warning")
+need("  format aborted -" in banner, "help gpt abort")
+need(banner.count("\nGPT protective MBR.") == 3, "gpt hazard lines")
+need(banner.count("\nRetype yes to format") == 3, "gpt retype asks")
+need(banner.count("\nformat aborted\n") == 2, "gpt abort lines")
 need("\nno disk\n" not in banner, "disk error")
 need("\nCold bank\n" not in banner, "cold")
 need("\ntimeout\n" not in banner, "xmodem timeout")
@@ -200,6 +206,20 @@ if b"RET     COM" in names and 0 in card:
     lba = 32 + 2 * fatsz + (clus_of(e) - 2) * csize
     body = card.get(lba, b"")
     need(body[:1] == b"\xC9", "RET bytes")
+
+# Gate proof: the card dump taken at the last refused retype. Two aborted
+# 'format yes' runs preceded it, so LBA 0 must still carry the protective
+# MBR and none of the format's boot, FSInfo, or FAT writes may appear.
+abort = load_card(pathlib.Path(str(card_path) + ".abort"))
+need(bool(abort), "abort card dump missing")
+if 0 in abort:
+    m = abort[0]
+    need(m[450] == 0x0C and m[466] == 0xEE, "abort protective slots kept")
+    need(m[510:512] == b"\x55\xAA", "abort MBR signature")
+    need(m[82:90] != b"FAT32   ", "abort LBA 0 is not the VBR")
+    need(abort.get(1, b"")[:8] == b"EFI PART", "abort GPT header kept")
+need(6 not in abort and 7 not in abort, "abort boot copies untouched")
+need(32 not in abort, "abort FAT untouched")
 
 if fail:
     print("FAIL")

@@ -54,7 +54,10 @@ local script = {
     "disk",
     "help",
     "banks",
-    "format yes",
+    "format yes",   -- GPT card: empty retype line aborts
+    "format yes",   -- GPT card: mistyped retype line aborts
+    "format yes",   -- GPT card: retyped yes proceeds
+    "format yes",   -- superfloppy now: formats without asking
     "xget HELLO.COM",
     "xget SPIN.COM",
     "xget HELLO.COM",
@@ -73,6 +76,8 @@ local script = {
     "halt",
 }
 local script_i = 1
+local gpt_answers = { "", "no", "yes" }
+local gpt_ask = 0
 local xgot = 0
 local cpm_stage = 0
 local xstate = "idle"
@@ -234,9 +239,69 @@ local function card_byte(mosi)
     return 0xFF
 end
 
+local function dump_card_to(path)
+    if path == nil or path == "" then
+        return
+    end
+    local f = io.open(path, "wb")
+    if f == nil then
+        return
+    end
+    local keys = {}
+    for k in pairs(sectors) do
+        keys[#keys + 1] = k
+    end
+    table.sort(keys)
+    for _, k in ipairs(keys) do
+        local b0 = k & 255
+        local b1 = (k >> 8) & 255
+        local b2 = (k >> 16) & 255
+        local b3 = (k >> 24) & 255
+        f:write(string.char(b0, b1, b2, b3))
+        f:write(sectors[k])
+    end
+    f:close()
+end
+
+local function dump_card()
+    dump_card_to(os.getenv("MK_MON_CARD"))
+end
+
+-- Card state at the last refused retype. Proves the aborted gate left the
+-- sector writes absent; the confirming format only runs after this dump.
+local function dump_card_abort()
+    local base = os.getenv("MK_MON_CARD")
+    if base == nil or base == "" then
+        return
+    end
+    dump_card_to(base .. ".abort")
+end
+
+local function tail_is(s)
+    local n = #tx
+    local m = #s
+    if n < m then
+        return false
+    end
+    for i = 1, m do
+        if tx[n - m + i] ~= string.byte(s, i) then
+            return false
+        end
+    end
+    return true
+end
+
 local function note_tx(value)
     tx[#tx + 1] = value
     local n = #tx
+    if value == 10 then
+        if tail_is("aborts.\n") then
+            gpt_ask = gpt_ask + 1
+            queue_line(gpt_answers[gpt_ask] or "")
+        elseif tail_is("format aborted\n") then
+            dump_card_abort()
+        end
+    end
     if value == 0x15 and (xstate == "idle" or xstate == "need") then
         local pkts = { hello_pkt, spin_pkt, hello_pkt, ret_pkt }
         local pkt = pkts[xgot + 1] or hello_pkt
@@ -275,31 +340,6 @@ local function note_tx(value)
             queue_line(line)
         end
     end
-end
-
-local function dump_card()
-    local path = os.getenv("MK_MON_CARD")
-    if path == nil or path == "" then
-        return
-    end
-    local f = io.open(path, "wb")
-    if f == nil then
-        return
-    end
-    local keys = {}
-    for k in pairs(sectors) do
-        keys[#keys + 1] = k
-    end
-    table.sort(keys)
-    for _, k in ipairs(keys) do
-        local b0 = k & 255
-        local b1 = (k >> 8) & 255
-        local b2 = (k >> 16) & 255
-        local b3 = (k >> 24) & 255
-        f:write(string.char(b0, b1, b2, b3))
-        f:write(sectors[k])
-    end
-    f:close()
 end
 
 function io_out(port, value, cycles)
