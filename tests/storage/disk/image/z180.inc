@@ -162,6 +162,10 @@ defc PORT_HOLD          = 0x21
 defc PORT_PHASE         = 0x22
 defc PORT_STOP          = 0x23
 defc PORT_BANNER        = 0x28
+; Mount-probe select for the GPT hostile vectors. The model reads
+; MK_DISK_GPT_PROBE: 0 serves the FAT16 card on the default path,
+; nonzero reports the mount L/FS and stops (stage disk.asm disk_probe).
+defc PORT_GPT_PROBE     = 0x29
 
 ; 1 start of the card wait, 2 end of it, 3 start of the named read,
 ; 4 end of the named read. The model records cycles and bytes.

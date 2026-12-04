@@ -103,7 +103,7 @@ A span's payload is the first `payload` bytes of its slot. The rest of the slot 
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | reset | 0x00000 | 0x10000 | 0x10000 | 0x0FF3 | 0x00020FF3 | 0x00020FF3 | span | build/images/boot-smoke/smoke.bin |
 | loader | 0x10000 | 0x10000 | 0x0F69B | 0x9720 | 0x00029720 | 0x000BF2BB | span | build/images/boot-loader/loader.bin |
-| system | 0x20000 | 0x10000 | 0x10000 | 0x4FF8 | 0x001D4FF8 | 0x001D4FF8 | span | build/images/system/system.bin |
+| system | 0x20000 | 0x10000 | 0x10000 | 0x9BA0 | 0x001C9BA0 | 0x001C9BA0 | span | build/images/system/system.bin |
 | app0 | 0x30000 | 0x10000 | 0x00033 | 0x0EA2 | 0x00000EA2 | 0x00FEDBD5 | span | build/images/boot-loader/loader.bin app_image |
 | app1 | 0x40000 | 0x10000 | 0x00000 | 0x0000 | 0x00000000 | 0x00FF0000 | span | erased 0xFF |
 | app2 | 0x50000 | 0x10000 | 0x00000 | 0x0000 | 0x00000000 | 0x00FF0000 | span | erased 0xFF |
@@ -112,8 +112,8 @@ A span's payload is the first `payload` bytes of its slot. The rest of the slot 
 | ldapp | 0x11004 | 0x00000 | 0x00033 | 0x0EA2 | 0x00000EA2 | 0x00000000 | slice | build/images/boot-loader/loader.bin app_image |
 | hole | 0x11037 | 0x00000 | 0x0DFC9 | 0x0000 | 0x00000000 | 0x00000000 | slice | section_image zero fill |
 | copier | 0x1F000 | 0x00000 | 0x0069B | 0x0648 | 0x00020648 | 0x00000000 | slice | build/images/boot-loader/loader.bin loader_main |
-| body_sum32 | 0x05262E7B |
-| sha256 | 89f4b2c50961a16f27d9e50d2e61803eddd70aaba13cfa5dcb5eac68dc6f51a3 |
+| body_sum32 | 0x05257A23 |
+| sha256 | 84dc024b67ffb786b1ab3276cebeafcc06f7e7d10b0569da71bfc6990dd9946b |
 <!-- END ROM RECORDS -->
 
 ## What is not in the ROM

@@ -275,3 +275,66 @@ print(f"WAIT_CYCLES={wait} expect={expect}")
 print(f"READ_BYTES={io.get('READ_BYTES')} FLOOD={io.get('FLOOD')} OVRN0={io.get('HOST_OVRN0')} RTS={io.get('RTS')}")
 print(f"banner: {body[-3:]!r}")
 PY
+
+# GPT hostile vectors (Phase B). Each vector image mounts mount-only
+# (MK_DISK_GPT_PROBE=1): the stage thread reports GPTRC/FS and stops,
+# so a 13 miss is banner content, not a server failure. Shapes mirror
+# upstream test/suites/minifat/test_minifat.c; lba2048 pins the
+# real-card first-partition alignment neither suite had.
+VECTORS="oob-end:0D:00 edge:0D:00 max28:0D:00 bigclus:0D:00 volend:0D:00 volend-after-bigclus:0D:00 array-err:0D:00 ee-slot2:00:01 count256:00:01 lba2048:00:01"
+for spec in $VECTORS; do
+    name=${spec%%:*}
+    rest=${spec#*:}
+    expect_rc=${rest%%:*}
+    expect_fs=${rest##*:}
+    img="$PROOF/gpt-$name.bin"
+    vdir="$PROOF/gpt-$name"
+    mkdir -p "$vdir"
+    python3 "$REPO/tests/fixtures/mkfat_disk.py" --vector "$name" "$img"
+    set +e
+    MK_DISK_FILESYSTEM_PROOF="$vdir/host-io.txt" \
+    MK_DISK_FILESYSTEM_FAT="$img" \
+    MK_DISK_GPT_PROBE=1 \
+        "$TICKS" -mz180 -x "$MAP" -end proof_done -int 128 -lua "$REPO/tests/models/storage-disk.lua" \
+        -counter 800000000 "$BIN" >"$vdir/banner.txt" 2>"$vdir/ticks.err"
+    vrc=$?
+    set -e
+    echo "ticks_exit=$vrc" >>"$vdir/ticks.err"
+    python3 - "$vdir/banner.txt" "$vdir/ticks.err" "$name" "$expect_rc" "$expect_fs" << 'PY'
+import pathlib, sys
+banner_path, err_path, name, expect_rc, expect_fs = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5]
+banner = banner_path.read_text(errors="replace")
+err = err_path.read_text(errors="replace")
+fail = []
+lines = [ln for ln in banner.splitlines() if ln != ""]
+ticks = None
+if lines:
+    try:
+        ticks = int(lines[-1])
+    except ValueError:
+        fail.append("tick count is not an integer: " + lines[-1])
+body = lines[:-1] if ticks is not None else lines
+if not any(ln == "PASS" for ln in body):
+    fail.append(f"banner has no PASS: {body!r}")
+got = None
+for ln in body:
+    if "GPTRC=" in ln:
+        got = ln.strip()
+if got is None:
+    fail.append("banner has no GPTRC line")
+else:
+    want = f"GPTRC={expect_rc} FS={expect_fs}"
+    if got != want:
+        fail.append(f"{got} != {want}")
+if "counter limit" in err.lower():
+    fail.append("ticks hit the cycle counter")
+if "ticks_exit=0" not in err:
+    fail.append("ticks stderr:\n" + err[-2000:])
+if fail:
+    print(f"GPT_{name} FAIL")
+    for item in fail:
+        print(item)
+    sys.exit(1)
+print(f"GPT_{name}_OK ticks={ticks} {got}")
+PY
+done

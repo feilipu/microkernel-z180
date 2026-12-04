@@ -49,7 +49,15 @@ disk_thread:
         call fat_mount
         ld a, l
         ld (mount_rc), a
-        jr nc, disk_mount_bad
+        jr c, disk_mounted
+        in a, (PORT_GPT_PROBE)
+        or a
+        jr nz, disk_probe
+        jr disk_mount_bad
+disk_mounted:
+        in a, (PORT_GPT_PROBE)
+        or a
+        jr nz, disk_probe
         ld a, (_cpm_fat_vol)
         ld (vol_type), a
 disk_loop:
@@ -111,6 +119,42 @@ time_snap:
 disk_mount_bad:
         ld e, 'M'
         jp nu_fail
+
+; Mount-probe mode for the GPT hostile vectors. The model answers
+; PORT_GPT_PROBE nonzero when the card under test is a GPT vector
+; image (MK_DISK_GPT_PROBE=1). Mount already ran; report its L and
+; the volume fs_type, then stop. The named read, the timeouts, and
+; the client never run here, so a miss (L == 13) is PASS content,
+; not a server failure. The default path above is untouched.
+; Carry discipline: the IN that reads the probe port sits strictly
+; after the mount's jr c on each path, because OR would clear carry.
+disk_probe:
+        ld a, (_cpm_fat_vol)
+        ld (vol_type), a
+        ld a, 1
+        out (PORT_BANNER), a
+        ld hl, s_gptrc
+        call puts
+        ld a, (mount_rc)
+        call puthex8
+        ld hl, s_gptfs
+        call puts
+        ld a, (vol_type)
+        call puthex8
+        ld a, 10
+        call putc
+        ld hl, s_pass_probe
+        call puts
+        ld a, 1
+        out (PORT_STOP), a
+        jp proof_done
+
+s_gptrc:        defm "GPTRC="
+                defb 0
+s_gptfs:        defm " FS="
+                defb 0
+s_pass_probe:   defm "PASS"
+                defb 10, 0
 
 ; Zero the mini-FAT RAM before the first mount.
 disk_clear:

@@ -65,7 +65,7 @@ On the host, before you erase anything, the file you are about to write must be 
 sha256sum rom/sc131.bin
 ```
 
-The digest is `89f4b2c50961a16f27d9e50d2e61803eddd70aaba13cfa5dcb5eac68dc6f51a3` (`docs/rom/rom-layout.md`). A different digest is a different file. Do not burn it under this procedure unless you are on the two-wait fallback below and you just built that file yourself.
+The digest is `84dc024b67ffb786b1ab3276cebeafcc06f7e7d10b0569da71bfc6990dd9946b` (`docs/rom/rom-layout.md`). A different digest is a different file. Do not burn it under this procedure unless you are on the two-wait fallback below and you just built that file yourself.
 
 ## What a bad burn looks like
 

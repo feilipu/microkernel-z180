@@ -43,6 +43,7 @@ local PORT_HOLD = 0x21
 local PORT_PHASE = 0x22
 local PORT_STOP = 0x23
 local PORT_BANNER = 0x28
+local PORT_GPT_PROBE = 0x29
 local PORT_DISK_E = 0x30
 local PORT_DISK_D = 0x31
 local PORT_DISK_C = 0x32
@@ -132,6 +133,7 @@ local last_pc = 0
 
 local proof_path = os.getenv("MK_DISK_FILESYSTEM_PROOF") or "./host-io.txt"
 local fat_path = os.getenv("MK_DISK_FILESYSTEM_FAT") or "./fat16.bin"
+local gpt_probe = tonumber(os.getenv("MK_DISK_GPT_PROBE") or "0") or 0
 local progress_path = (proof_path:match("^(.*)/") or ".") .. "/progress.txt"
 
 local fat_file = io.open(fat_path, "rb")
@@ -587,6 +589,9 @@ function io_in(port, cycles)
     port = lo(port)
     if not frozen then
         service_tx(cycles)
+    end
+    if port == PORT_GPT_PROBE then
+        return gpt_probe & 255
     end
     if port == PORT_DISK_CMD then
         return disk_status & 255
