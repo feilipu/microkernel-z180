@@ -368,6 +368,8 @@ bdos_stack:
 ent_buf:        defs 32, 0
 wild_on:        defs 1, 0
 vec_free:       defs 4, 0
+; Last fat_mount L seen on the disk_mount_bad path. Map-visible for the host.
+mount_err:      defs 1, 0
 
 ; Per-task disk state. Field order of the search and io blocks matches
 ; the ROM. io_sclust is immediately followed by io_fptr.

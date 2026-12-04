@@ -24,6 +24,10 @@
 ; Frozen proof fixture for storage-disk.
 ; Stage server under proof. The shipped server is src/disk/disk.asm.
 ; Byte-frozen: entry points are documented, nothing renames or moves.
+; Oracle cross-link: the shipped src/disk/disk.asm owns the ROM loop and
+; the v1 letter check; the bytes come from tests/fixtures/mkfat_disk.py.
+; The oracle is one fact in three places (HELLO/O starts, the (0x5A+i)
+; pattern, the 64-byte check): change it in all three together.
 ;
 ; BANK_0 disk thread. The only caller of mini-FAT.
 ; A client enqueues a named read or the card-ready wait. This thread

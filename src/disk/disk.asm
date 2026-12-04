@@ -119,9 +119,13 @@ disk_rom:
         call syscall
         jr disk_loop
 
-; disk_mount_bad. Mount failed. Stops the proof with 'M'.
+; disk_mount_bad. Mount failed. Stash the minifat code from L (1 sector
+; error, 3 not ready, 13 no filesystem per the mini-fat.md error contract;
+; 0 means the carry-set-but-empty corner below) in mount_err for the host,
+; then stop the proof with 'M'.
 disk_mount_bad:
-
+        ld a, l
+        ld (mount_err), a
         ld e, 'M'
         jp nu_fail
 
@@ -143,6 +147,11 @@ disk_clear:
 ; v1 letters are the host fixture, not a scan of A: through P:.
 ; Cluster 2 must start with HELLO and cluster 6 with ONLYB.
 ; Anything else is refused.
+; Oracle cross-link: this shipped thread owns the ROM loop; the stage twin
+; tests/storage/disk/image/disk.asm owns the named-read server, and the
+; bytes come from tests/fixtures/mkfat_disk.py. The oracle is one fact in
+; three places (HELLO/O starts, the (0x5A+i) pattern, the 64-byte check):
+; change it in all three together.
 ; disk_letters. Record the v1 drive letters. The v1 letters are the host
 ; fixture, not a scan of A: through P:. Cluster 2 must start with HELLO
 ; and cluster 6 with ONLYB; anything else is refused. fat_mount does not

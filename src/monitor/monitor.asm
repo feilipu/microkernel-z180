@@ -191,7 +191,7 @@ s_fmt:
 s_cpm:
         defm "CP/M", 10, 0
 s_nofmt:
-        defm "format yes", 10, 0
+        defm "format yes (superfloppy; erases GPT)", 10, 0
 s_nodisk:
         defm "no disk", 10, 0
 s_wait:
@@ -1857,6 +1857,10 @@ database:       defs 4
 vol_csize:      defb 0
 vol_ok:         defb 0
 card_ok:        defb 0
+; try_cs is phase-shared, never live across phases: the GPT walk counts
+; entries 0-15 (disk_gpt), the geometry fit halves from 64 (geom_pick),
+; and the format root loop counts sectors (fmt_root). One byte is enough
+; because only one phase runs at a time.
 try_cs:         defb 0
 vol_res:        defw 0
 name11:         defs 11

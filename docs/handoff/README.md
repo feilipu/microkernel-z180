@@ -28,7 +28,7 @@ sha256sum rom/sc131.bin
 The digest must be:
 
 ```
-ff751aa41c2193d3eaa0a5cc99747a6b1310b75ca323e43a3e64573fe39ce246
+89f4b2c50961a16f27d9e50d2e61803eddd70aaba13cfa5dcb5eac68dc6f51a3
 ```
 
 A mismatch means you do not have the committed image. Do not burn the file you have.
@@ -75,7 +75,7 @@ minipro -p SST39SF040 -m rom/sc131.bin
 
 Expected results:
 
-- `sha256sum` prints `ff751aa41c2193d3eaa0a5cc99747a6b1310b75ca323e43a3e64573fe39ce246`.
+- `sha256sum` prints `89f4b2c50961a16f27d9e50d2e61803eddd70aaba13cfa5dcb5eac68dc6f51a3`.
 - `minipro -L` lists `SST39SF040` with package DIP32.
 - `-D` shows manufacturer `0xBF` and device `0xB7` (`0xBFB7`). `0xFFFF` is an empty socket. Overcurrent protection is a chip in backwards. Stop.
 - `-w` and `-m` exit 0. The verify line is a success, not `Verification failed`.

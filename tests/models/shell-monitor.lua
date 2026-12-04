@@ -423,8 +423,10 @@ local function preload_fat32()
         return bytes:sub(1, 512)
     end
     local mbr = { string.byte(zeros(512), 1, 512) }
-    mbr[451] = 0xEE
-    mbr[455] = 0x01
+    -- Slot 0 is a dead 0x0C entry; the protective entry sits in slot 1,
+    -- pinning the any-slot $EE gate (a slot-0-only reader reports no FAT).
+    mbr[451] = 0x0C
+    mbr[467] = 0xEE
     mbr[511] = 0x55
     mbr[512] = 0xAA
     local mbr_s = {}
@@ -446,6 +448,9 @@ local function preload_fat32()
     end
     gpt[73] = 2
     gpt[85] = 128
+    -- A walker-valid header: HeaderSize 92, one entry, array at LBA 2.
+    gpt[13] = 92
+    gpt[81] = 1
     store(1, gpt)
     local ent = { string.byte(zeros(512), 1, 512) }
     local guid = {
@@ -463,6 +468,11 @@ local function preload_fat32()
     vbr[3] = 0x90
     vbr[12] = 0x00
     vbr[13] = 0x02
+    -- Walker-valid BPB: 1 sector per cluster, 32 reserved, 2 FATs.
+    vbr[14] = 0x01
+    vbr[15] = 0x20
+    vbr[16] = 0x00
+    vbr[17] = 0x02
     local sig = "FAT32   "
     for i = 1, 8 do
         vbr[82 + i] = string.byte(sig, i)

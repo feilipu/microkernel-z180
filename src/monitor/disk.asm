@@ -617,8 +617,10 @@ dsh_p:
         jp put_str
 
 ; C if secbuf is a FAT32 boot sector.
-; vbr_fat32. FAT32 VBR check. Verifies the signature, sector size, fats,
-; and geometry; requires nclst past 0xFFF5 and the FAT head magic.
+; vbr_fat32. FAT32 VBR check. Verifies the signature, the sector size,
+; the cluster size, the reserved count, and the FAT count against the
+; same BPB rules the linked minifat mount enforces, then the name.
+; A display hit therefore implies the walker would also mount.
 ; Call. Sector 0 staged. Return. Carry set on a valid volume.
 vbr_fat32:
 
@@ -628,6 +630,31 @@ vbr_fat32:
         ld a, (secbuf+511)
         cp 0xAA
         jr nz, vf_no
+        ld a, (secbuf+11)
+        or a
+        jr nz, vf_no
+        ld a, (secbuf+12)
+        cp 2
+        jr nz, vf_no
+        ld a, (secbuf+13)
+        or a
+        jr z, vf_no
+        cp 65
+        jr nc, vf_no
+        ld b, a
+        dec b
+        and b
+        jr nz, vf_no
+        ld a, (secbuf+14)
+        ld b, a
+        ld a, (secbuf+15)
+        or b
+        jr z, vf_no
+        ld a, (secbuf+16)
+        cp 1
+        jr c, vf_no
+        cp 3
+        jr nc, vf_no
         ld hl, secbuf+82
         ld de, fat_name
         ld b, 8
@@ -668,13 +695,24 @@ disk_fs:
         ld a, (secbuf+511)
         cp 0xAA
         jr nz, dfs_no
+; dfs_ee. Protective-MBR gate. Any of the four primary slots holding $EE
+; wins the GPT walk, matching the linked minifat walker (four-slot loop
+; over MBR_PTE, normative in mini-fat.md). Slot 0 $0B/$0C below is only
+; the legacy probe for cards with no protective entry at all.
+        ld hl, secbuf+450
+        ld b, 4
+dfs_ee:
+        ld a, (hl)
+        cp 0xEE
+        jp z, disk_gpt
+        ld de, 16
+        add hl, de
+        djnz dfs_ee
         ld a, (secbuf+450)
         cp 0x0B
         jr z, dfs_p
         cp 0x0C
         jr z, dfs_p
-        cp 0xEE
-        jp z, disk_gpt
         jr dfs_no
 ; dfs_p. Mount print. Emits the volume line.
 dfs_p:
@@ -707,6 +745,41 @@ dg_sig:
         inc hl
         inc de
         djnz dg_sig
+; dg_hdr. Header validation. HeaderSize must be 92 with high bytes zero,
+; the entry count must be nonzero (the fixed 16-entry walk below is the
+; clamp for counts above 16, mirroring the walker), the array LBA must be
+; nonzero and below $10000000, and the entry size must be 128.
+; All exits rejoin the common dfs_no miss path.
+        ld a, (secbuf+12)
+        cp 92
+        jp nz, dfs_no
+        ld hl, secbuf+13
+        ld b, 3
+        xor a
+dg_hsz:
+        or (hl)
+        inc hl
+        djnz dg_hsz
+        or a
+        jp nz, dfs_no
+        ld hl, secbuf+80
+        ld b, 4
+        xor a
+dg_cnt:
+        or (hl)
+        inc hl
+        djnz dg_cnt
+        or a
+        jp z, dfs_no
+        ld hl, secbuf+72
+        ld b, 8
+        xor a
+dg_alz:
+        or (hl)
+        inc hl
+        djnz dg_alz
+        or a
+        jp z, dfs_no
         ld hl, secbuf+76
         ld b, 4
 dg_hi:
@@ -715,6 +788,11 @@ dg_hi:
         jp nz, dfs_no
         inc hl
         djnz dg_hi
+; dg_ab. Array-LBA 28-bit bound. Byte 3 at or above $10 is outside the
+; walker range, so the display refuses it too.
+        ld a, (secbuf+75)
+        cp 0x10
+        jp nc, dfs_no
         ld a, (secbuf+84)
         cp 128
         jp nz, dfs_no
@@ -730,6 +808,9 @@ dg_hi:
         ld hl, work
         ld de, secbuf+72
         call u32_copy
+; try_cs here counts walked GPT entries 0-15. The byte is phase-shared
+; (geometry fit and the format root loop reuse it); only one phase runs
+; at a time, so no live value crosses into this walk.
         xor a
         ld (try_cs), a
 dg_ent:
@@ -782,7 +863,19 @@ dg_sh:
         jr nz, dg_skip
         inc hl
         djnz dg_sh
+; dg_fb. Entry FirstLBA 28-bit bound. hl is entry+40; byte 3 of the LBA
+; is five back. At or above $10 the walker would reject the entry, so the
+; display skips it the same way. An all-zero FirstLBA falls through to a
+; harmless VBR miss on LBA 0 instead.
+        dec hl
+        dec hl
+        dec hl
+        dec hl
+        dec hl
+        ld a, (hl)
+        cp 0x10
         pop hl
+        jr nc, dg_next
         ld de, 32
         add hl, de
         call lba_load
@@ -797,6 +890,7 @@ dg_next:
         ld a, (try_cs)
         inc a
         ld (try_cs), a
+; Fixed 16-entry walk: the cap the walker clamps large counts to.
         cp 16
         jp c, dg_ent
         jp dfs_no
@@ -881,6 +975,9 @@ sdw_x:
         or a
         ret
 
+; u32_* helpers. The monitor links no minifat (reuse.md), so the
+; display path carries its own dword arithmetic beside the walker's.
+; Load-bearing duplication by architecture; do not unify.
 ; (hl) += 1
 u32_inc:
         push bc
