@@ -1,11 +1,3 @@
-rom/build/
-startup/build/
-bank-loader/build/
-kernel-switch/build/
-interrupt-entry/build/
-tick-scheduler/build/
-console-io/build/
-cpm-personality/build/
-disk-filesystem/build/
-drives-consoles/build/
-bank-switch/build/
+/build/
+/rom/build/
+__pycache__/

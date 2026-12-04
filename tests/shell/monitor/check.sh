@@ -1,0 +1,154 @@
+#!/bin/sh
+# Assemble the shell and prove the command line under z88dk-ticks.
+set -eu
+
+HERE=$(dirname "$(readlink -f "$0")")
+REPO=$(readlink -f "$HERE/../../..")
+ROOT="$REPO/src/monitor"
+BUILD_ROOT="${BUILD_ROOT:-$REPO/build}"
+PROOF_ROOT="${PROOF_ROOT:-$BUILD_ROOT/proofs}"
+BUILD="$BUILD_ROOT/images/monitor"
+PROOF="$PROOF_ROOT/shell-monitor"
+TICKS=z88dk-ticks
+
+mkdir -p "$BUILD" "$PROOF"
+rm -f "$PROOF/banner.txt" "$PROOF/ticks.err" "$PROOF/card.bin" "$BUILD/asm.err"
+
+rm -f "$BUILD"/monitor.bin "$BUILD"/monitor_*.bin
+( cd "$ROOT" && z88dk-z80asm -mz180 -b -m -s -I. -I../boot -O"$BUILD" monitor.asm ) 2>"$BUILD/asm.err"
+if [ -s "$BUILD/asm.err" ]; then
+    echo "assembler warnings or errors:" >&2
+    cat "$BUILD/asm.err" >&2
+    exit 1
+fi
+python3 "$REPO/tools/section_image.py" --build "$BUILD" --stem monitor --length 65536 \
+    --at code_boot=0 --before code_boot=0xE000 \
+    --at rodata_lib=0xE000 --before rodata_lib=0xF000 \
+    --at code_common=0xF000 \
+    --at code_vectors=0xFFE0 --tail code_vectors=0xFFF2
+
+export MK_MON_CARD="$PROOF/card.bin"
+set +e
+"$TICKS" -mz180 -x "$BUILD/monitor.map" -end mon_done -int 800 \
+    -lua "$REPO/tests/models/shell-monitor.lua" -no-cycles -counter 700000000 \
+    "$BUILD/monitor.bin" >"$PROOF/banner.txt" 2>"$PROOF/ticks.err"
+rc=$?
+set -e
+echo "ticks_exit=$rc" >>"$PROOF/ticks.err"
+
+python3 - "$BUILD/monitor.bin" "$PROOF/banner.txt" "$PROOF/card.bin" "$PROOF/ticks.err" << 'PY'
+import pathlib, sys
+bin_path, banner_path, card_path, err_path = map(pathlib.Path, sys.argv[1:])
+blob = bin_path.read_bytes()
+banner = banner_path.read_text(errors="replace")
+err = err_path.read_text(errors="replace")
+fail = []
+
+def need(cond, msg):
+    if not cond:
+        fail.append(msg)
+
+need(len(blob) == 65536, f"image {len(blob)}")
+need("SC131 yash" in banner, "banner")
+need("67584 sectors" in banner, "sector count")
+need("34603008 bytes" in banner, "byte count")
+need("no FAT" not in banner, "fat")
+need(b"\xED\x7B\x35\x00" in blob, "stack at 0035")
+need("Initialised Bank: 7" in banner, "mkb 7")
+need("C3 " in banner, "page0 JP")
+need("FAT32" in banner, "format")
+need("no disk" not in banner, "disk error")
+need("Cold bank" not in banner, "cold")
+need("timeout" not in banner, "xmodem timeout")
+need("cancelled" not in banner, "xmodem cancel")
+need("128 bytes" in banner, "xget size")
+need("Initialised Bank: 1" in banner, "mkb 1")
+need("Loaded 128 bytes" in banner, "loadb")
+need("Returned" in banner, "break back")
+need("Cloned Bank: 1 into Bank: 3" in banner, "cpb")
+need("Deleted Bank: 1" in banner, "rmb")
+need("Initialised Bank: 2" in banner, "mkb 2")
+need("A>" in banner, "ccp prompt")
+need("Exiting CP/M" in banner, "ccp exit")
+need("HALT" in banner, "halt")
+need("ticks_exit=0" in err, "ticks exit")
+need("counter limit" not in err, "counter limit")
+
+def load_card(path):
+    raw = path.read_bytes() if path.exists() else b""
+    out = {}
+    i = 0
+    while i + 516 <= len(raw):
+        lba = int.from_bytes(raw[i:i + 4], "little")
+        out[lba] = raw[i + 4:i + 516]
+        i += 516
+    return out
+
+card = load_card(card_path)
+fatsz = 0
+csize = 1
+need(0 in card, "VBR missing")
+if 0 in card:
+    v = card[0]
+    need(v[510:512] == b"\x55\xAA", "VBR sig")
+    need(v[11:13] == b"\x00\x02", "sector size")
+    csize = v[13]
+    need(csize > 0 and (csize & (csize - 1)) == 0 and csize <= 64, f"csize {csize}")
+    need(v[16] == 2, "fats")
+    need(int.from_bytes(v[17:19], "little") == 0, "root count")
+    need(int.from_bytes(v[22:24], "little") == 0, "fatsz16")
+    tot = int.from_bytes(v[32:36], "little")
+    fatsz = int.from_bytes(v[36:40], "little")
+    root = int.from_bytes(v[44:48], "little")
+    need(root == 2, f"root {root}")
+    need(tot == 67584, f"totsec {tot}")
+    data = tot - 32 - 2 * fatsz
+    nclst = data // csize
+    need(nclst > 0xFFF5, f"nclst {nclst}")
+    need(fatsz == (nclst + 2 + 127) // 128, f"fatsz {fatsz}")
+    fat = card.get(32, b"")
+    need(fat[:12] == bytes.fromhex("F8FFFF0FFFFFFF0FFFFFFF0F"), "FAT head")
+    need(card.get(32 + fatsz, b"")[:12] == fat[:12], "second FAT")
+
+def ents(sec):
+    out = []
+    for i in range(0, len(sec) - 31, 32):
+        e = sec[i:i + 32]
+        if e[0] in (0, 0xE5):
+            continue
+        out.append(e)
+    return out
+
+root = card.get(32 + 2 * fatsz, b"") if 0 in card else b""
+names = {}
+for e in ents(root):
+    names[e[:11]] = e
+
+def clus_of(e):
+    return e[26] | (e[27] << 8) | (e[20] << 16) | (e[21] << 24)
+
+need(b"HELLO   COM" in names, "HELLO.COM missing")
+need(b"SPIN    COM" in names, "SPIN.COM missing")
+if b"HELLO   COM" in names and 0 in card:
+    e = names[b"HELLO   COM"]
+    need(int.from_bytes(e[28:32], "little") == 128, "HELLO size")
+    lba = 32 + 2 * fatsz + (clus_of(e) - 2) * csize
+    body = card.get(lba, b"")
+    need(body[:3] == b"\xC3\x00\x00", "HELLO bytes")
+if b"SPIN    COM" in names and 0 in card:
+    e = names[b"SPIN    COM"]
+    need(int.from_bytes(e[28:32], "little") == 128, "SPIN size")
+    lba = 32 + 2 * fatsz + (clus_of(e) - 2) * csize
+    body = card.get(lba, b"")
+    need(body[:3] == bytes((0xFB, 0x18, 0xFE)), "SPIN bytes")
+
+if fail:
+    print("FAIL")
+    for item in fail:
+        print(item)
+    print("--- banner ---")
+    print(banner[-2000:])
+    sys.exit(1)
+print("PASS")
+print(f"sectors={len(card)} image={len(blob)}")
+PY

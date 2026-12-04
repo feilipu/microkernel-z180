@@ -1,70 +1,77 @@
-# Assemble the component images and run each host proof, in order.
-# Each proof depends on the previous one, so the first failure stops
-# the line. The order is the order the machine was brought up:
-# startup, bank-loader, kernel-switch, interrupt-entry, tick-scheduler,
-# console-io, cpm-personality, disk-filesystem, drives-consoles,
-# then the bank-switch host image. The socket image stays drives-consoles.
+# Top-level build and proof interface for microkernel-z180.
 #
-# Each component's host/check.sh assembles that image itself.
-# `make check` is the whole build plus every proof.
+# Targets:
+#   make / make check     run the ten host proofs in manifest order
+#   make check-<case>     run one proof case
+#   make image-<case>     build one image without running its proof
+#   make rom              pack rom/sc131.bin from src/ images
+#   make rom-check        rebuild ROM twice and verify against rom/sc131.bin
+#   make monitor-check    build and prove the monitor shell
+#   make verify           check + rom-check + monitor-check
+#   make list             print the ordered case manifest
+#   make clean            remove build/ and rom/build/
 
 HERE := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
-PROOF_ROOT ?= /home/phillip/firstmate/data/mk-restructure
-export PROOF_ROOT
+BUILD_ROOT ?= $(HERE)build
+PROOF_ROOT ?= $(BUILD_ROOT)/proofs
+export BUILD_ROOT PROOF_ROOT
 
-.PHONY: all check clean rom \
-	check-startup check-bank-loader check-kernel-switch \
-	check-interrupt-entry check-tick-scheduler check-console-io \
-	check-cpm-personality check-disk-filesystem check-drives-consoles \
-	check-bank-switch
+include $(HERE)tests/cases.mk
+
+.PHONY: all check $(addprefix check-,$(CASES)) $(addprefix image-,$(CASES)) \
+	rom rom-check monitor-check verify clean list
 
 all: check
 
-check: check-bank-switch
+check: check-consoles-bank-switch
 
-check-startup:
-	$(MAKE) -C $(HERE)startup check
+check-boot-smoke:
+	$(MAKE) -C $(HERE)$(CASE_DIR_boot-smoke) check
 
-check-bank-loader: check-startup
-	$(MAKE) -C $(HERE)bank-loader check
+check-boot-loader: check-boot-smoke
+	$(MAKE) -C $(HERE)$(CASE_DIR_boot-loader) check
 
-check-kernel-switch: check-bank-loader
-	$(MAKE) -C $(HERE)kernel-switch check
+check-kernel-switch: check-boot-loader
+	$(MAKE) -C $(HERE)$(CASE_DIR_kernel-switch) check
 
-check-interrupt-entry: check-kernel-switch
-	$(MAKE) -C $(HERE)interrupt-entry check
+check-kernel-interrupt: check-kernel-switch
+	$(MAKE) -C $(HERE)$(CASE_DIR_kernel-interrupt) check
 
-check-tick-scheduler: check-interrupt-entry
-	$(MAKE) -C $(HERE)tick-scheduler check
+check-kernel-tick: check-kernel-interrupt
+	$(MAKE) -C $(HERE)$(CASE_DIR_kernel-tick) check
 
-check-console-io: check-tick-scheduler
-	$(MAKE) -C $(HERE)console-io check
+check-io-console: check-kernel-tick
+	$(MAKE) -C $(HERE)$(CASE_DIR_io-console) check
 
-check-cpm-personality: check-console-io
-	$(MAKE) -C $(HERE)cpm-personality check
+check-io-personality: check-io-console
+	$(MAKE) -C $(HERE)$(CASE_DIR_io-personality) check
 
-check-disk-filesystem: check-cpm-personality
-	$(MAKE) -C $(HERE)disk-filesystem check
+check-storage-disk: check-io-personality
+	$(MAKE) -C $(HERE)$(CASE_DIR_storage-disk) check
 
-check-drives-consoles: check-disk-filesystem
-	$(MAKE) -C $(HERE)drives-consoles check
+check-storage-system: check-storage-disk
+	$(MAKE) -C $(HERE)$(CASE_DIR_storage-system) check
 
-check-bank-switch: check-drives-consoles
-	$(MAKE) -C $(HERE)bank-switch check
+check-consoles-bank-switch: check-storage-system
+	$(MAKE) -C $(HERE)$(CASE_DIR_consoles-bank-switch) check
 
-# Socket image. rom/sc131.bin. This target does not run the host proofs.
+$(addprefix image-,$(CASES)): image-%:
+	$(MAKE) -C $(HERE)$(CASE_DIR_$*) all
+
 rom:
 	$(MAKE) -C $(HERE)rom
 
+rom-check: rom
+	$(MAKE) -C $(HERE)rom check
+
+monitor-check:
+	$(MAKE) -C $(HERE)tests/shell/monitor check
+
+verify: check rom-check monitor-check
+	@echo "VERIFY PASS"
+
 clean:
-	$(MAKE) -C $(HERE)rom clean
-	$(MAKE) -C $(HERE)startup clean
-	$(MAKE) -C $(HERE)bank-loader clean
-	$(MAKE) -C $(HERE)kernel-switch clean
-	$(MAKE) -C $(HERE)interrupt-entry clean
-	$(MAKE) -C $(HERE)tick-scheduler clean
-	$(MAKE) -C $(HERE)console-io clean
-	$(MAKE) -C $(HERE)cpm-personality clean
-	$(MAKE) -C $(HERE)disk-filesystem clean
-	$(MAKE) -C $(HERE)drives-consoles clean
-	$(MAKE) -C $(HERE)bank-switch clean
+	rm -rf $(BUILD_ROOT) $(HERE)rom/build
+
+list:
+	@printf '%s\n' $(CASES)

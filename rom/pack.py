@@ -29,17 +29,17 @@ KIND_SPAN = 1
 KIND_SLICE = 2
 
 SOURCES = {
-    "reset": "startup/build/smoke.bin",
-    "loader": "bank-loader/build/loader.bin",
-    "system": "drives-consoles/build/proof.bin",
-    "app0": "bank-loader/build/loader.bin app_image",
+    "reset": "build/images/boot-smoke/smoke.bin",
+    "loader": "build/images/boot-loader/loader.bin",
+    "system": "build/images/system/system.bin",
+    "app0": "build/images/boot-loader/loader.bin app_image",
     "app1": "erased 0xFF",
     "app2": "erased 0xFF",
     "pad": "erased 0xFF",
-    "ldsys": "bank-loader/build/loader.bin sys_image",
-    "ldapp": "bank-loader/build/loader.bin app_image",
+    "ldsys": "build/images/boot-loader/loader.bin sys_image",
+    "ldapp": "build/images/boot-loader/loader.bin app_image",
     "hole": "section_image zero fill",
-    "copier": "bank-loader/build/loader.bin loader_main",
+    "copier": "build/images/boot-loader/loader.bin loader_main",
 }
 
 
