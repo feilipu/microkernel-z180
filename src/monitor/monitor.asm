@@ -20,11 +20,15 @@
 ; OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 ; SOFTWARE.
 ;
-; SC131 shell. The command names follow YAZ180 yabios/main.c.
+; SC131 shell.
 ; Bank 0 is this shell. Banks 1..6 are BBR 0x90..0xE0.
 ; Bank 7 is BBR 0x80. BBR 0xF0 aliases common RAM and is not a bank.
-; Reset and a jump to 0 land here. Ctrl-^ (0x1E) does too.
-; cpm copies the ROM CCP into bank 7. exit and Ctrl-^ return here.
+; Sector 0 is the reset stub. It jumps to shell_main at 0x1000.
+; Reset and a jump to 0 land on the stub. Ctrl-^ (0x1E) returns to the prompt.
+; cpm with no bank takes the next free bank and prints Bank N.
+; cpm n enters saved drives. cpm name n remounts a cold bank.
+; cpm enters through ccp_warm. That reload copies the CCP.
+; exit and Ctrl-^ return here.
 ; Transmit is polled. asm_asci0_putc is not used.
 
         INCLUDE "z180.inc"
@@ -33,10 +37,10 @@
         SECTION code_boot
         ORG 0
 
-; start. Shell reset entry. Programs the register block, copies Common Area 1
-; to RAM, starts PRT and polled ASCI0, prints the banner, and enters the
-; prompt loop. Reset and JP 0 land here. Call. Hardware reset or break.
-; Return. Never returns; loops through mon_prompt.
+; start. Reset stub in sector 0. Programs the register block, copies Common
+; Area 1 to RAM, starts PRT and polled ASCI0, then jumps to shell_main.
+; The stub has no call into the shell. Reset and JP 0 land here.
+; Call. Hardware reset. Return. Never returns.
 start:
 
         di
@@ -96,8 +100,25 @@ copy_ca1:
         out0 (CNTLB0), a
         xor a
         out0 (STAT0), a
+        jp shell_main
+
+        SECTION code_shell
+        ORG 0x1000
+
+; shell_main. First byte of the movable shell. The reset stub jumps here.
+; section_image rejects this section unless its head is 0x1000.
+; Call. Reset, after the common copy. Return. Never. Loops in mon_prompt.
+shell_main:
+
+        call led_hold
         ei
         ld hl, s_banner
+        call put_str
+        ld hl, s_hw
+        call put_str
+        ld hl, s_copy
+        call put_str
+        ld hl, s_hint
         call put_str
 
 ; mon_prompt. Command loop. Prints the prompt, reads a line, and dispatches
@@ -106,6 +127,8 @@ mon_prompt:
 
         xor a
         out0 (STAT0), a
+        call led_hold
+        ei
         ld hl, s_prompt
         call put_str
         call getline
@@ -113,92 +136,70 @@ mon_prompt:
         jr mon_prompt
 
 s_banner:
-        defm "SC131 yash", 10
+        defm "SC131 yash", 10, 0
+s_hw:
+        defm "36.864 MHz, 1 memory wait, 3 I/O waits, ASCI0 115200 8N2, ASCI1 off, CSI/O SD", 10, 0
+s_copy:
+        defm "Microkernel Z180, Copyright 2026 feilipu, MIT", 10, 0
+s_hint:
         defm "Type help for commands.", 10
         defm "Ctrl-^ or JP 0 returns here", 10, 0
 s_help_head:
         defm "SC131 yash - SC131 shell", 10
         defm "Commands:", 10
-        defm "  mkb n - make bank n 1-7 warm", 10
         defm "  rmb n - clear warm lock n", 10
-        defm "  cpb s d - copy bank s to d", 10
-        defm "  initb n [hhhh] - enter bank n at hhhh, default 0100", 10
-        defm "  loadb name n [hhhh] - load root file into bank n", 10
-        defm "  saveb n name - save bank n 0100-EFFF to root file", 10
         defm "  md n hhhh - dump 16 bytes from bank n", 10
         defm "  disk - show card sectors and bytes", 10
-        defm "  cpm - enter ROM CCP in bank 7", 10
-        defm "  format yes - cold-format SD as FAT32", 10
-        defm "  GPT card - retype yes to confirm the erase", 10
+        defm "  cd [name] - working directory, no name returns to the root", 10
+        defm "  pwd - print the working directory", 10
+        defm "  ls [pattern] - list the working directory, * and ? match", 10
+        defm "  cpm - mount A-P on the next free bank and enter", 10
+        defm "  cpm name [n] - mount that directory on bank n, or the next free bank", 10
+        defm "  cpm n - enter bank n with its saved drives", 10
+        defm "  format yes - cold-format SD as MBR FAT32", 10
         defm "  mkcpm name - make CP/M drive tree name/A-P", 10
-        defm "  xget name - receive root file by XMODEM-128", 10
+        defm "  flash name [hhhhh] - program a working directory file into the chip", 10
+        defm "  xget name - receive working directory file by XMODEM-128", 10
         defm "  banks - list banks 1-7 as W warm or C cold", 10
         defm "  halt - print HALT and stop", 10
-        defm "  help - print this listing", 10
-        defm "Bank states:", 10
-        defm "  W warm - initialised by mkb/loadb, ready to enter", 10
-        defm "  C cold - never initialised or cleared by rmb", 10
-        defm "Operation messages:", 10
-        defm "  Initialised Bank: n - mkb warmed bank n", 10
-        defm "  Deleted Bank: n - rmb cleared bank n", 10
-        defm "  Cloned Bank: s into Bank: d - cpb copied", 10
-        defm "  Cold bank - initb refused, bank not warm", 10
-        defm "  cold page - initb refused, byte 0 not C3", 10
-        defm "  Bank 0 refused - bank 0 is shell flash", 10
-        defm "  FAT32 - format done", 10
-        defm "  GPT protective MBR - erase warning, retype", 10
-        defm "  format aborted - retype refused, card kept", 10
-        defm "  CP/M - entering CCP in bank 7", 10
-        defm "  Initialised CP/M: name - mkcpm made drive tree", 10
-        defm "  exists - mkcpm refused, name taken", 10
-        defm "  mkcpm name - usage, one name makes the tree", 10
-        defm "  format yes - usage, second word must be yes", 10
-        defm "  no disk - card missing or not ready", 10
-        defm "  no FAT - card has no FAT volume", 10
-        defm "  Waiting for XMODEM - xget ready, NAK starts it", 10
-        defm "  bytes/sectors - count suffixes for disk and files", 10
-        defm "  timeout - xget 30 NAKs without packet", 10
-        defm "  cancelled - xget CAN received", 10
-        defm "  Loaded - loadb/xget/saveb staged bytes", 10
-        defm "  Returned - Ctrl-^ or guest break to shell", 10
-        defm "  HALT - halt command stopped CPU", 10
-        defm "  A> - CCP prompt in bank 7", 10
-        defm "  Exiting CP/M - CCP EXIT back to shell", 10
-        defm "Startup:", 10
-        defm "  SC131 yash - shell banner at reset and JP 0", 10
-        defm "  Ctrl-^ 0x1E or JP 0 returns here - break to shell", 10
-        defm "Controls:", 10
-        defm "  CR 0x0D LF 0x0A end line", 10
-        defm "  BS 0x08 DEL 0x7F erase one char", 10
-        defm "  SOH 0x01 EOT 0x04 ACK 0x06 NAK 0x15 CAN 0x18", 10, 0
+        defm "  help - print this listing", 10, 0
+s_led:
+        defm "Hardware:", 10
+        defm "  LED on - shell, off in a bank, slow read, fast write", 10, 0
 s_prompt:
         defm 10, "> ", 0
 s_back:
         defm "Returned", 10, 0
 s_halt:
         defm "HALT", 10, 0
-s_initb:
-        defm "Initialised Bank: ", 0
 s_rmb:
         defm "Deleted Bank: ", 0
-s_cpb:
-        defm "Cloned Bank: ", 0
-s_into:
-        defm " into Bank: ", 0
-s_cold:
-        defm "Cold bank", 10, 0
-s_page:
-        defm "cold page", 10, 0
 s_need:
         defm "yash: expected argument", 10, 0
 s_bank0:
         defm "Bank 0 refused", 10, 0
+s_bankn:
+        defm "Bank 1-7", 10, 0
+s_unk:
+        defm "yash: unknown command", 10, 0
+s_full:
+        defm "path full", 10, 0
+s_nodrv:
+        defm "no drives", 10, 0
+s_bnk:
+        defm "Bank ", 0
+s_warm:
+        defm "warm bank ", 0
+s_nobank:
+        defm "no bank", 10, 0
+s_dir:
+        defm " dir", 10, 0
+s_nofile:
+        defm "no file", 10, 0
 s_fmt:
         defm "FAT32", 10, 0
-s_cpm:
-        defm "CP/M", 10, 0
 s_nofmt:
-        defm "format yes (superfloppy; GPT retypes yes)", 10, 0
+        defm "format yes (MBR type 0C, GPT retypes yes)", 10, 0
 s_nodisk:
         defm "no disk", 10, 0
 s_wait:
@@ -213,8 +214,6 @@ s_to:
         defm "timeout", 10, 0
 s_can:
         defm "cancelled", 10, 0
-s_loaded:
-        defm "Loaded ", 0
 s_gpthaz:
         defm "GPT protective MBR. Format erases the partition table.", 10, 0
 s_gptask:
@@ -223,16 +222,33 @@ s_fmtno:
         defm "format aborted", 10, 0
 
 ; putc. Polled ASCI0 byte out. Saves AF, waits for TDRE, writes TDR0.
-; Call. A holds the byte. Return. Sent. Clobber. AF.
+; The Z180 clears TDRE while CTS is high. A host that stops reading
+; deasserts RTS and this wait would never end. PUT_SPIN polls is the
+; bound. On timeout the byte is dropped and the shell continues.
+; Call. A holds the byte. Return. Sent or dropped. Clobber. AF.
+defc PUT_SPIN           = 0x8000
 putc:
 
         push af
-; pc_w. TDRE wait. Spins until the transmitter is empty.
+        push bc
+        ld bc, PUT_SPIN
+; pc_w. TDRE wait. Spins until the transmitter is empty or the bound hits.
 pc_w:
 
         in0 a, (STAT0)
         and STAT0_TDRE
-        jr z, pc_w
+        jr nz, pc_tx
+        dec bc
+        ld a, b
+        or c
+        jr nz, pc_w
+        pop bc
+        pop af
+        ret
+; pc_tx. Transmit. TDRE is set. Writes the saved byte.
+pc_tx:
+
+        pop bc
         pop af
         out0 (TDR0), a
         ret
@@ -269,54 +285,6 @@ put_nib:
         jr c, putc
         add a, 'A'-'0'-10
         jp putc
-
-; put_dec16. Print a little-endian value as decimal. dec_num is 6 bytes in
-; common RAM; C is the digit count. The last digit prints even at zero.
-; Call. Value staged. Return. Printed.
-put_dec16:
-
-        xor a
-        ld (pd_nz), a
-        ld bc, 10000
-        call pd_dig
-        ld bc, 1000
-        call pd_dig
-        ld bc, 100
-        call pd_dig
-        ld bc, 10
-        call pd_dig
-        ld a, l
-        add a, '0'
-        jp putc
-; pd_dig. One decimal digit step. Divides by 10, keeps the remainder.
-pd_dig:
-
-        ld a, '0'-1
-; pd_l. Decimal digit loop. Emits digits down to the last.
-pd_l:
-
-        inc a
-        or a
-        sbc hl, bc
-        jr nc, pd_l
-        add hl, bc
-        push hl
-        cp '0'
-        jr nz, pd_out
-        ld a, (pd_nz)
-        or a
-        jr z, pd_skip
-        ld a, '0'
-; pd_out. Emit the digit in A plus '0'.
-pd_out:
-
-        ld (pd_nz), a
-        call putc
-; pd_skip. Leading-zero skip. Drops zeros before the first nonzero digit.
-pd_skip:
-
-        pop hl
-        ret
 
 ; dec_num is 6 bytes, little-endian, in common RAM. C is the digit count.
 ; The last digit is printed even when the value is zero.
@@ -405,20 +373,20 @@ d6n:
         djnz d6
         ret
 
-; put_sectors. Print the 32-bit sector count with the sectors suffix.
-put_sectors:
+; Print the 32-bit value at DE. Two high zeros keep the six-byte divider.
+; put_u32. Call. DE points at the value. Return. Printed.
+; Clobber. AF, BC, DE, HL.
+put_u32:
 
         ld hl, dec_num
-        ld de, totsec
         ld b, 4
-; ps_c. Sector-count digits. Walks the four bytes.
-ps_c:
+pu_c:
 
         ld a, (de)
         ld (hl), a
         inc hl
         inc de
-        djnz ps_c
+        djnz pu_c
         xor a
         ld (hl), a
         inc hl
@@ -426,7 +394,14 @@ ps_c:
         ld c, 10
         jp put_dec_n
 
-; put_bytes. Print the 32-bit byte count with the bytes suffix.
+; put_sectors. Print the 32-bit sector count. The caller prints the suffix.
+put_sectors:
+
+        ld de, totsec
+        jp put_u32
+
+; put_bytes. Print the card size in bytes. totsec is a sector count.
+; Nine shifts multiply by 512. put_dec_n prints the result.
 put_bytes:
 
         ld hl, dec_num
@@ -527,8 +502,14 @@ gl_end:
         jp putc
 
 ; getc. Polled ASCI0 byte in. Spins until RDRF, then reads RDR0.
+; OVRN, PE, and FE stay set until CNTLA0 EFR is written 0.
+; Reading RDR does not clear them. A stuck OVRN drops every later byte.
 ; Call. Console idle. Return. A holds the byte. Clobber. AF.
 getc:
+
+        call rx_clear_err
+; gc_rdy. Receiver ready. Waits for RDRF, then returns that byte.
+gc_rdy:
 
         in0 a, (STAT0)
         and STAT0_RDRF
@@ -536,9 +517,22 @@ getc:
         in0 a, (RDR0)
         ret
 
+; rx_clear_err. Clear a sticky ASCI error. OVRN, PE, and FE remain set
+; until EFR is written 0. The byte that did not fit is already lost.
+; Call. ASCI0 on. Return. Flags clear. Clobber. AF.
+rx_clear_err:
+
+        in0 a, (STAT0)
+        and STAT0_ERR
+        ret z
+        in0 a, (CNTLA0)
+        and ~CNTLA0_EFR
+        out0 (CNTLA0), a
+        ret
+
 ; dispatch. Command dispatch. Matches the first token against the command
-; table and jumps to the handler. Unknown input reprints the prompt.
-; Call. line holds the text. Return. Handled; jumps, never falls through.
+; table and jumps to the handler. An unknown name prints s_unk.
+; A blank line returns. Call. line holds the text. Return. Handled.
 dispatch:
 
         ld hl, line
@@ -546,30 +540,10 @@ dispatch:
         ld a, (hl)
         or a
         ret z
-        ld de, cmd_mkb
-        ld bc, s_mkb
-        call cmd_is
-        jp z, do_mkb
         ld de, cmd_rmb
         ld bc, s_rmbn
         call cmd_is
         jp z, do_rmb
-        ld de, cmd_cpb
-        ld bc, s_cpbn
-        call cmd_is
-        jp z, do_cpb
-        ld de, cmd_initb
-        ld bc, s_initn
-        call cmd_is
-        jp z, do_initb
-        ld de, cmd_loadb
-        ld bc, s_loadn
-        call cmd_is
-        jp z, do_loadb
-        ld de, cmd_saveb
-        ld bc, s_saven
-        call cmd_is
-        jp z, do_saveb
         ld de, cmd_md
         ld bc, s_mdn
         call cmd_is
@@ -578,6 +552,18 @@ dispatch:
         ld bc, s_diskn
         call cmd_is
         jp z, do_disk
+        ld de, cmd_cd
+        ld bc, s_cdn
+        call cmd_is
+        jp z, do_cd
+        ld de, cmd_pwd
+        ld bc, s_pwdn
+        call cmd_is
+        jp z, do_pwd
+        ld de, cmd_ls
+        ld bc, s_lsn
+        call cmd_is
+        jp z, do_ls
         ld de, cmd_cpm
         ld bc, s_cpmn
         call cmd_is
@@ -590,6 +576,10 @@ dispatch:
         ld bc, s_mkcpn
         call cmd_is
         jp z, do_mkcpm
+        ld de, cmd_flash
+        ld bc, s_fln
+        call cmd_is
+        jp z, do_flash
         ld de, cmd_xget
         ld bc, s_xgetn
         call cmd_is
@@ -606,35 +596,33 @@ dispatch:
         ld bc, s_helpn
         call cmd_is
         jp z, do_help
-        ld hl, s_need
+        ld hl, s_unk
         jp put_str
 
-cmd_mkb:    defm "mkb", 0
 cmd_rmb:    defm "rmb", 0
-cmd_cpb:    defm "cpb", 0
-cmd_initb:  defm "initb", 0
-cmd_loadb:  defm "loadb", 0
-cmd_saveb:  defm "saveb", 0
 cmd_md:     defm "md", 0
 cmd_disk:   defm "disk", 0
+cmd_cd:     defm "cd", 0
+cmd_pwd:    defm "pwd", 0
+cmd_ls:     defm "ls", 0
 cmd_cpm:    defm "cpm", 0
 cmd_format: defm "format", 0
 cmd_mkcpm: defm "mkcpm", 0
+cmd_flash:  defm "flash", 0
 cmd_xget:   defm "xget", 0
 cmd_banks:  defm "banks", 0
 cmd_halt:   defm "halt", 0
 cmd_help:   defm "help", 0
-s_mkb:      defb 0
 s_rmbn:     defb 0
-s_cpbn:     defb 0
-s_initn:    defb 0
-s_loadn:    defb 0
-s_saven:    defb 0
 s_mdn:      defb 0
 s_diskn:   defb 0
+s_cdn:      defb 0
+s_pwdn:     defb 0
+s_lsn:      defb 0
 s_cpmn:     defb 0
 s_formn:    defb 0
 s_mkcpn:    defb 0
+s_fln:      defb 0
 s_xgetn:    defb 0
 s_banksn:   defb 0
 s_haltn:    defb 0
@@ -718,17 +706,20 @@ nt_no:
 
 ; A = bank 1..7 and C = BBR. NC on a bad token.
 ; parse_bank. Bank argument. Parses one ASCII digit; 1-6 map to
-; BBR 0x90-0xE0, 7 is system RAM. Bank 0 and bank 7's common alias are
-; refused. Call. Token staged. Return. Carry set with A the bank and
-; C the BBR; clear on refusal. The add that builds BBR would leave the
-; number in A, so parse_bank keeps the bank number for the message.
+; BBR 0x90-0xE0, 7 is system RAM. Exact token 0 returns carry clear
+; and A = 0 (Bank 0 refused, no write). Any other bad token returns
+; carry clear and A = 1 (Bank 1-7). Call. Token staged. Return. Carry
+; set with A the bank and C the BBR. The add that builds BBR would
+; leave the number in A, so parse_bank keeps the bank number.
 parse_bank:
 
         ld a, (hl)
+        cp '0'
+        jr z, pb_zero
         cp '1'
-        ret c
+        jr c, pb_bad
         cp '8'
-        jr nc, pb_no
+        jr nc, pb_bad
         sub '0'
         push af
         inc hl
@@ -762,14 +753,32 @@ pb_7:
         ld a, 7
         scf
         ret
-; pb_pop. Restore the token pointer and return parsed.
+; pb_pop. Multi-character token. Drops the digit and refuses.
 pb_pop:
 
         pop af
-; pb_no. Refusal. Bank 0 or out of range; returns clear.
-pb_no:
+; pb_bad. Out of range. A = 1 so the message is not Bank 0 refused.
+pb_bad:
 
+        ld a, 1
         or a
+        ret
+; pb_zero. Token starts with 0. Exact 0 is bank 0. 01 and 0x are range.
+pb_zero:
+
+        inc hl
+        ld a, (hl)
+        or a
+        jr z, pb_is0
+        cp ' '
+        jr z, pb_is0
+        ld a, 1
+        or a
+        ret
+; pb_is0. Exact bank 0. A = 0, carry clear. No BBR and no write.
+pb_is0:
+
+        xor a
         ret
 
 ; HL = hex in HL. C if at least one digit. Stops on a non-hex.
@@ -844,11 +853,17 @@ ph_bad:
         or a
         ret
 
-; do_help. help command. Prints the full command, state, message,
-; startup, and control listing. Call. Shell. Return. Printed.
+; do_help. help command. Prints the commands, the machine line, the
+; copyright line, and the LED line. Call. Shell. Return. Printed.
 do_help:
 
         ld hl, s_help_head
+        call put_str
+        ld hl, s_hw
+        call put_str
+        ld hl, s_copy
+        call put_str
+        ld hl, s_led
         jp put_str
 
 ; do_halt. halt command. Prints HALT and halts the CPU. Call. Shell.
@@ -896,58 +911,67 @@ db_p:
         jr c, db_l
         ret
 
-; do_mkb. mkb command. Writes the page-zero template into the named bank
-; and locks it. Call. line holds 'mkb N'. Return. Bank initialised,
-; 'Initialised Bank: N' printed, or the refusal text.
-do_mkb:
-
-        ld hl, line
-        call next_tok
-        jp nc, do_need
-        call parse_bank
-        jp nc, do_b0
-        ld (arg_bank), a
-        ld a, c
-        ld (arg_bbr), a
-        ld hl, page0_template
-        ld de, secbuf
-        ld bc, 256
-        ldir
-        ld hl, 0
-        ld de, secbuf
-        ld bc, 256
-        ld (copy_n), bc
-        xor a
-        ld (copy_n+2), a
-        ld (copy_n+3), a
-        ld a, (arg_bbr)
-        ld c, a
-        call copy_to_bank
-        ld a, (arg_bank)
-        ld e, a
-        ld d, 0
-        ld hl, bank_lock
-        add hl, de
-        ld (hl), 1
-        ld hl, s_initb
-        call put_str
-        ld a, (arg_bank)
-        add a, '0'
-        call putc
-        ld a, 0x0A
-        jp putc
-
 ; do_need. Missing argument. Prints the usage text.
 do_need:
 
         ld hl, s_need
         jp put_str
 
-; do_b0. Bank 0 refused. Prints the refusal text.
+; do_b0. Bank refusal. A = 0 prints Bank 0 refused. A nonzero prints
+; Bank 1-7. Call. parse_bank returned clear. Return. Printed.
 do_b0:
 
+        or a
+        ld hl, s_bankn
+        jr nz, db0_p
         ld hl, s_bank0
+db0_p:
+
         jp put_str
+
+; A = LED_SLOW or LED_FAST. Depth 0 selects the mode and flips the lamp
+; at once. A nested call only counts, so a write command stays fast
+; while it reads a sector. Call. Shell, BBR 0. Return. Mode armed.
+; Clobber. AF.
+led_enter:
+
+        push af
+        ld a, (led_depth)
+        or a
+        jr nz, le_nest
+        pop af
+        ld (led_mode), a
+        ld a, 1
+        ld (led_depth), a
+        xor a
+        ld (led_div), a
+        ld a, (led_image)
+        xor LED_BIT
+        ld (led_image), a
+        out (LED_PORT), a
+        ret
+le_nest:
+
+        inc a
+        ld (led_depth), a
+        pop af
+        ret
+
+; Drop one LED nest. Depth 0 forces the shell lamp on.
+; Call. Shell. Return. Depth updated. Clobber. AF.
+led_leave:
+
+        ld a, (led_depth)
+        or a
+        ret z
+        dec a
+        ld (led_depth), a
+        ret nz
+        xor a
+        ld (led_mode), a
+        ld (led_image), a
+        out (LED_PORT), a
+        ret
 
 ; do_rmb. rmb command. Clears the warm lock only. Call. line holds
 ; 'rmb N'. Return. Unlocked, 'Deleted Bank: N' printed.
@@ -972,149 +996,7 @@ do_rmb:
         ld a, 0x0A
         jp putc
 
-; do_cpb. cpb command. Copies 0x0000-0xEFFF and the lock to another bank,
-; refusing a copy onto itself. Call. line holds 'cpb A B'. Return. Cloned,
-; 'Cloned Bank: A into Bank: B' printed.
-do_cpb:
-
-        ld hl, line
-        call next_tok
-        jp nc, do_need
-        call parse_bank
-        jp nc, do_b0
-        ld (arg_bank), a
-        ld a, c
-        ld (arg_bbr), a
-        call next_tok
-        jp nc, do_need
-        call parse_bank
-        jp nc, do_b0
-        ld b, a
-        ld a, (arg_bank)
-        cp b
-        jp z, do_need
-        ld a, b
-        ld (arg_bank2), a
-        ld a, c
-        ld (arg_bbr2), a
-        ld hl, 0
-; cp_loop. Bank copy loop. 256-byte chunks through secbuf between banks.
-cp_loop:
-
-        push hl
-        ld de, secbuf
-        ld bc, 256
-        ld (copy_n), bc
-        xor a
-        ld (copy_n+2), a
-        ld (copy_n+3), a
-        ld a, (arg_bbr)
-        ld c, a
-        call copy_from_bank
-        pop hl
-        push hl
-        ld de, secbuf
-        ld bc, 256
-        ld (copy_n), bc
-        xor a
-        ld (copy_n+2), a
-        ld (copy_n+3), a
-        ld a, (arg_bbr2)
-        ld c, a
-        call copy_to_bank
-        pop hl
-        ld de, 256
-        add hl, de
-        ld a, h
-        cp 0xF0
-        jr c, cp_loop
-        ld a, (arg_bank)
-        ld e, a
-        ld d, 0
-        ld hl, bank_lock
-        add hl, de
-        ld a, (hl)
-        push af
-        ld a, (arg_bank2)
-        ld e, a
-        ld d, 0
-        ld hl, bank_lock
-        add hl, de
-        pop af
-        ld (hl), a
-        ld hl, s_cpb
-        call put_str
-        ld a, (arg_bank)
-        add a, '0'
-        call putc
-        ld hl, s_into
-        call put_str
-        ld a, (arg_bank2)
-        add a, '0'
-        call putc
-        ld a, 0x0A
-        jp putc
-
-; do_initb. initb command. Switches BBR from common code, loads SP from
-; 0x0035, sets receive interrupt enable, enables interrupts, and jumps to
-; the guest. Call. line holds 'initb N'. Return. Never; enters the bank.
-do_initb:
-
-        ld hl, line
-        call next_tok
-        jp nc, do_need
-        call parse_bank
-        jp nc, do_b0
-        ld (arg_bank), a
-        ld a, c
-        ld (arg_bbr), a
-        ld de, 0x0100
-        call next_tok
-        jr nc, di_go
-        call parse_hex
-        jp nc, do_need
-        ex de, hl
-; di_go. Guest entry. Jumps with the bank mapped and SP loaded.
-di_go:
-
-        ld (arg_org), de
-        ld a, (arg_bank)
-        ld c, a
-        ld b, 0
-        ld hl, bank_lock
-        add hl, bc
-        ld a, (hl)
-        or a
-        jp z, di_cold
-        ld hl, 0
-        ld de, one_byte
-        ld bc, 1
-        ld (copy_n), bc
-        xor a
-        ld (copy_n+2), a
-        ld (copy_n+3), a
-        ld a, (arg_bbr)
-        ld c, a
-        call copy_from_bank
-        ld a, (one_byte)
-        cp 0xC3
-        jp nz, di_page
-        ld hl, (arg_org)
-        ld a, (arg_bbr)
-        ld c, a
-        jp bank_go
-; di_cold. Cold bank. The bank was never initialised; refuses.
-di_cold:
-
-        ld hl, s_cold
-        jp put_str
-; di_page. Cold page. The bank entry is not the template; refuses.
-di_page:
-
-        ld hl, s_page
-        jp put_str
-
-; do_md. md command. Dumps 256 bytes from the named bank and offset.
+; do_md. md command. Dumps 16 bytes from the named bank and offset.
 ; Call. line holds 'md B OOOO'. Return. Dump printed.
 do_md:
 
@@ -1153,21 +1035,741 @@ md_p:
         jp putc
 
 ; do_disk. disk command. Prints the card geometry: sectors and bytes.
+; Mounts a usable FAT32 BPB. The lamp flashes slow for the whole command.
 do_disk:
 
+        ld a, LED_SLOW
+        call led_enter
         call sd_init
         jp nc, fmt_nd
         call sd_capacity
         jp nc, fmt_nd
         jp disk_show
 
-; do_cpm. cpm command. Copies the ROM CCP into bank 7 and enters it via
-; bank_go; exit and Ctrl-^ return here. Call. Shell. Return. On guest exit.
+; do_cd. cd command. No name returns to the volume root.
+; A dot alone does nothing. Two dots enter the parent.
+; A cluster below 2 means the root. Call. line holds the text.
+; Return. cwd_clus updated, or no file.
+do_cd:
+
+        ld hl, line
+        call next_tok
+        jr nc, cd_root
+        ld a, (hl)
+        cp '.'
+        jr nz, cd_name
+        inc hl
+        ld a, (hl)
+        or a
+        ret z
+        cp ' '
+        ret z
+        cp '.'
+        jp nz, do_need
+        inc hl
+        ld a, (hl)
+        or a
+        jr z, cd_up
+        cp ' '
+        jp nz, do_need
+; cd_up. Parent. The root has no parent.
+cd_up:
+
+        ld hl, cwd_clus
+        ld a, (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        ret z
+        ld hl, name11
+        ld (hl), '.'
+        inc hl
+        ld (hl), '.'
+        inc hl
+        ld b, 9
+        ld a, 0x20
+cd_pad:
+
+        ld (hl), a
+        inc hl
+        djnz cd_pad
+        call ensure_vol
+        jp nc, fmt_nd
+        ld a, LED_SLOW
+        call led_enter
+        call dir_use_cwd
+        call dir_find
+        jp nc, cd_miss
+        ld hl, cwd_clus
+        call ent_clus
+        ld hl, cwd_clus
+        call clus_ge2
+        jr nc, cd_top
+        call path_pop
+        ret
+; cd_top. Parent is the root. The path is cleared.
+cd_top:
+
+        xor a
+        ld (cwd_depth), a
+        ld hl, cwd_clus
+        jp u32_zero
+; cd_root. Volume root. cwd_clus 0 selects it.
+cd_root:
+
+        xor a
+        ld (cwd_depth), a
+        ld hl, cwd_clus
+        jp u32_zero
+; cd_name. Enter one directory in the working directory.
+cd_name:
+
+        ex de, hl
+        call name_pack
+        jp nc, do_need
+        call ensure_vol
+        jp nc, fmt_nd
+        ld a, LED_SLOW
+        call led_enter
+        call dir_use_cwd
+        call dir_find
+        jr nc, cd_miss
+        ld a, (dirent+11)
+        and 0x10
+        jr z, cd_miss
+        ld a, (cwd_depth)
+        cp 8
+        jr c, cd_enter
+        ld hl, s_full
+        jp put_str
+; cd_enter. The name fits. Store the cluster and the path component.
+cd_enter:
+
+        ld hl, cwd_clus
+        call ent_clus
+        call path_push
+        ret
+; cd_miss. The name is not a directory here.
+cd_miss:
+
+        ld hl, s_nofile
+        jp put_str
+
+; path_push. Append name11 to the working path. Depth is below 8.
+; Call. name11 packed. Return. Stored. Clobber. AF, BC, DE, HL.
+path_push:
+
+        ld a, (cwd_depth)
+        ld l, a
+        ld h, 0
+        add hl, hl
+        ld e, l
+        ld d, h
+        add hl, hl
+        add hl, hl
+        add hl, de
+        ld e, a
+        ld d, 0
+        add hl, de
+        ld de, cwd_path
+        add hl, de
+        ex de, hl
+        ld hl, name11
+        ld bc, 11
+        ldir
+        ld hl, cwd_depth
+        inc (hl)
+        ret
+
+; path_pop. Drop the last path component. A zero depth stays zero.
+; Call. Shell. Return. Depth updated. Clobber. AF, HL.
+path_pop:
+
+        ld hl, cwd_depth
+        ld a, (hl)
+        or a
+        ret z
+        dec (hl)
+        ret
+
+; do_pwd. pwd command. Prints / and each component of the working path.
+; Call. Shell. Return. Printed.
+do_pwd:
+
+        ld a, (cwd_depth)
+        or a
+        jr z, pw_root
+        ld b, a
+        ld hl, cwd_path
+; pw_one. One component. Slash, then the 8.3 name.
+pw_one:
+
+        push bc
+        ld a, '/'
+        call putc
+        call pw_name
+        pop bc
+        djnz pw_one
+        ld a, 10
+        jp putc
+; pw_root. The volume root. Prints a slash.
+pw_root:
+
+        ld a, '/'
+        call putc
+        ld a, 10
+        jp putc
+
+; pw_name. Print one 11-byte FAT name. Spaces are trimmed.
+; A dot is printed when the extension is not blank.
+; Call. HL names 11 bytes. Return. HL past them. Clobber. AF, BC, DE.
+pw_name:
+
+        push hl
+        ld b, 8
+; pwn_s. Stem. Skip spaces. putc keeps HL and BC.
+pwn_s:
+
+        ld a, (hl)
+        inc hl
+        cp 0x20
+        call nz, putc
+        djnz pwn_s
+        pop hl
+        ld de, 8
+        add hl, de
+        ld a, (hl)
+        cp 0x20
+        jr z, pwn_sk
+        ld a, '.'
+        call putc
+        ld b, 3
+; pwn_e. Extension. Skip spaces.
+pwn_e:
+
+        ld a, (hl)
+        inc hl
+        cp 0x20
+        call nz, putc
+        djnz pwn_e
+        ret
+; pwn_sk. No extension. Step past the three blanks.
+pwn_sk:
+
+        ld de, 3
+        add hl, de
+        ret
+
+; do_ls. ls command. Lists the working directory.
+; No pattern matches every name. * fills the rest of a field.
+; A star with no dot also fills the extension. ? matches one byte.
+; Call. line holds the text. Return. Printed, or no file.
+do_ls:
+
+        ld hl, line
+        call next_tok
+        jr nc, yls_all
+        ex de, hl
+        call wild_pack
+        jp nc, do_need
+        ex de, hl
+        call next_tok
+        jp c, do_need
+        jr yls_go
+; yls_all. No pattern. Eleven question marks match every name.
+yls_all:
+
+        ld hl, name11
+        ld b, 11
+        ld a, '?'
+; yls_q. Fill the pattern.
+yls_q:
+
+        ld (hl), a
+        inc hl
+        djnz yls_q
+; yls_go. Walk the working directory.
+yls_go:
+
+        call ensure_vol
+        jp nc, fmt_nd
+        ld a, LED_SLOW
+        call led_enter
+        call dir_use_cwd
+        xor a
+        ld (ls_any), a
+        ld hl, 0
+        ld (dir_i), hl
+; yls_lp. One directory entry.
+yls_lp:
+
+        call dir_load
+        jr nc, yls_end
+        ld a, (dirent)
+        or a
+        jr z, yls_end
+        cp 0xE5
+        jr z, yls_nx
+        cp '.'
+        jr z, yls_nx
+        ld a, (dirent+11)
+        and 0x0F
+        cp 0x0F
+        jr z, yls_nx
+        ld a, (dirent+11)
+        and 0x08
+        jr nz, yls_nx
+        call yls_match
+        jr nz, yls_nx
+        call yls_show
+        ld a, 1
+        ld (ls_any), a
+; yls_nx. Next entry. The same bound as dir_find.
+yls_nx:
+
+        ld hl, (dir_i)
+        inc hl
+        ld (dir_i), hl
+        ld a, h
+        cp 16
+        jr c, yls_lp
+; yls_end. No match prints no file.
+yls_end:
+
+        ld a, (ls_any)
+        or a
+        ret nz
+        ld hl, s_nofile
+        jp put_str
+
+; yls_match. Compare dirent with name11. ? matches one byte.
+; Return. Z on a match. Clobber. AF, BC, DE, HL.
+yls_match:
+
+        ld hl, dirent
+        ld de, name11
+        ld b, 11
+; ylm. One name byte.
+ylm:
+
+        ld a, (de)
+        cp '?'
+        jr z, ylm_ok
+        cp (hl)
+        ret nz
+; ylm_ok. This byte matched.
+ylm_ok:
+
+        inc hl
+        inc de
+        djnz ylm
+        xor a
+        ret
+
+; yls_show. Print the name and the size, or dir for a directory.
+; Call. dirent staged. Return. Printed. Clobber. AF, BC, DE, HL.
+yls_show:
+
+        ld hl, dirent
+        call pw_name
+        ld a, (dirent+11)
+        and 0x10
+        jr z, yls_sz
+        ld hl, s_dir
+        jp put_str
+; yls_sz. File size. Four bytes, printed as decimal.
+yls_sz:
+
+        ld a, ' '
+        call putc
+        ld de, dirent+28
+        call put_u32
+        ld a, 10
+        jp putc
+
+; wild_pack. Pack a pattern into name11. DE names the token.
+; Carry set when it fits. Call. DE set. Return. DE past the token.
+; Clobber. AF, BC, HL.
+wild_pack:
+
+        ld hl, name11
+        ld b, 11
+        ld a, ' '
+; wp_sp. Blank the pattern.
+wp_sp:
+
+        ld (hl), a
+        inc hl
+        djnz wp_sp
+        ld hl, name11
+        ld b, 0
+; wp_n. Stem.
+wp_n:
+
+        ld a, (de)
+        or a
+        jp z, wp_end
+        cp ' '
+        jp z, wp_end
+        cp '.'
+        jr z, wp_dot
+        cp '*'
+        jr z, wp_star
+        cp '?'
+        jr z, wp_qm
+        call name_char
+        ret nc
+        jr wp_put
+; wp_qm. One-byte wildcard.
+wp_qm:
+
+        ld a, '?'
+; wp_put. Store one stem byte.
+wp_put:
+
+        inc b
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, b
+        cp 9
+        jr c, wp_n
+        or a
+        ret
+; wp_star. Fill the rest of the stem. No dot also fills the extension.
+wp_star:
+
+        ld a, '?'
+; wp_sf. Stem fill.
+wp_sf:
+
+        ld (hl), a
+        inc hl
+        inc b
+        ld a, b
+        cp 8
+        ld a, '?'
+        jr c, wp_sf
+        inc de
+        ld a, (de)
+        cp '.'
+        jr z, wp_dot
+        or a
+        jr z, wp_stare
+        cp ' '
+        jr z, wp_stare
+        or a
+        ret
+; wp_stare. Star with no dot. The extension matches any name.
+wp_stare:
+
+        ld hl, name11+8
+        ld b, 3
+        ld a, '?'
+; wp_se. Extension fill for a bare star.
+wp_se:
+
+        ld (hl), a
+        inc hl
+        djnz wp_se
+        scf
+        ret
+; wp_dot. Extension. DE points at the dot.
+wp_dot:
+
+        inc de
+        ld hl, name11+8
+        ld b, 0
+; wp_e. Extension bytes.
+wp_e:
+
+        ld a, (de)
+        or a
+        jr z, wp_end
+        cp ' '
+        jr z, wp_end
+        cp '.'
+        jr z, wp_bad
+        cp '*'
+        jr z, wp_estar
+        cp '?'
+        jr z, wp_eqm
+        call name_char
+        ret nc
+        jr wp_eput
+; wp_eqm. One extension wildcard.
+wp_eqm:
+
+        ld a, '?'
+; wp_eput. Store one extension byte.
+wp_eput:
+
+        inc b
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, b
+        cp 4
+        jr c, wp_e
+; wp_bad. The pattern does not fit.
+wp_bad:
+
+        or a
+        ret
+; wp_estar. Fill the rest of the extension.
+wp_estar:
+
+        ld a, '?'
+; wp_ef. Extension star fill.
+wp_ef:
+
+        ld (hl), a
+        inc hl
+        inc b
+        ld a, b
+        cp 3
+        ld a, '?'
+        jr c, wp_ef
+        inc de
+        ld a, (de)
+        or a
+        jr z, wp_ok
+        cp ' '
+        jr z, wp_ok
+        or a
+        ret
+; wp_end. Reject a blank stem.
+wp_end:
+
+        ld a, (name11)
+        cp ' '
+        jr z, wp_bad
+; wp_ok. Pattern accepted.
+wp_ok:
+
+        scf
+        ret
+
+; do_cpm. cpm command. Mounts A-P and enters through ccp_warm.
+; No token mounts the working directory on the next free bank.
+; A bare digit enters that bank on its saved drives.
+; A name with no bank mounts that directory on the next free bank.
+; A name and a bank mounts only when that bank is cold.
+; A warm bank prints warm bank N and keeps its drives.
+; Free is the lowest bank 1-7 whose cpm_have byte is zero.
+; Every entry prints Bank N. ccp_warm does not print it.
+; A missing A: does not enter. Call. line holds the text.
+; Return. On guest exit, or on refusal.
 do_cpm:
 
-        ld hl, s_cpm
+        ld hl, line
+        call next_tok
+        jr nc, cpm_free
+        ld a, (hl)
+        cp '0'
+        jr c, cpm_dir
+        cp '8'
+        jr nc, cpm_dir
+        call parse_bank
+        jp nc, do_b0
+        ld (cpm_bank), a
+        ld a, c
+        ld (cpm_bbr), a
+        call next_tok
+        jp c, do_need
+        jp cpm_old
+; cpm_dir. Directory name, then an optional bank.
+cpm_dir:
+
+        ex de, hl
+        call name_pack
+        jp nc, do_need
+        ex de, hl
+        call next_tok
+        jr nc, cpm_new
+        call parse_bank
+        jp nc, do_b0
+        ld (cpm_bank), a
+        ld a, c
+        ld (cpm_bbr), a
+        call next_tok
+        jp c, do_need
+        call cpm_cold
+        ret nc
+        jr cpm_named
+; cpm_free. No token. Take the next free bank for the working directory.
+cpm_free:
+
+        call cpm_alloc
+        jp nc, cpm_nob
+        jr cpm_cwd
+; cpm_new. Name and no bank. Take the next free bank, then mount the name.
+cpm_new:
+
+        call cpm_alloc
+        jp nc, cpm_nob
+; cpm_named. The name must be a directory. Its cluster is the parent.
+cpm_named:
+
+        call ensure_vol
+        jp nc, fmt_nd
+        call dir_use_cwd
+        call dir_find
+        jp nc, cpm_miss
+        ld a, (dirent+11)
+        and 0x10
+        jp z, cpm_miss
+        ld hl, dir_clus
+        call ent_clus
+        jr cpm_go
+; cpm_cwd. Mount the letter directories of the working directory.
+cpm_cwd:
+
+        call ensure_vol
+        jp nc, fmt_nd
+        call dir_use_cwd
+; cpm_go. One walk stores A-P. Enter only when A: is present.
+cpm_go:
+
+        ld a, LED_SLOW
+        call led_enter
+        call cpm_mount
+        jp nc, cpm_nom
+        call cpm_mark
+; cpm_enter. Report the bank, then warm reboot. ccp_warm copies the CCP.
+cpm_enter:
+
+        ld hl, s_bnk
         call put_str
+        ld a, (cpm_bank)
+        add a, '0'
+        call putc
+        ld a, 10
+        call putc
         jp ccp_warm
+; cpm_old. Bank only. Reuse the drives stored for that bank.
+cpm_old:
+
+        ld a, (cpm_bank)
+        ld e, a
+        ld d, 0
+        ld hl, cpm_have
+        add hl, de
+        ld a, (hl)
+        or a
+        jr z, cpm_none
+        jr cpm_enter
+; cpm_mark. Remember that this bank has a drive set.
+cpm_mark:
+
+        ld a, (cpm_bank)
+        ld e, a
+        ld d, 0
+        ld hl, cpm_have
+        add hl, de
+        ld (hl), 1
+        ret
+; cpm_none. This bank has never mounted a tree.
+cpm_none:
+
+        ld hl, s_nodrv
+        jp put_str
+; cpm_nom. Drive A is absent. Stay at the shell.
+cpm_nom:
+
+        ld hl, s_nomnt
+        jp put_str
+; cpm_miss. The directory name is not here.
+cpm_miss:
+
+        ld hl, s_nofile
+        jp put_str
+; cpm_nob. Every bank already has a drive set.
+cpm_nob:
+
+        ld hl, s_nobank
+        jp put_str
+; cpm_alloc. Lowest bank 1-7 with cpm_have clear. Sets cpm_bank and cpm_bbr.
+; Call. Shell. Return. Carry set on a free bank. Clear when none remain.
+; Clobber. AF, BC, DE, HL.
+cpm_alloc:
+
+        ld b, 1
+ca_l:
+
+        ld e, b
+        ld d, 0
+        ld hl, cpm_have
+        add hl, de
+        ld a, (hl)
+        or a
+        jr z, ca_got
+        inc b
+        ld a, b
+        cp 8
+        jr c, ca_l
+        or a
+        ret
+ca_got:
+
+        ld a, b
+        call cpm_setbn
+        scf
+        ret
+; A = bank 1..7. Same BBR as parse_bank. Bank 7 is 0x80.
+; Banks 1-6 add 0x10 once per bank, from 0x80.
+; Call. A holds the bank. Return. cpm_bank and cpm_bbr stored.
+; Clobber. AF, BC.
+cpm_setbn:
+
+        ld (cpm_bank), a
+        cp 7
+        jr z, cs_7
+        ld b, a
+        ld a, 0x80
+cs_add:
+
+        add a, 0x10
+        djnz cs_add
+        ld (cpm_bbr), a
+        ret
+cs_7:
+
+        ld a, 0x80
+        ld (cpm_bbr), a
+        ret
+; cpm_cold. Carry when the warm lock is clear. A warm bank prints
+; warm bank N and returns clear, so the caller does not remount.
+; Call. cpm_bank set. Return. Carry set when cold. Clobber. AF, DE, HL.
+cpm_cold:
+
+        ld a, (cpm_bank)
+        ld e, a
+        ld d, 0
+        ld hl, bank_lock
+        add hl, de
+        ld a, (hl)
+        or a
+        jr z, cc_yes
+        ld hl, s_warm
+        call put_str
+        ld a, (cpm_bank)
+        add a, '0'
+        call putc
+        ld a, 10
+        call putc
+        or a
+        ret
+cc_yes:
+
+        scf
+        ret
+
+s_nomnt:
+        defm "A: not mounted", 10, 0
 
 ; do_format. format command. Formats the card FAT32 on 'format yes'; bare
 ; 'format' prints the usage text. A protective-MBR card runs the fmt_guard
@@ -1187,6 +1789,8 @@ do_format:
         jp nc, fmt_nd
         call fmt_guard
         jp nc, fmt_gate
+        ld a, LED_FAST
+        call led_enter
         call format_go
         jp nc, fmt_nd
         ld hl, s_fmt
@@ -1220,9 +1824,10 @@ do_mkcpm:
         ex de, hl
         call name_pack
         jp nc, mkc_need
-        ld a, (vol_ok)
-        or a
-        jr z, mkc_nd
+        call ensure_vol
+        jr nc, mkc_nd
+        ld a, LED_FAST
+        call led_enter
         call mk_cpm_tree
         jr nc, mkc_taken
         ld hl, s_mkcp
@@ -1272,9 +1877,433 @@ s_mkuse:  defm "mkcpm name (drive tree name/A-P)", 10, 0
 s_mkcp:   defm "Initialised CP/M: ", 0
 s_mktaken: defm "exists", 10, 0
 
-; do_xget. xget command. Receives one file by XMODEM into the named bank
-; at 0x0100. Timeouts, cancellations, and overruns print their text and
-; abort. Call. line holds 'xget N'. Return. Received and 'Loaded N bytes'.
+; do_flash. flash command. Programs a working-directory file into the
+; SST39SF040. The offset is optional hex, at most five digits, aligned
+; to 4096, and the file must end at or before 0x80000. Sector 0 is never
+; erased. A differing sector 0 prints sector 0 kept and the program
+; continues from the next sector. After yes, the file is copied to bank 7
+; SRAM and fl_commit programs it from common RAM. fl_reset clears CBR
+; and jumps to 0 so the stub copies common from flash.
+; Call. line holds the text. Return. On refusal only. A program resets.
+do_flash:
+
+        xor a
+        ld (fl_wrote), a
+        ld (fl_wrote+1), a
+        ld (fl_wrote+2), a
+        ld (fl_wrote+3), a
+        ld hl, line
+        call next_tok
+        jp nc, yf_use
+        ex de, hl
+        call name_pack
+        jp nc, do_need
+        ex de, hl
+        call next_tok
+        jr nc, yf_zadr
+        call yf_hex
+        ret nc
+        jr yf_vol
+yf_zadr:
+
+        ld hl, fl_addr
+        call u32_zero
+yf_vol:
+
+        call ensure_vol
+        jp nc, fmt_nd
+        call file_open
+        jp nc, cpm_miss
+        call yf_zleft
+        jp z, yf_count
+        call yf_fit
+        ret nc
+        call fl_hold
+        call fl_id
+        push af
+        call fl_back
+        pop af
+        jp nc, yf_idno
+        ld a, (fl_addr)
+        or a
+        jr nz, yf_ask
+        ld a, (fl_addr+1)
+        or a
+        jr nz, yf_ask
+        ld a, (fl_addr+2)
+        or a
+        jr nz, yf_ask
+        ld a, (fl_addr+3)
+        or a
+        jr nz, yf_ask
+        call fl_onesec
+        jp nc, fmt_nd
+        ld a, (fl_diff)
+        or a
+        jr z, yf_s0
+        ld hl, s_flkeep
+        call put_str
+        jr yf_ask
+yf_s0:
+
+        call yf_zleft
+        jp z, yf_count
+yf_ask:
+
+        call yf_zleft
+        jp z, yf_count
+        ld hl, s_flask
+        call put_str
+        call getline
+        ld hl, line
+        call skip_sp
+        ld de, s_yes
+        call cmd_is
+        jr z, yf_go
+        ld hl, s_flno
+        jp put_str
+; Stage the file, then program from common RAM. fl_commit does not return.
+; The shell copy of this loop used to sit in a sector fl_erase can blank.
+yf_go:
+
+        ld a, LED_FAST
+        call led_enter
+        call fl_stage
+        ret nc
+        jp fl_commit
+
+; Copy the open file to SRAM at physical 0x80000. At most 65536 bytes.
+; Call. BBR 0, file open, no sector erased. Return. Carry set and BBR 0.
+; The length stays in fl_mleft. fl_addr stays at the first program byte.
+; NC prints the reason and leaves the chip alone. Clobber. AF, BC, DE, HL.
+fl_stage:
+
+        ld a, (fl_left+3)
+        or a
+        jr nz, fs_big
+        ld a, (fl_left+2)
+        cp 2
+        jr nc, fs_big
+        cp 1
+        jr nz, fs_len
+        ld a, (fl_left)
+        or a
+        jr nz, fs_big
+        ld a, (fl_left+1)
+        or a
+        jr nz, fs_big
+fs_len:
+
+        ld hl, fl_mleft
+        ld de, fl_left
+        call u32_copy
+        ld hl, 0
+        ld (fl_i), hl
+fs_pull:
+
+        call yf_zleft
+        jr z, fs_done
+        call file_pull
+        jr nc, fs_disk
+        call fs_copy
+        jr fs_pull
+fs_done:
+
+        xor a
+        out0 (BBR), a
+        scf
+        ret
+fs_disk:
+
+        xor a
+        out0 (BBR), a
+        ld hl, s_nodisk
+        call put_str
+        or a
+        ret
+fs_big:
+
+        ld hl, s_flrng
+        call put_str
+        or a
+        ret
+
+; Copy fl_n bytes from secbuf to the SRAM image at fl_i.
+; Call. secbuf holds the pull. Return. BBR 0. fl_i advanced.
+fs_copy:
+
+        ld hl, secbuf
+        ld de, (fl_n)
+fsc_l:
+
+        ld a, d
+        or e
+        ret z
+        ld a, (hl)
+        inc hl
+        push hl
+        push de
+        call fs_store
+        pop de
+        pop hl
+        dec de
+        jr fsc_l
+
+; Store A at SRAM index fl_i. The write is in common RAM.
+; A BBR write in this shell would fetch the next instruction from SRAM.
+fs_store:
+
+        jp fc_store
+
+; C when fl_addr + fl_left ends at or before 0x80000.
+yf_fit:
+
+        ld hl, work
+        ld de, fl_addr
+        call u32_copy
+        ld hl, work
+        ld de, fl_left
+        call u32_add
+        jr c, yf_rng
+        ld a, (work+3)
+        or a
+        jr nz, yf_rng
+        ld a, (work+2)
+        cp 0x08
+        jr c, yf_yes
+        jr nz, yf_rng
+        ld a, (work)
+        or a
+        jr nz, yf_rng
+        ld a, (work+1)
+        or a
+        jr nz, yf_rng
+yf_yes:
+
+        scf
+        ret
+yf_rng:
+
+        ld hl, s_flrng
+        call put_str
+        or a
+        ret
+
+yf_count:
+
+        ld hl, s_flprog
+        call put_str
+        ld de, fl_wrote
+        call put_u32
+        ld hl, s_bytes
+        jp put_str
+
+yf_idno:
+
+        ld hl, s_flid
+        call put_str
+        ld a, (fl_idm)
+        call put_hex8
+        ld a, (fl_idd)
+        call put_hex8
+        ld a, 10
+        jp putc
+
+yf_use:
+
+        ld hl, s_fluse
+        jp put_str
+
+; Z when no file bytes remain.
+yf_zleft:
+
+        ld hl, fl_left
+        ld a, (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        ret
+
+; Parse 1 to 5 hex digits at HL into fl_addr. C when aligned and in range.
+yf_hex:
+
+        xor a
+        ld (fl_addr), a
+        ld (fl_addr+1), a
+        ld (fl_addr+2), a
+        ld (fl_addr+3), a
+        ld b, 0
+yh_l:
+
+        ld a, (hl)
+        or a
+        jr z, yh_done
+        cp ' '
+        jr z, yh_done
+        call yh_nib
+        jr nc, yh_arg
+        ld d, a
+        inc b
+        ld a, b
+        cp 6
+        jp nc, yf_rng
+        ld a, d
+        push hl
+        ld hl, fl_addr
+        ld c, 4
+yh_r:
+
+        rld
+        inc hl
+        dec c
+        jr nz, yh_r
+        pop hl
+        inc hl
+        jr yh_l
+yh_done:
+
+        ld a, b
+        or a
+        jr z, yh_arg
+        ld a, (fl_addr)
+        or a
+        jr nz, yh_al
+        ld a, (fl_addr+1)
+        and 0x0F
+        jr nz, yh_al
+        ld a, (fl_addr+3)
+        or a
+        jp nz, yf_rng
+        ld a, (fl_addr+2)
+        cp 0x08
+        jp nc, yf_rng
+        scf
+        ret
+yh_arg:
+
+        ld hl, s_need
+        call put_str
+        or a
+        ret
+yh_al:
+
+        ld hl, s_flal
+        call put_str
+        or a
+        ret
+
+; A is a hex digit 0-15 and C, else NC.
+yh_nib:
+
+        cp 'a'
+        jr c, yh_d
+        cp 'z'+1
+        jr nc, yh_d
+        sub 0x20
+yh_d:
+
+        cp '0'
+        jr c, yh_no
+        cp '9'+1
+        jr c, yh_dig
+        cp 'A'
+        jr c, yh_no
+        cp 'F'+1
+        jr nc, yh_no
+        sub 'A'-10
+        scf
+        ret
+yh_dig:
+
+        sub '0'
+        scf
+        ret
+yh_no:
+
+        or a
+        ret
+
+; Compare one sector, at most 4096 bytes. C, fl_diff set, file advanced.
+fl_onesec:
+
+        xor a
+        ld (fl_diff), a
+        ld h, a
+        ld l, a
+        ld (fl_span), hl
+os_l:
+
+        ld a, (fl_span+1)
+        cp 0x10
+        jr nc, os_ok
+        call yf_zleft
+        jr z, os_ok
+        call file_pull
+        ret nc
+        call fl_cmpwin
+        jr os_l
+os_ok:
+
+        scf
+        ret
+
+fl_cmpwin:
+
+        ld hl, secbuf
+        ld (fl_ptr), hl
+        ld hl, (fl_n)
+        ld (fl_i), hl
+cw_l:
+
+        ld hl, (fl_i)
+        ld a, h
+        or l
+        jr z, cw_add
+        dec hl
+        ld (fl_i), hl
+        call fl_read
+        ld hl, (fl_ptr)
+        ld a, (fl_data)
+        cp (hl)
+        jr z, cw_ok
+        ld a, 1
+        ld (fl_diff), a
+cw_ok:
+
+        inc hl
+        ld (fl_ptr), hl
+        ld hl, fl_addr
+        call u32_inc
+        jr cw_l
+cw_add:
+
+        ld hl, fl_span
+        ld a, (fl_n)
+        add a, (hl)
+        ld (hl), a
+        inc hl
+        ld a, (fl_n+1)
+        adc a, (hl)
+        ld (hl), a
+        ret
+
+s_fluse:  defm "flash name [hhhhh]", 10, 0
+s_flask:  defm "Retype yes to program the chip.", 10, 0
+s_flno:   defm "program aborted", 10, 0
+s_flkeep: defm "sector 0 kept", 10, 0
+s_flid:   defm "flash id ", 0
+s_flal:   defm "flash align", 10, 0
+s_flrng:  defm "flash range", 10, 0
+s_flprog: defm "Programmed ", 0
+s_flto:   defm "flash timeout ", 0
+s_flvf:   defm "verify failed ", 0
+
+; do_xget. xget command. Receives one file by XMODEM into the working
+; directory. Timeouts, cancellations, and overruns print their text and
+; abort. Call. line holds 'xget name'. Return. Received and 'N bytes'.
 do_xget:
 
         ld hl, line
@@ -1283,9 +2312,10 @@ do_xget:
         ex de, hl
         call name_pack
         jp nc, do_need
-        ld a, (vol_ok)
-        or a
-        jp z, fmt_nd
+        call ensure_vol
+        jp nc, fmt_nd
+        ld a, LED_FAST
+        call led_enter
         call file_begin
         jp nc, fmt_nd
         ld hl, s_wait
@@ -1327,6 +2357,17 @@ xg_ack:
 xg_nak:
 
         djnz xg_retry
+        jr xg_stop
+; xg_stop. Transfer failed. Tells the sender to stop, closes the file,
+; and clears a sticky ASCI error so the prompt can read the keyboard.
+xg_stop:
+
+        ld a, 0x18
+        call putc
+        call putc
+        call rx_clear_err
+        call led_leave
+        call file_end
         ld hl, s_to
         jp put_str
 ; xg_retry. Retry limit. Too many NAKs aborts the transfer.
@@ -1338,6 +2379,9 @@ xg_retry:
 ; xg_can. Cancelled. CAN bytes abort the transfer.
 xg_can:
 
+        call rx_clear_err
+        call led_leave
+        call file_end
         ld hl, s_can
         jp put_str
 ; xg_eot. End of transfer. ACKs EOT and closes.
@@ -1347,8 +2391,8 @@ xg_eot:
         call putc
         call file_end
         jp nc, fmt_nd
-        ld hl, (file_size)
-        call put_dec16
+        ld de, file_size
+        call put_u32
         ld hl, s_bytes
         jp put_str
 
@@ -1432,6 +2476,7 @@ xms_l:
 
 ; One second, then NC. arm_ticks uses HL, so the caller's HL stays.
 ; xm_getc. Timed byte in. One-second watchdog per byte.
+; A sticky OVRN used to discard every byte until the watchdog fired.
 xm_getc:
 
         push hl
@@ -1443,6 +2488,10 @@ xmg:
 
         call armed_up
         jr c, xmg_to
+        call rx_clear_err
+; xmg_r. Packet byte. Accepts RDR after the error flags are clear.
+xmg_r:
+
         in0 a, (STAT0)
         and STAT0_RDRF
         jr z, xmg
@@ -1459,123 +2508,15 @@ xmg_to:
         or a
         ret
 
-; do_loadb. loadb command. Loads 128 bytes from the card file into the
-; named bank and enters it. Call. line holds 'loadb N'. Return. Entered.
-do_loadb:
-
-        ld hl, line
-        call next_tok
-        jp nc, do_need
-        ex de, hl
-        call name_pack
-        jp nc, do_need
-        ex de, hl
-        call next_tok
-        jp nc, do_need
-        call parse_bank
-        jp nc, do_b0
-        ld (arg_bank), a
-        ld a, c
-        ld (arg_bbr), a
-        ld de, 0x0100
-        call next_tok
-        jr nc, ld_go
-        call parse_hex
-        jp nc, do_need
-        ld a, h
-        cp 0x01
-        jp c, do_need
-        cp 0xF0
-        jp nc, do_need
-        ex de, hl
-; ld_go. Loaded image entry. Jumps to the bank at 0x0100.
-ld_go:
-
-        ex de, hl
-        ld a, (arg_bbr)
-        ld c, a
-        call file_load
-        jp nc, fmt_nd
-        ld a, (arg_bank)
-        ld e, a
-        ld d, 0
-        ld hl, bank_lock
-        add hl, de
-        ld (hl), 1
-        ld hl, s_loaded
-        call put_str
-        ld hl, (file_size)
-        call put_dec16
-        ld hl, s_bytes
-        jp put_str
-
-; do_saveb. saveb command. Saves 128 bytes from the named bank to HELLO.
-; Call. line holds 'saveb N'. Return. Stored and reported.
-do_saveb:
-
-        ld hl, line
-        call next_tok
-        jp nc, do_need
-        call parse_bank
-        jp nc, do_b0
-        ld (arg_bank), a
-        ld a, c
-        ld (arg_bbr), a
-        call next_tok
-        jp nc, do_need
-        ex de, hl
-        call name_pack
-        jp nc, do_need
-        call file_begin
-        jp nc, fmt_nd
-        ld hl, 0x0100
-        ld de, 0xEF00
-; sv_l. Save loop. Stages the 128 bytes for the write.
-sv_l:
-
-        push hl
-        push de
-        ld de, one_byte
-        ld bc, 1
-        ld (copy_n), bc
-        xor a
-        ld (copy_n+2), a
-        ld (copy_n+3), a
-        ld a, (arg_bbr)
-        ld c, a
-        call copy_from_bank
-        ld a, (one_byte)
-        call file_putc
-        jr nc, sv_bad
-        pop de
-        pop hl
-        inc hl
-        dec de
-        ld a, d
-        or e
-        jr nz, sv_l
-        call file_end
-        jp nc, fmt_nd
-        ld hl, s_loaded
-        call put_str
-        ld hl, 0xEF00
-        call put_dec16
-        ld hl, s_bytes
-        jp put_str
-; sv_bad. Save failed. Prints the error text.
-sv_bad:
-
-        pop de
-        pop hl
-        jp fmt_nd
-
         INCLUDE "disk.asm"
         INCLUDE "fatfile.asm"
+        INCLUDE "bdosdisk.asm"
 
-; page0_template. Guest page-zero template. mkb copies 256 bytes.
+; page0_template. Unused 256-byte guest image. cpm_page0 plants the CCP page.
 ; 0x0000 is JP mon_break. 0x0005 is JP bdos_unready. The word at
 ; 0x0035 is 0xF000. bank_go loads SP from that word. The JPs after
 ; 0x0005 are packed. They are not on the RST boundaries.
+; 0x0066 is retn. RETN copies IFF2 to IFF1 (UM0050).
 page0_template:
 
         jp mon_break
@@ -1598,12 +2539,253 @@ page0_template:
         jp mon_break
         jp mon_break
         defw 0xF000
-        defs 256-0x37
+        defs 0x66-0x37
+        retn
+        defs 256-0x68
 page0_pad_end:
 
 IF page0_pad_end - page0_template != 256
         ERROR "page0 template is not 256 bytes"
 ENDIF
+
+; MBR formatter. Lives past the seated code so flash can program it
+; without moving a call in sector 0. format_go jumps here.
+fmt_mbr:
+        ld a, (card_ok)
+        or a
+        ret z
+        ld hl, disksec
+        ld de, totsec
+        call u32_copy
+        ld hl, part_lba
+        ld de, fm_2048
+        call u32_copy
+        call fm_fit
+        jr c, fm_lay
+        ld hl, part_lba
+        ld de, const32
+        call u32_copy
+        call fm_fit
+        ret nc
+fm_lay:
+        call fm_abs
+        call fm_mbr
+        ld hl, const0
+        call lba_load
+        call put_lba
+        ret nc
+        call sec_zero
+        ld hl, const1
+        call lba_load
+        call put_lba
+        ret nc
+        ld hl, disksec
+        call lba_load
+        ld hl, lba
+        call u32_dec
+        call put_lba
+        ret nc
+        call vbr_store
+        ld hl, part_lba
+        ld de, secbuf+28
+        ld bc, 4
+        ldir
+        ld hl, part_lba
+        call lba_load
+        call put_lba
+        ret nc
+        ld hl, const6
+        call fm_vol
+        call put_lba
+        ret nc
+        call fsinfo_store
+        ld hl, const1
+        call fm_vol
+        call put_lba
+        ret nc
+        ld hl, const7
+        call fm_vol
+        call put_lba
+        ret nc
+        call fat_head
+        ld hl, const32
+        call fm_vol
+        call put_lba
+        ret nc
+        ld hl, lba
+        ld de, fatsz
+        call u32_add
+        call put_lba
+        ret nc
+        call sec_zero
+        ld hl, work
+        ld de, fatsz
+        call u32_copy
+        ld hl, work
+        call u32_dec
+        ret c
+fm_z:
+        ld hl, work
+        ld a, (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        jp z, fm_root
+        ld hl, lba
+        ld de, const1
+        call u32_sub
+        jr fm_rest
+fm_rest:
+        ld hl, lba
+        ld de, const32
+        call u32_copy
+        ld hl, lba
+        ld de, part_lba
+        call u32_add
+        ld hl, lba
+        call u32_inc
+        ld hl, work
+        ld de, fatsz
+        call u32_copy
+        ld hl, work
+        call u32_dec
+fm_loop:
+        ld hl, work
+        ld a, (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        jr z, fm_second
+        call put_lba
+        ret nc
+        ld hl, lba
+        call u32_inc
+        ld hl, work
+        call u32_dec
+        jr fm_loop
+fm_second:
+        ld hl, lba
+        ld de, const32
+        call u32_copy
+        ld hl, lba
+        ld de, fatsz
+        call u32_add
+        ld hl, lba
+        ld de, part_lba
+        call u32_add
+        ld hl, lba
+        call u32_inc
+        ld hl, work
+        ld de, fatsz
+        call u32_copy
+        ld hl, work
+        call u32_dec
+fm_loop2:
+        ld hl, work
+        ld a, (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        jp z, fm_root
+        call put_lba
+        ret nc
+        ld hl, lba
+        call u32_inc
+        ld hl, work
+        call u32_dec
+        jr fm_loop2
+fm_root:
+        call sec_zero
+        ld hl, database
+        call lba_load
+        ld a, (vol_csize)
+        ld (try_cs), a
+fm_r:
+        call put_lba
+        ret nc
+        ld hl, lba
+        call u32_inc
+        ld hl, try_cs
+        dec (hl)
+        jr nz, fm_r
+        ld hl, rootclus
+        ld de, const2
+        call u32_copy
+        ld a, 1
+        ld (vol_ok), a
+        scf
+        ret
+
+fm_fit:
+        ld hl, totsec
+        ld de, disksec
+        call u32_copy
+        ld hl, totsec
+        ld de, part_lba
+        call u32_sub
+        ret c
+        jp geom_pick
+
+fm_abs:
+        ld hl, fatbase
+        ld de, part_lba
+        call u32_add
+        ld hl, database
+        ld de, part_lba
+        call u32_add
+        ld hl, rootlba
+        ld de, part_lba
+        jp u32_add
+
+fm_vol:
+        call lba_load
+        ld hl, lba
+        ld de, part_lba
+        jp u32_add
+
+fm_mbr:
+        call sec_zero
+        ld hl, secbuf+446
+        xor a
+        ld (hl), a
+        inc hl
+        ld (hl), 0xFE
+        inc hl
+        ld (hl), 0xFF
+        inc hl
+        ld (hl), 0xFF
+        inc hl
+        ld (hl), 0x0C
+        inc hl
+        ld (hl), 0xFE
+        inc hl
+        ld (hl), 0xFF
+        inc hl
+        ld (hl), 0xFF
+        ld hl, part_lba
+        ld de, secbuf+454
+        ld bc, 4
+        ldir
+        ld hl, totsec
+        ld de, secbuf+458
+        ld bc, 4
+        ldir
+        ld a, 0x55
+        ld (secbuf+510), a
+        ld a, 0xAA
+        ld (secbuf+511), a
+        ret
+
+fm_2048:  defb 0, 8, 0, 0
 
         SECTION code_common
         ORG 0xF000
@@ -1684,6 +2866,7 @@ cf_dn:
 bank_go:
 
         di
+        call led_bank
         ld a, c
         out0 (BBR), a
         ld sp, (0x0035)
@@ -1692,31 +2875,151 @@ bank_go:
         ei
         jp (hl)
 
-; Copy the ROM CCP into bank 7 and enter it with C = 0.
-; ccp_warm. CCP warm entry. Enters the ROM CCP copy in bank 7.
-; Reloads on JP 0, on BDOS function 0, and on TPA return: cpm_load
-; copies the ROM image, ccp_patch rewrites the DRI return JP to this
-; entry, and cpm_page0 plants page zero. Call. Bank 7 staged.
+; Copy the ROM CCP into the selected bank and enter it with C = 0.
+; ccp_warm. CCP warm entry. Enters the ROM CCP in cpm_bank.
+; A zero cpm_bbr means bank 7. Reloads on JP 0, on BDOS function 0,
+; and on TPA return. Drive rows and locks stay. Call. cpm_bbr set.
 ; Return. On CCP exit.
 ccp_warm:
 
         di
         ld sp, STACK_TOP
+        ld a, (cpm_bbr)
+        or a
+        jr nz, cw_bbr
+        ld a, 0x80
+        ld (cpm_bbr), a
+        ld a, 7
+        ld (cpm_bank), a
+cw_bbr:
+
         call cpm_load
         call ccp_patch
         call cpm_page0
         xor a
         ld (rx_head), a
         ld (rx_tail), a
-        ld hl, bank_lock+7
+        ld a, (cpm_bank)
+        ld e, a
+        ld d, 0
+        ld hl, bank_lock
+        add hl, de
         ld (hl), 1
-        ld a, 0x80
+        call led_bank
+        ld a, (cpm_bbr)
         out0 (BBR), a
         ld a, STAT0_RIE
         out0 (STAT0), a
         ei
         ld c, 0
         jp 0xE000
+
+; bd_gate. Common entry for a guest disk call. Copies the FCB while
+; the bank is mapped, runs bd_rom in ROM, then copies the result back.
+; Function 18 keeps the FCB from function 17. The search cursor is
+; bd_di. Call. C is the function, DE the parameter. Return. A and L
+; hold the result. H holds the login mask for function 24.
+bd_gate:
+
+        di
+        xor a
+        ld (bd_dmacopy), a
+        ld a, c
+        ld (bd_fn), a
+        ld (bd_param), de
+        ld a, (bd_drive)
+        ld (bd_drv_c), a
+        ld a, (bd_user)
+        ld (bd_usr_c), a
+        ld hl, (bd_dmaa)
+        ld (bd_dma_c), hl
+        ld a, (bd_fn)
+        call bdg_fc
+        jr nc, bdg_grab
+        ld (bd_fptr), de
+        push de
+        pop hl
+        ld de, bd_fcb
+        ld bc, 36
+        ldir
+; bdg_grab. Write record. Copies the guest DMA into bd_rec.
+bdg_grab:
+
+        ld a, (bd_fn)
+        cp 21
+        jr z, bdg_din
+        cp 34
+        jr nz, bdg_go
+; bdg_din. DMA in. 128 bytes from the guest buffer.
+bdg_din:
+
+        ld hl, (bd_dma_c)
+        ld de, bd_rec
+        ld bc, 128
+        ldir
+bdg_go:
+
+        ld (bd_sp), sp
+        ld sp, STACK_TOP
+        xor a
+        out0 (BBR), a
+        ei
+        call bd_rom
+        di
+        ld a, (cpm_bbr)
+        out0 (BBR), a
+        ld sp, (bd_sp)
+        ld a, (bd_fn)
+        call bdg_fc
+        jr nc, bdg_dma
+        ld hl, bd_fcb
+        ld de, (bd_fptr)
+        ld bc, 36
+        ldir
+bdg_dma:
+
+        ld a, (bd_dmacopy)
+        or a
+        jr z, bdg_ret
+        ld hl, bd_rec
+        ld de, (bd_dma_c)
+        ld bc, 128
+        ldir
+bdg_ret:
+
+        ld a, (bd_ret_h)
+        ld h, a
+        ld a, (bd_ret)
+        ld l, a
+        ei
+        ret
+
+; C when the function's DE is an FCB. A is the function number.
+; bdg_fc. FCB gate. Functions that pass a file control block.
+; Call. A holds the function. Return. Carry set when DE is an FCB.
+; Clobber. F.
+bdg_fc:
+
+        cp 15
+        jr c, bdg_no
+        cp 18
+        jr z, bdg_no
+        cp 24
+        jr z, bdg_no
+        cp 33
+        jr c, bdg_yes
+        cp 36
+        jr c, bdg_yes
+; bdg_no. No FCB. Returns carry clear.
+bdg_no:
+
+        or a
+        ret
+; bdg_yes. FCB call. Returns carry set.
+bdg_yes:
+
+        scf
+        ret
 
 ; cpm_load. Load the ROM CCP into bank 7. Copies ccpimage into the bank
 ; and frames it at 0x0100. Call. Shell. Return. Staged.
@@ -1743,7 +3046,8 @@ cl_lp:
         xor a
         ld (copy_n+2), a
         ld (copy_n+3), a
-        ld c, 0x80
+        ld a, (cpm_bbr)
+        ld c, a
         call copy_to_bank
         pop hl
         ld de, 256
@@ -1764,7 +3068,7 @@ cl_lp:
 ccp_patch:
 
         di
-        ld a, 0x80
+        ld a, (cpm_bbr)
         out0 (BBR), a
         ld hl, 0xE75A
         ld (hl), 0xC3
@@ -1778,8 +3082,9 @@ ccp_patch:
         ei
         ret
 
-; cpm_page0. Plant the CCP page zero in bank 7. Writes the template with
-; the CCP break entry. Call. Bank 7 mapped. Return. Planted.
+; cpm_page0. Plant the CCP page zero in the selected bank.
+; 0x0000 is JP ccp_warm. 0x0005 is JP bdos. The word at 0x0035 is
+; 0xF000. 0x0066 is RETN. Call. cpm_bbr set. Return. Planted.
 cpm_page0:
 
         ld hl, secbuf
@@ -1803,6 +3108,10 @@ cpm_page0:
         ld (hl), d
         ld hl, 0xF000
         ld (secbuf+0x35), hl
+        ld hl, secbuf+0x66
+        ld (hl), 0xED
+        inc hl
+        ld (hl), 0x45
         ld hl, 0
         ld de, secbuf
         ld bc, 256
@@ -1810,7 +3119,8 @@ cpm_page0:
         xor a
         ld (copy_n+2), a
         ld (copy_n+3), a
-        ld c, 0x80
+        ld a, (cpm_bbr)
+        ld c, a
         jp copy_to_bank
 
 ; C if the ring held a byte.
@@ -1885,12 +3195,43 @@ mon_break:
         out0 (STAT0), a
         out0 (BBR), a
         ld sp, STACK_TOP
+        ld hl, lck_tab
+        ld de, lck_tab+1
+        ld bc, LCK_N*24-1
+        ld (hl), 0
+        ldir
         ld hl, s_back
         call put_str
         jp mon_prompt
 
-; prt0_isr. Shell tick stub. Counts the tick for the XMODEM watchdog.
-; Call. Hardware interrupt. Return. reti. Clobber. AF.
+; led_hold. Shell lamp. Steady on. Bit 2 clear is on (active low).
+; Call. Common mapped. Return. Lamp on. Clobber. AF.
+led_hold:
+
+        xor a
+        ld (led_mode), a
+        ld (led_depth), a
+        ld (led_image), a
+        out (LED_PORT), a
+        ret
+
+; led_bank. Guest lamp. Steady off until the shell prompt.
+; Call. Common mapped. Return. Lamp off. Clobber. AF.
+led_bank:
+
+        xor a
+        ld (led_depth), a
+        ld a, LED_BANK
+        ld (led_mode), a
+        ld a, LED_BIT
+        ld (led_image), a
+        out (LED_PORT), a
+        ret
+
+; prt0_isr. Shell tick. Counts the tick and drives the orange LED.
+; HOLD forces the lamp on. BANK forces it off. SLOW toggles every 32
+; ticks. FAST toggles every 8 ticks. Call. Hardware interrupt.
+; Return. reti. Clobber. AF, HL.
 prt0_isr:
 
         push af
@@ -1899,9 +3240,45 @@ prt0_isr:
         in0 a, (TMDR0L)
         ld hl, tick_count
         inc (hl)
-        jr nz, prt_out
+        jr nz, led_svc
         inc hl
         inc (hl)
+; led_svc. Apply led_mode to port 0x0E bit 2.
+led_svc:
+
+        ld a, (led_mode)
+        or a
+        jr z, led_on
+        dec a
+        jr z, led_off
+        ld hl, led_div
+        inc (hl)
+        ld a, (led_mode)
+        cp LED_FAST
+        ld a, (hl)
+        jr z, led_fast
+        and 31
+        jr led_edge
+led_fast:
+
+        and 7
+led_edge:
+
+        jr nz, prt_out
+        ld a, (led_image)
+        xor LED_BIT
+        jr led_store
+led_on:
+
+        xor a
+        jr led_store
+led_off:
+
+        ld a, LED_BIT
+led_store:
+
+        ld (led_image), a
+        out (LED_PORT), a
 ; prt_out. Tick exit. Common ISR return.
 prt_out:
 
@@ -1921,7 +3298,7 @@ asci0_isr:
         jr z, as_out
         in0 a, (RDR0)
         cp 0x1E
-        jr z, mon_break
+        jp z, mon_break
         call rx_put
 ; as_out. Console ISR exit. Common return.
 as_out:
@@ -1929,6 +3306,8 @@ as_out:
         pop af
         ei
         reti
+
+        INCLUDE "flash.asm"
 
 tick_count:     defw 0
 tick_arm:       defw 0
@@ -1954,6 +3333,14 @@ database:       defs 4
 vol_csize:      defb 0
 vol_ok:         defb 0
 card_ok:        defb 0
+vol_nfats:      defb 0
+fatbase:        defs 4
+rootlba:        defs 4
+led_mode:       defb 0
+led_image:      defb 0
+led_div:        defb 0
+led_depth:      defb 0
+file_miss:      defb 0
 ; try_cs is phase-shared, never live across phases: the GPT walk counts
 ; entries 0-15 (disk_gpt), the geometry fit halves from 64 (geom_pick),
 ; and the format root loop counts sectors (fmt_root). One byte is enough
@@ -1995,13 +3382,58 @@ dec_num:        defs 6
 rx_head:        defb 0
 rx_tail:        defb 0
 rx_buf:         defs 16
+cwd_clus:       defs 4
+cwd_depth:      defb 0
+cwd_path:       defs 88
+cpm_have:       defs 8
+ls_any:         defb 0
+dir_clus:       defs 4
+rootclus:       defs 4
+dir_sec:        defw 0
+dir_hop:        defb 0
+cpm_bank:       defb 0
+cpm_bbr:        defb 0
+drv_tab:        defs 512
+lck_tab:        defs LCK_N*24
+bd_fn:          defb 0
+bd_ret:         defb 0
+bd_ret_h:       defb 0
+bd_dmacopy:     defb 0
+bd_param:       defw 0
+bd_fptr:        defw 0
+bd_dma_c:       defw 0
+bd_drv_c:       defb 0
+bd_usr_c:       defb 0
+bd_res:         defb 0
+bd_sp:          defw 0
+bd_di:          defw 0
+bd_fcb:         defs 36
+bd_rec:         defs 128
+bd_off:         defs 4
+bd_tmp:         defs 4
+bd_skip:        defs 4
+bd_bpc:         defw 0
+bd_bpc4:        defs 4
+bd_left:        defb 0
+bd_sector:      defb 0
+bd_boff:        defw 0
+bd_dst:         defw 0
+bd_n:           defb 0
+bd_hop:         defb 0
 
 PUBLIC _cpm_bios_canary
 _cpm_bios_canary: defw 0
+part_lba:       defs 4
+disksec:        defs 4
 
 spur_isr:
         ei
         reti
+
+defc STACK_LIMIT = STACK_TOP - STACK_BYTES
+IF $ > STACK_LIMIT
+        ERROR "common RAM overlaps the stack"
+ENDIF
 
         SECTION code_vectors
         ORG 0xFFE0
@@ -2021,5 +3453,15 @@ spur_isr:
 mon_done:
         di
         halt
+
+; fl_reset. Clear CBR, then jump to the stub. start reads common from
+; flash only when CBR is 0. This label stays in sector 0. Do not move it.
+; Call. From common RAM, after the chip is back in read mode. Return. Never.
+fl_reset:
+
+        xor a
+        out0 (CBR), a
+        out0 (BBR), a
+        jp 0
 
         INCLUDE "ccpimage.asm"

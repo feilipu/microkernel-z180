@@ -102,18 +102,18 @@ A span's payload is the first `payload` bytes of its slot. The rest of the slot 
 | Region | Offset | Span | Payload | Sum16 | Sum32 | Span sum32 | Kind | Source |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | reset | 0x00000 | 0x10000 | 0x10000 | 0x0FF3 | 0x00020FF3 | 0x00020FF3 | span | build/images/boot-smoke/smoke.bin |
-| loader | 0x10000 | 0x10000 | 0x0F69B | 0x9720 | 0x00029720 | 0x000BF2BB | span | build/images/boot-loader/loader.bin |
-| system | 0x20000 | 0x10000 | 0x10000 | 0x8E47 | 0x001F8E47 | 0x001F8E47 | span | build/images/system/system.bin |
+| loader | 0x10000 | 0x10000 | 0x0F69B | 0x978A | 0x0002978A | 0x000BF325 | span | build/images/boot-loader/loader.bin |
+| system | 0x20000 | 0x10000 | 0x10000 | 0xA1DD | 0x001FA1DD | 0x001FA1DD | span | build/images/system/system.bin |
 | app0 | 0x30000 | 0x10000 | 0x00033 | 0x0EA2 | 0x00000EA2 | 0x00FEDBD5 | span | build/images/boot-loader/loader.bin app_image |
 | app1 | 0x40000 | 0x10000 | 0x00000 | 0x0000 | 0x00000000 | 0x00FF0000 | span | erased 0xFF |
 | app2 | 0x50000 | 0x10000 | 0x00000 | 0x0000 | 0x00000000 | 0x00FF0000 | span | erased 0xFF |
 | pad | 0x60000 | 0x10000 | 0x00000 | 0x0000 | 0x00000000 | 0x00FF0000 | span | erased 0xFF |
-| ldsys | 0x10000 | 0x00000 | 0x01004 | 0x8236 | 0x00008236 | 0x00000000 | slice | build/images/boot-loader/loader.bin sys_image |
+| ldsys | 0x10000 | 0x00000 | 0x01004 | 0x82A0 | 0x000082A0 | 0x00000000 | slice | build/images/boot-loader/loader.bin sys_image |
 | ldapp | 0x11004 | 0x00000 | 0x00033 | 0x0EA2 | 0x00000EA2 | 0x00000000 | slice | build/images/boot-loader/loader.bin app_image |
 | hole | 0x11037 | 0x00000 | 0x0DFC9 | 0x0000 | 0x00000000 | 0x00000000 | slice | section_image zero fill |
 | copier | 0x1F000 | 0x00000 | 0x0069B | 0x0648 | 0x00020648 | 0x00000000 | slice | build/images/boot-loader/loader.bin loader_main |
-| body_sum32 | 0x05286CCA |
-| sha256 | aab815172163e18078c2e0dac09e1e2340d2b77cdd358f144023f6011b1a1205 |
+| body_sum32 | 0x052880CA |
+| sha256 | d3a63d69fec458e647b80e07d32fc86c74cff930eca02fb61589a5b8b51c99e5 |
 <!-- END ROM RECORDS -->
 
 ## What is not in the ROM

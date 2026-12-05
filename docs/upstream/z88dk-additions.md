@@ -1,8 +1,8 @@
-# Additions for +scz180 and +yaz180
+# Additions for +scz180
 
-The microkernel links published z88dk sources and does not patch that tree. Each item below is a gap a current target cannot fill. Every proposed symbol is opt-in. Leaving it undefined keeps the bytes an existing +scz180 or +yaz180 program links today.
+The microkernel links published z88dk sources and does not patch that tree. Each item below is a gap +scz180 cannot fill. Every proposed symbol is opt-in. Leaving it undefined keeps the bytes an existing +scz180 program links today.
 
-The running proofs stay on the SC131. They use the +scz180 CSI/O driver. +yaz180 has no CSI/O SD card; this list does not ask for one. The link pattern is the one +yaz180 already uses for its own devices and for classic minifat (`libsrc/classic/minifat/minifat.lst`).
+The product targets are the Small Computer Workshop boards in `docs/architecture/targets.md`. YAZ180 is not a target. The published +yaz180 preamble appears below only because this image does not link it. The running proofs stay on the SC131. They use the +scz180 CSI/O driver. The link list for classic minifat is `libsrc/classic/minifat/minifat.lst`.
 
 ## What this tree links
 
@@ -130,6 +130,8 @@ File: `lib/crt/newlib/crt_page_zero_z180.inc`. The reset handler begins with `pu
 Current behavior. That push stores through logical `$FFFE`. On the SC131, `CBR` is still 0 at reset, so logical `$FFFE` is flash.
 
 Needed behavior. `__PAGE0_SKIP_RESET_PUSH`, default 0. When it is 1, the template omits that one `push af`. The rest of the page, including the trap path, stays.
+
+The local adapter also replaces the NMI `jp l_retn` with `retn` at `0x0066` (`tools/adapt/bank_loader.py`). A `nop` fills the third byte so later addresses stay put. The published template keeps `jp l_retn`. `RETN` copies IFF2 to IFF1. That rewrite is local. It is not an upstream symbol.
 
 Safe for existing users. Default 0 keeps the push. Only a program that defines the symbol loses that store. `tools/adapt/bank_loader.py` is the workaround and cites this id.
 

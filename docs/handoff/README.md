@@ -1,6 +1,6 @@
 # Burner-machine handoff
 
-You are on the machine with the ROM programmer and the SC131. The image to burn is already in the repository. Build it again only to prove the file, or to make the two-wait fallback. The layout is `docs/rom/rom-layout.md`. The socket steps are `docs/bench/burner-instructions.md`. The first-power banner is `docs/bench/first-burn.md`. The bench gate is `docs/bench/bench-inventory.md`: clock **GO**, oscillator 18.432 MHz, before any erase.
+You are on the machine with the ROM programmer and the SC131. The image to burn is already in the repository. Build it again only to prove the file, or to make the two-wait fallback. The layout is `docs/rom/rom-layout.md`. The socket steps are `docs/bench/burner-instructions.md`. The first-power banner is `docs/bench/first-burn.md`. The bench gate is `docs/bench/bench-inventory.md`: clock **GO**, oscillator 18.432 MHz, PHI 36.864 MHz, before any erase. The image always writes the doubler.
 
 ## What to pull
 
@@ -8,7 +8,7 @@ The repository, at a commit that contains `rom/sc131.bin`. The files you use are
 
 | File | Role |
 | --- | --- |
-| `rom/sc131.bin` | 524288-byte image. This is the burn. |
+| `rom/sc131.bin` | 524288-byte smoke image. It halts. Do not burn it over the shell. |
 | `docs/rom/rom-layout.md` | Offsets, checksums, SHA-256. |
 | `docs/bench/burner-instructions.md` | Programmer profile and socket steps. |
 | `docs/bench/first-burn.md` | Banner and the two-wait edit. |
@@ -28,7 +28,7 @@ sha256sum rom/sc131.bin
 The digest must be:
 
 ```
-aab815172163e18078c2e0dac09e1e2340d2b77cdd358f144023f6011b1a1205
+d3a63d69fec458e647b80e07d32fc86c74cff930eca02fb61589a5b8b51c99e5
 ```
 
 A mismatch means you do not have the committed image. Do not burn the file you have.
@@ -50,20 +50,20 @@ The packing machine's host run printed these cycle lines. They are emulator coun
 
 | Proof | Count |
 | --- | --- |
-| boot-loader | `CYCLES=941169` |
+| boot-loader | `CYCLES=930125` |
 | kernel-switch | `TICKS=2355568311` |
 | kernel-interrupt | `TICKS=5975735` |
 | kernel-tick | `TICKS=22118756641` |
 | io-console | `TICKS=22180030` |
-| io-personality | `TICKS=4640483` |
+| io-personality | `TICKS=4637454` |
 | storage-disk | `ticks=446760924` |
-| storage-system | `ticks=19176` |
+| storage-system | `ticks=31180` |
 
 The boot-smoke case passes `-no-cycles` (`tests/boot/smoke/check.sh`). It has no cycle line. Its host banner ends `ITER=00030547`. The board prints its own `ITER`.
 
 ## Exact burn commands
 
-Power the board off. The minipro 0.7.4 name is `SST39SF040`, not `SST39SF040@DIP32`. Details and the one-device rollback read are `docs/bench/burner-instructions.md`. The device in U1 is the polled loader, not this file. The shell image is `docs/architecture/monitor.md`. Do not burn either unless that was the request.
+Power the board off. The minipro 0.7.4 name is `SST39SF040`, not `SST39SF040@DIP32`. Details and the one-device rollback read are `docs/bench/burner-instructions.md`. The device in U1 is the shell. `rom/sc131.bin` is the smoke image. Do not burn the smoke image over the shell unless that was the request. The shell file and the `flash` command are `docs/architecture/monitor.md`.
 
 ```
 sha256sum rom/sc131.bin
@@ -75,7 +75,7 @@ minipro -p SST39SF040 -m rom/sc131.bin
 
 Expected results:
 
-- `sha256sum` prints `aab815172163e18078c2e0dac09e1e2340d2b77cdd358f144023f6011b1a1205`.
+- `sha256sum` prints `d3a63d69fec458e647b80e07d32fc86c74cff930eca02fb61589a5b8b51c99e5`.
 - `minipro -L` lists `SST39SF040` with package DIP32.
 - `-D` shows manufacturer `0xBF` and device `0xB7` (`0xBFB7`). `0xFFFF` is an empty socket. Overcurrent protection is a chip in backwards. Stop.
 - `-w` and `-m` exit 0. The verify line is a success, not `Verification failed`.

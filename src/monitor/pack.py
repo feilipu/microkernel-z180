@@ -21,7 +21,11 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 #
-"""Build a 512 KiB image: the shell at address 0, the committed ROM after it."""
+"""Build a 512 KiB image: the shell at address 0, then reserved client slots.
+
+rom/sc131.bin fills the chip after the shell. Four 64 KB slots are then
+erased to 0xFF. Those slots are reserved. They are not client images.
+"""
 
 import argparse
 import hashlib
@@ -54,7 +58,22 @@ def main():
     base = (repo / "rom" / "sc131.bin").read_bytes()
     if len(base) != 524288:
         raise SystemExit(f"rom/sc131.bin is {len(base)} bytes")
-    image = monitor + base[65536:]
+    image = bytearray(monitor + base[65536:])
+    # Physical slots. BBR is the slot base >> 12. Usable bank body is
+    # 0x0000-0xEFFF because CBAR 0xF0 hides the top 4 KB.
+    # 0x10000 CP/M 3 BDOS (resident 1536 bytes, banked 11K).
+    # 0x20000 CP/M 3 CCP and the 768-byte loader.
+    # 0x30000 MP/M II BDOS (RESBDOS, BNKBDOS, XDOS).
+    # 0x40000 MP/M II CLI.
+    reserved = (
+        0x10000,
+        0x20000,
+        0x30000,
+        0x40000,
+    )
+    for offset in reserved:
+        image[offset:offset + 0x10000] = b"\xFF" * 0x10000
+        print(f"reserved {offset:#07x} 65536 0xFF")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(image)
     print(f"{len(image)} {hashlib.sha256(image).hexdigest()} {args.output}")

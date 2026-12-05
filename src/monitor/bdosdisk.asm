@@ -1,0 +1,1569 @@
+; src/monitor/bdosdisk.asm
+;
+; Copyright (c) December 2026 Phillip Stevens (feilipu)
+;
+; Permission is hereby granted, free of charge, to any person obtaining a copy
+; of this software and associated documentation files (the "Software"), to deal
+; in the Software without restriction, including without limitation the rights
+; to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+; copies of the Software, and to permit persons to whom the Software is
+; furnished to do so, subject to the following conditions:
+;
+; The above copyright notice and this permission notice shall be included in all
+; copies or substantial portions of the Software.
+;
+; THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+; IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+; FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+; AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+; LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+; OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+; SOFTWARE.
+;
+; Disk BDOS for one CP/M bank. bd_gate calls bd_rom with BBR 0.
+; An open is a write lock. Eight slots of 24 bytes.
+; A sequential read at end of file releases that lock.
+; The same bank may open the name again. Another bank gets 0xFF.
+; Search does not lock. User numbers other than 0 are not found.
+; Erase, make, write, and rename update the drive directory.
+; Random read, random write, and file size use the same lock.
+
+defc LCK_N = 8
+
+; bd_rom. Disk functions. Call. bd_fn, bd_fcb, and the bank row set.
+; Return. bd_ret holds A. bd_ret_h holds H for function 24.
+; Clobber. AF, BC, DE, HL.
+bd_rom:
+
+        xor a
+        ld (bd_dmacopy), a
+        ld a, LED_SLOW
+        call led_enter
+        ld a, (bd_fn)
+        cp 13
+        jp z, bdr_reset
+        cp 14
+        jp z, bdr_select
+        cp 15
+        jp z, bdr_open
+        cp 16
+        jp z, bdr_close
+        cp 17
+        jp z, bdr_first
+        cp 18
+        jp z, bdr_next
+        cp 19
+        jp z, bdr_del
+        cp 20
+        jp z, bdr_read
+        cp 21
+        jp z, bdr_write
+        cp 22
+        jp z, bdr_make
+        cp 23
+        jp z, bdr_ren
+        cp 24
+        jp z, bdr_login
+        cp 33
+        jp z, bdr_rrd
+        cp 34
+        jp z, bdr_wran
+        cp 35
+        jp z, bdr_size
+        jp bdr_ff
+
+; bdr_out. Store A and clear the high byte. Restores the bank lamp.
+bdr_out:
+
+        ld (bd_ret), a
+        xor a
+        ld (bd_ret_h), a
+; bdr_led. Bank lamp. Depth 0 so the next shell prompt owns the lamp.
+; led_leave is not used. A nested sector must not snap the lamp on.
+bdr_led:
+
+        xor a
+        ld (led_depth), a
+        ld a, LED_BANK
+        ld (led_mode), a
+        ld a, LED_BIT
+        ld (led_image), a
+        out (LED_PORT), a
+        ret
+
+; bdr_ff. Not found. A is 0xFF.
+bdr_ff:
+
+        ld a, 0xFF
+        jr bdr_out
+
+; bdr_e1. End of file. A is 1 so the CCP DEC A sees a clean end.
+bdr_e1:
+
+        ld a, 1
+        jr bdr_out
+
+; bdr_e2. Read error. A is 2. The CCP prints Bad load.
+bdr_e2:
+
+        ld a, 2
+        jr bdr_out
+
+; bdr_out_h. Function 24. H and L are the login mask. A returns L.
+bdr_out_h:
+
+        ld a, h
+        ld (bd_ret_h), a
+        ld a, l
+        ld (bd_ret), a
+        jr bdr_led
+
+; Drive from the FCB. Byte 0 means the current drive.
+; C when the drive is 0-15. bd_res holds it.
+bdr_drive:
+
+        ld a, (bd_fcb)
+        or a
+        jr z, bdd_cur
+        dec a
+        jr bdd_st
+bdd_cur:
+
+        ld a, (bd_drv_c)
+bdd_st:
+
+        cp 16
+        ret nc
+        ld (bd_res), a
+        scf
+        ret
+
+; Directory for this FCB. User 0 only. C when dir_clus is mounted.
+bdr_dir:
+
+        ld a, (bd_usr_c)
+        or a
+        ret nz
+        call bdr_drive
+        ret nc
+        ld a, (bd_res)
+        call dvp_slot
+        call clus_ge2
+        ret nc
+        ex de, hl
+        ld hl, dir_clus
+        call u32_copy
+        scf
+        ret
+
+; bdr_reset. Function 13. Drops this bank's locks. Returns 0.
+bdr_reset:
+
+        ld c, 0
+brs_lp:
+
+        call lck_at
+        ld a, (hl)
+        or a
+        jr z, brs_nx
+        inc hl
+        ld a, (cpm_bank)
+        cp (hl)
+        jr nz, brs_back
+        dec hl
+        ld (hl), 0
+        jr brs_nx
+brs_back:
+
+        dec hl
+brs_nx:
+
+        inc c
+        ld a, c
+        cp LCK_N
+        jr c, brs_lp
+        xor a
+        jp bdr_out
+
+; bdr_select. Function 14. E is the drive. 0 when that letter is mounted.
+bdr_select:
+
+        ld a, (bd_param)
+        cp 16
+        jp nc, bdr_ff
+        call dvp_slot
+        call clus_ge2
+        jp nc, bdr_ff
+        xor a
+        jp bdr_out
+
+; bdr_open. Function 15. Locks the name. Returns 0, or 0xFF when
+; the name is missing or another bank holds the lock.
+bdr_open:
+
+        call bdr_dir
+        jp nc, bdr_ff
+        ld hl, bd_fcb+1
+        ld de, name11
+        ld bc, 11
+        ldir
+        call dir_find
+        jp nc, bdr_ff
+        ld a, (dirent+11)
+        and 0x18
+        jp nz, bdr_ff
+        call lck_take
+        jp nc, bdr_ff
+        call lck_fill
+        ld a, (bd_res)
+        inc a
+        ld (bd_fcb), a
+        xor a
+        ld (bd_fcb+12), a
+        ld (bd_fcb+13), a
+        ld (bd_fcb+14), a
+        ld (bd_fcb+32), a
+        call bdr_rc
+        xor a
+        jp bdr_out
+
+; RC from the directory size. A full extent is 128 records.
+; A 128-byte file is RC 1. An empty file is RC 0.
+bdr_rc:
+
+        ld a, (dirent+30)
+        or a
+        jr nz, brc_full
+        ld a, (dirent+31)
+        or a
+        jr nz, brc_full
+        ld a, (dirent+29)
+        cp 0x40
+        jr nc, brc_full
+        ld hl, (dirent+28)
+        ld de, 127
+        add hl, de
+        ld b, 7
+brc_sh:
+
+        srl h
+        rr l
+        djnz brc_sh
+        ld a, l
+        ld (bd_fcb+15), a
+        ret
+brc_full:
+
+        ld a, 128
+        ld (bd_fcb+15), a
+        ret
+
+; bdr_close. Function 16. Drops a matching lock. Returns 0 anyway.
+bdr_close:
+
+        call bdr_drive
+        jr nc, bcl_ok
+        ld hl, bd_fcb+1
+        ld de, name11
+        ld bc, 11
+        ldir
+        call lck_free
+bcl_ok:
+
+        xor a
+        jp bdr_out
+
+; lck_free. Drop this bank's lock for name11. A missing lock returns.
+lck_free:
+
+        ld c, 0
+lfr_lp:
+
+        call lck_at
+        ld a, (hl)
+        or a
+        jr z, lfr_nx
+        inc hl
+        ld a, (cpm_bank)
+        cp (hl)
+        jr nz, lfr_nx
+        inc hl
+        ld a, (bd_res)
+        cp (hl)
+        jr nz, lfr_nx
+        inc hl
+        push bc
+        ld de, name11
+        ld b, 11
+lfr_nm:
+
+        ld a, (de)
+        cp (hl)
+        jr nz, lfr_no
+        inc hl
+        inc de
+        djnz lfr_nm
+        pop bc
+        call lck_at
+        ld (hl), 0
+        ret
+lfr_no:
+
+        pop bc
+lfr_nx:
+
+        inc c
+        ld a, c
+        cp LCK_N
+        jr c, lfr_lp
+        ret
+
+; bdr_first. Function 17. Search from the start of the drive.
+bdr_first:
+
+        ld hl, 0
+        ld (bd_di), hl
+; bdr_next. Function 18. Continue from bd_di. The FCB stays from
+; function 17. Return A is 0 and the entry sits at the DMA start,
+; so the CCP directory position stays on slot 0.
+bdr_next:
+
+        call bdr_dir
+        jp nc, bdr_ff
+bsr_lp:
+
+        ld hl, (bd_di)
+        ld a, h
+        cp 16
+        jp nc, bdr_ff
+        ld (dir_i), hl
+        call dir_load
+        jp nc, bdr_ff
+        ld a, (dirent)
+        or a
+        jp z, bdr_ff
+        cp 0xE5
+        jr z, bsr_nx
+        cp '.'
+        jr z, bsr_nx
+        ld a, (dirent+11)
+        and 0x18
+        jr nz, bsr_nx
+        call bdr_match
+        jr nc, bsr_nx
+        ld hl, bd_rec
+        ld b, 128
+        xor a
+bsr_z:
+
+        ld (hl), a
+        inc hl
+        djnz bsr_z
+        ld hl, dirent
+        ld de, bd_rec+1
+        ld bc, 11
+        ldir
+        ld hl, (dir_i)
+        inc hl
+        ld (bd_di), hl
+        ld a, 1
+        ld (bd_dmacopy), a
+        xor a
+        jp bdr_out
+bsr_nx:
+
+        ld hl, (bd_di)
+        inc hl
+        ld (bd_di), hl
+        jr bsr_lp
+
+; C when the 11-byte name matches. A question mark matches any byte.
+bdr_match:
+
+        ld hl, bd_fcb+1
+        ld de, dirent
+        ld b, 11
+bm_lp:
+
+        ld a, (hl)
+        cp '?'
+        jr z, bm_nx
+        ld a, (de)
+        cp (hl)
+        jr z, bm_nx
+        or a
+        ret
+bm_nx:
+
+        inc hl
+        inc de
+        djnz bm_lp
+        scf
+        ret
+
+; bdr_read. Function 20. The lock supplies the chain and the size.
+; A is 0 with bd_dmacopy set, 1 at end of file, or 2 on a bad read.
+bdr_read:
+
+        call bdr_dir
+        jp nc, bdr_e2
+        ld hl, bd_fcb+1
+        ld de, name11
+        ld bc, 11
+        ldir
+        call lck_load
+        jp nc, bdr_e2
+        call rec_off
+        call rec_have
+        jr c, brd_body
+        call lck_free
+        jp bdr_e1
+brd_body:
+
+        call rec_load
+        jp nc, bdr_e2
+        ld a, 1
+        ld (bd_dmacopy), a
+        call rec_bump
+        xor a
+        jp bdr_out
+
+; bdr_login. Function 24. HL is a bit per mounted drive. A returns L.
+bdr_login:
+
+        ld hl, 0
+        ld de, 1
+        ld c, 0
+bl_lp:
+
+        push hl
+        push de
+        ld a, c
+        call dvp_slot
+        call clus_ge2
+        pop de
+        pop hl
+        jr nc, bl_nx
+        ld a, l
+        or e
+        ld l, a
+        ld a, h
+        or d
+        ld h, a
+bl_nx:
+
+        ld a, e
+        add a, a
+        ld e, a
+        ld a, d
+        rla
+        ld d, a
+        inc c
+        ld a, c
+        cp 16
+        jr c, bl_lp
+        jp bdr_out_h
+
+; HL = lock slot C. C is kept. A slot is 24 bytes.
+lck_at:
+
+        push bc
+        ld l, c
+        ld h, 0
+        add hl, hl
+        add hl, hl
+        add hl, hl
+        push hl
+        add hl, hl
+        pop de
+        add hl, de
+        ld de, lck_tab
+        add hl, de
+        pop bc
+        ret
+
+; C and C = slot when this bank may hold the name.
+; Carry clear when another bank already holds it, or the table is full.
+lck_take:
+
+        ld c, 0
+        ld b, 0xFF
+ltk_lp:
+
+        call lck_at
+        ld a, (hl)
+        or a
+        jr z, ltk_free
+        inc hl
+        ld a, (cpm_bank)
+        cp (hl)
+        jr nz, ltk_other
+        inc hl
+        ld a, (bd_res)
+        cp (hl)
+        jr nz, ltk_next
+        inc hl
+        push bc
+        ld de, name11
+        ld b, 11
+ltk_nm:
+
+        ld a, (de)
+        cp (hl)
+        jr nz, ltk_nmno
+        inc hl
+        inc de
+        djnz ltk_nm
+        pop bc
+        scf
+        ret
+ltk_nmno:
+
+        pop bc
+        jr ltk_next
+ltk_other:
+
+        inc hl
+        ld a, (bd_res)
+        cp (hl)
+        jr nz, ltk_next
+        inc hl
+        push bc
+        ld de, name11
+        ld b, 11
+ltk_o:
+
+        ld a, (de)
+        cp (hl)
+        jr nz, ltk_ono
+        inc hl
+        inc de
+        djnz ltk_o
+        pop bc
+        or a
+        ret
+ltk_ono:
+
+        pop bc
+ltk_next:
+
+        inc c
+        ld a, c
+        cp LCK_N
+        jr c, ltk_lp
+        ld a, b
+        cp 0xFF
+        jr z, ltk_none
+        ld c, a
+        scf
+        ret
+ltk_free:
+
+        ld a, b
+        cp 0xFF
+        jr nz, ltk_next
+        ld b, c
+        jr ltk_next
+ltk_none:
+
+        or a
+        ret
+
+; Fill slot C from the open directory entry.
+lck_fill:
+
+        call lck_at
+        ld (hl), 1
+        inc hl
+        ld a, (cpm_bank)
+        ld (hl), a
+        inc hl
+        ld a, (bd_res)
+        ld (hl), a
+        inc hl
+        ex de, hl
+        ld hl, name11
+        ld bc, 11
+        ldir
+        ex de, hl
+        call ent_clus
+        ld de, dirent+28
+        ld b, 4
+lcf_s:
+
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        djnz lcf_s
+        ret
+
+; C when a lock matches this bank, drive, and name.
+; clus and file_size are copied from the slot.
+lck_load:
+
+        ld c, 0
+ll_lp:
+
+        call lck_at
+        ld a, (hl)
+        or a
+        jr z, ll_nx
+        inc hl
+        ld a, (cpm_bank)
+        cp (hl)
+        jr nz, ll_nx
+        inc hl
+        ld a, (bd_res)
+        cp (hl)
+        jr nz, ll_nx
+        inc hl
+        push bc
+        ld de, name11
+        ld b, 11
+ll_nm:
+
+        ld a, (de)
+        cp (hl)
+        jr nz, ll_no
+        inc hl
+        inc de
+        djnz ll_nm
+        pop bc
+        ld de, clus
+        ld b, 4
+ll_c:
+
+        ld a, (hl)
+        ld (de), a
+        inc hl
+        inc de
+        djnz ll_c
+        ld de, file_size
+        ld b, 4
+ll_z:
+
+        ld a, (hl)
+        ld (de), a
+        inc hl
+        inc de
+        djnz ll_z
+        scf
+        ret
+ll_no:
+
+        pop bc
+ll_nx:
+
+        inc c
+        ld a, c
+        cp LCK_N
+        jr c, ll_lp
+        or a
+        ret
+
+; bd_off = EX * 16384 + CR * 128.
+rec_off:
+
+        ld hl, bd_off
+        call u32_zero
+        ld a, (bd_fcb+32)
+        ld l, a
+        ld h, 0
+        ld b, 7
+ro_sh:
+
+        add hl, hl
+        djnz ro_sh
+        ld (bd_off), hl
+        ld a, (bd_fcb+12)
+        ld l, a
+        ld h, 0
+        ld b, 6
+ro_ex:
+
+        add hl, hl
+        djnz ro_ex
+        ld a, (bd_off+1)
+        add a, l
+        ld (bd_off+1), a
+        ld a, (bd_off+2)
+        adc a, h
+        ld (bd_off+2), a
+        ld a, (bd_off+3)
+        adc a, 0
+        ld (bd_off+3), a
+        ret
+
+; C when bd_off is below file_size.
+rec_have:
+
+        ld hl, bd_off
+        ld de, file_size
+        jp u32_cmp
+
+; Advance CR. At 128, CR returns to 0 and EX increments.
+rec_bump:
+
+        ld hl, bd_fcb+32
+        inc (hl)
+        ld a, (hl)
+        cp 128
+        ret c
+        ld (hl), 0
+        ld hl, bd_fcb+12
+        inc (hl)
+        ret
+
+; Read one record at bd_off into bd_rec. Short tails stay 0x1A.
+; C when the record is staged. Carry clear on a broken chain.
+rec_load:
+
+        ld a, (vol_csize)
+        or a
+        ret z
+        ld hl, bd_tmp
+        ld de, file_size
+        call u32_copy
+        ld hl, bd_tmp
+        ld de, bd_off
+        call u32_sub
+        ld a, (bd_tmp+1)
+        or a
+        jr nz, rl_128
+        ld a, (bd_tmp+2)
+        or a
+        jr nz, rl_128
+        ld a, (bd_tmp+3)
+        or a
+        jr nz, rl_128
+        ld a, (bd_tmp)
+        or a
+        ret z
+        cp 128
+        jr c, rl_set
+rl_128:
+
+        ld a, 128
+rl_set:
+
+        ld (bd_left), a
+        ld hl, bd_bpc4
+        call u32_zero
+        ld a, (vol_csize)
+        ld l, a
+        ld h, 0
+        ld b, 9
+rl_bpc:
+
+        add hl, hl
+        djnz rl_bpc
+        ld (bd_bpc), hl
+        ld (bd_bpc4), hl
+        ld hl, bd_skip
+        ld de, bd_off
+        call u32_copy
+        ld a, 255
+        ld (bd_hop), a
+rl_walk:
+
+        ld a, (bd_hop)
+        or a
+        ret z
+        dec a
+        ld (bd_hop), a
+        ld hl, bd_skip
+        ld de, bd_bpc4
+        call u32_cmp
+        jr c, rl_here
+        ld hl, bd_skip
+        ld de, bd_bpc4
+        call u32_sub
+        call fat_get
+        ret nc
+        call fat_cont
+        ret nc
+        ld hl, clus
+        ld de, fatent
+        call u32_copy
+        jr rl_walk
+rl_here:
+
+        ld hl, bd_rec
+        ld b, 128
+        ld a, 0x1A
+rl_pad:
+
+        ld (hl), a
+        inc hl
+        djnz rl_pad
+        ld hl, bd_rec
+        ld (bd_dst), hl
+        ld a, (bd_skip+1)
+        srl a
+        ld (bd_sector), a
+        ld a, (bd_skip)
+        ld (bd_boff), a
+        ld a, (bd_skip+1)
+        and 1
+        ld (bd_boff+1), a
+rl_sec:
+
+        ld a, (bd_left)
+        or a
+        jp z, rl_yes
+        ld a, (bd_sector)
+        ld hl, vol_csize
+        cp (hl)
+        jr c, rl_rd
+        call fat_get
+        ret nc
+        call fat_cont
+        ret nc
+        ld hl, clus
+        ld de, fatent
+        call u32_copy
+        xor a
+        ld (bd_sector), a
+        ld (bd_boff), a
+        ld (bd_boff+1), a
+rl_rd:
+
+        call clus_ge2m
+        ret nc
+        call clus_lba
+        ret nc
+        ld a, (bd_sector)
+        or a
+        jr z, rl_got
+        ld b, a
+rl_inc:
+
+        ld hl, lba
+        call u32_inc
+        djnz rl_inc
+rl_got:
+
+        call sd_read
+        ret nc
+        ld hl, 512
+        ld de, (bd_boff)
+        or a
+        sbc hl, de
+        ld a, h
+        or a
+        jr nz, rl_all
+        ld a, (bd_left)
+        cp l
+        jr c, rl_cnt
+        ld a, l
+        jr rl_cnt
+rl_all:
+
+        ld a, (bd_left)
+rl_cnt:
+
+        or a
+        ret z
+        ld (bd_n), a
+        ld b, a
+        ld hl, secbuf
+        ld de, (bd_boff)
+        add hl, de
+        ld de, (bd_dst)
+rl_cp:
+
+        ld a, (hl)
+        ld (de), a
+        inc hl
+        inc de
+        djnz rl_cp
+        ld (bd_dst), de
+        ld a, (bd_left)
+        ld hl, bd_n
+        sub (hl)
+        ld (bd_left), a
+        xor a
+        ld (bd_boff), a
+        ld (bd_boff+1), a
+        ld hl, bd_sector
+        inc (hl)
+        jp rl_sec
+rl_yes:
+
+        scf
+        ret
+
+; C when this bank holds the FCB name. clus and file_size are loaded.
+; bdr_lock. Locked file. Call. FCB staged. Return. Carry set when held.
+; Clobber. AF, BC, DE, HL.
+bdr_lock:
+
+        call bdr_dir
+        ret nc
+        ld hl, bd_fcb+1
+        ld de, name11
+        ld bc, 11
+        ldir
+        jp lck_load
+
+; bd_off = random record * 128. The record is FCB bytes 33 to 35.
+; bdr_roff. Random offset. Call. FCB staged. Return. bd_off set.
+; Clobber. AF, BC, HL.
+bdr_roff:
+
+        ld hl, bd_off
+        call u32_zero
+        ld a, (bd_fcb+33)
+        ld (bd_off), a
+        ld a, (bd_fcb+34)
+        ld (bd_off+1), a
+        ld a, (bd_fcb+35)
+        ld (bd_off+2), a
+        ld b, 7
+brf_sh:
+
+        ld hl, bd_off
+        call u32_shl1
+        djnz brf_sh
+        ret
+
+; bdr_rrd. Function 33. Reads the random record into the DMA buffer.
+; A is 0, 1 past the end, or 2 when the chain is broken.
+bdr_rrd:
+
+        call bdr_lock
+        jp nc, bdr_e2
+        call bdr_roff
+        call rec_have
+        jp nc, bdr_e1
+        call rec_load
+        jp nc, bdr_e2
+        ld a, 1
+        ld (bd_dmacopy), a
+        xor a
+        jp bdr_out
+
+; bdr_write. Function 21. Writes the next sequential record.
+; A is 0, or 1 when the card refuses.
+bdr_write:
+
+        call bdr_lock
+        jp nc, bdr_e2
+        call rec_off
+        jr bdr_wrec
+
+; bdr_wran. Function 34. Writes the random record.
+; A is 0, or 1 when the card refuses.
+bdr_wran:
+
+        call bdr_lock
+        jp nc, bdr_e2
+        call bdr_roff
+; bdr_wrec. Record write. Stores bd_rec and commits the size.
+bdr_wrec:
+
+        call rec_store
+        jp nc, bdr_e1
+        ld a, (bd_fn)
+        cp 21
+        jr nz, bwr_com
+        call rec_bump
+bwr_com:
+
+        call bdr_commit
+        jp nc, bdr_e2
+        xor a
+        jp bdr_out
+
+; bdr_size. Function 35. Stores the record count in the random field.
+; A is 0, or 0xFF when the name is missing.
+bdr_size:
+
+        call bdr_dir
+        jp nc, bdr_ff
+        ld hl, bd_fcb+1
+        ld de, name11
+        ld bc, 11
+        ldir
+        call dir_find
+        jp nc, bdr_ff
+        ld hl, bd_tmp
+        ld de, dirent+28
+        call u32_copy
+        ld hl, bd_tmp
+        ld de, const127
+        call u32_add
+        ld b, 7
+bsz_sh:
+
+        ld hl, bd_tmp
+        call u32_shr1
+        djnz bsz_sh
+        ld a, (bd_tmp)
+        ld (bd_fcb+33), a
+        ld a, (bd_tmp+1)
+        ld (bd_fcb+34), a
+        ld a, (bd_tmp+2)
+        ld (bd_fcb+35), a
+        xor a
+        jp bdr_out
+
+; bdr_make. Function 22. Creates or replaces the name and locks it.
+; A is 0, or 0xFF when the drive, the name, or the card refuses.
+bdr_make:
+
+        call bdr_dir
+        jp nc, bdr_ff
+        ld hl, bd_fcb+1
+        ld de, name11
+        ld bc, 11
+        ldir
+        call bdr_qmark
+        jp c, bdr_ff
+        call lck_take
+        jp nc, bdr_ff
+        call file_make
+        jp nc, bdr_ff
+        call lck_fill
+        ld a, (bd_res)
+        inc a
+        ld (bd_fcb), a
+        xor a
+        ld (bd_fcb+12), a
+        ld (bd_fcb+13), a
+        ld (bd_fcb+14), a
+        ld (bd_fcb+15), a
+        ld (bd_fcb+32), a
+        jp bdr_out
+
+; C when name11 contains a question mark.
+; bdr_qmark. Wildcard test. Call. Name packed. Return. Carry set if wild.
+; Clobber. AF, BC, HL.
+bdr_qmark:
+
+        ld hl, name11
+        ld b, 11
+bq_lp:
+
+        ld a, (hl)
+        cp '?'
+        jr z, bq_yes
+        inc hl
+        djnz bq_lp
+        or a
+        ret
+bq_yes:
+
+        scf
+        ret
+
+; bdr_del. Function 19. Erases one name, or every wildcard match.
+; A is 0 when a file was erased, or 0xFF when none was.
+bdr_del:
+
+        call bdr_dir
+        jp nc, bdr_ff
+        ld hl, bd_fcb+1
+        ld de, name11
+        ld bc, 11
+        ldir
+        call bdr_qmark
+        jp c, bdr_wild
+        call dir_find
+        jp nc, bdr_ff
+        call bdr_kill
+        jp nc, bdr_ff
+        xor a
+        jp bdr_out
+
+; bdr_wild. Wildcard erase. Counts erased files in bd_hop.
+bdr_wild:
+
+        ld hl, 0
+        ld (bd_di), hl
+        xor a
+        ld (bd_hop), a
+bw_lp:
+
+        ld hl, (bd_di)
+        ld a, h
+        cp 16
+        jr nc, bw_end
+        ld (dir_i), hl
+        call dir_load
+        jr nc, bw_end
+        ld a, (dirent)
+        or a
+        jr z, bw_end
+        cp 0xE5
+        jr z, bw_nx
+        cp '.'
+        jr z, bw_nx
+        call bdr_match
+        jr nc, bw_nx
+        call bdr_kill
+        jr nc, bw_nx
+        ld hl, bd_hop
+        inc (hl)
+bw_nx:
+
+        ld hl, (bd_di)
+        inc hl
+        ld (bd_di), hl
+        jr bw_lp
+bw_end:
+
+        ld a, (bd_hop)
+        or a
+        jp z, bdr_ff
+        xor a
+        jp bdr_out
+
+; Erase the staged entry. NC for a directory or another bank's lock.
+; bdr_kill. Erase one entry. Call. dirent staged. Return. Carry set.
+; Clobber. AF, BC, DE, HL.
+bdr_kill:
+
+        ld a, (dirent+11)
+        and 0x18
+        ret nz
+        call lck_other
+        ret nc
+        call lck_drop
+        ld hl, clus
+        call ent_clus
+        call free_chain
+        ret nc
+        ld a, 0xE5
+        ld (dirent), a
+        jp dir_store
+
+; bdr_ren. Function 23. The new name starts at FCB+16.
+; A is 0, or 0xFF when either name is refused.
+bdr_ren:
+
+        call bdr_dir
+        jp nc, bdr_ff
+        ld hl, bd_fcb+1
+        ld de, name11
+        ld bc, 11
+        ldir
+        call bdr_qmark
+        jp c, bdr_ff
+        call dir_find
+        jp nc, bdr_ff
+        ld a, (dirent+11)
+        and 0x18
+        jp nz, bdr_ff
+        ld hl, (dir_i)
+        ld (bd_di), hl
+        ld hl, bd_fcb+17
+        ld de, name11
+        ld bc, 11
+        ldir
+        call bdr_qmark
+        jp c, bdr_ff
+        call dir_find
+        jp c, bdr_ff
+        ld hl, (bd_di)
+        ld (dir_i), hl
+        call dir_load
+        jp nc, bdr_ff
+        call lck_ren
+        ld hl, dirent
+        ld de, name11
+        ld bc, 11
+        ldir
+        call dir_store
+        jp nc, bdr_ff
+        xor a
+        jp bdr_out
+
+; Write file_size into the directory entry and this bank's lock.
+; bdr_commit. Commit size. Call. name11 and file_size set. Return.
+; Carry set when the directory entry is stored.
+bdr_commit:
+
+        call lck_size
+        call dir_find
+        ret nc
+        ld hl, dirent+28
+        ld de, file_size
+        ld b, 4
+bcm_cp:
+
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        djnz bcm_cp
+        jp dir_store
+
+; Write 128 bytes from bd_rec at bd_off. Extends the chain on a gap.
+; rec_store. Store one record. Call. clus is the file start. Return.
+; Carry set and file_size at least bd_off+128. Clobber. AF, BC, DE, HL.
+rec_store:
+
+        ld a, (vol_csize)
+        or a
+        ret z
+        ld hl, bd_tmp
+        ld de, bd_off
+        call u32_copy
+        ld b, 9
+rs_sec:
+
+        ld hl, bd_tmp
+        call u32_shr1
+        djnz rs_sec
+        ld a, (vol_csize)
+        ld b, 0
+rs_log:
+
+        srl a
+        jr z, rs_logd
+        inc b
+        jr rs_log
+rs_logd:
+
+        ld a, b
+        or a
+        jr z, rs_rem0
+        ld a, 1
+        ld c, b
+rs_one:
+
+        add a, a
+        dec c
+        jr nz, rs_one
+        dec a
+        ld c, a
+        ld a, (bd_tmp)
+        and c
+        ld (bd_sector), a
+        ld c, b
+rs_div:
+
+        ld hl, bd_tmp
+        call u32_shr1
+        dec c
+        jr nz, rs_div
+        jr rs_cnt
+rs_rem0:
+
+        xor a
+        ld (bd_sector), a
+rs_cnt:
+
+        ld a, (bd_tmp+2)
+        or a
+        ret nz
+        ld a, (bd_tmp+3)
+        or a
+        ret nz
+rs_walk:
+
+        ld hl, (bd_tmp)
+        ld a, h
+        or l
+        jr z, rs_here
+        dec hl
+        ld (bd_tmp), hl
+        call fat_get
+        ret nc
+        call fat_cont
+        jr nc, rs_grow
+        ld hl, clus
+        ld de, fatent
+        call u32_copy
+        jr rs_walk
+rs_grow:
+
+        call rs_ext
+        ret nc
+        jr rs_walk
+rs_here:
+
+        call clus_ge2m
+        ret nc
+        call clus_lba
+        ret nc
+        ld a, (bd_sector)
+        or a
+        jr z, rs_got
+        ld b, a
+rs_add:
+
+        ld hl, lba
+        call u32_inc
+        djnz rs_add
+rs_got:
+
+        call sd_read
+        ret nc
+        ld a, (bd_off)
+        ld l, a
+        ld a, (bd_off+1)
+        and 1
+        ld h, a
+        ld de, secbuf
+        add hl, de
+        ex de, hl
+        ld hl, bd_rec
+        ld bc, 128
+        ldir
+        call sd_write
+        ret nc
+        ld hl, bd_tmp
+        ld de, bd_off
+        call u32_copy
+        ld hl, bd_tmp
+        ld de, const127
+        call u32_add
+        ld hl, bd_tmp
+        call u32_inc
+        ld hl, file_size
+        ld de, bd_tmp
+        call u32_cmp
+        jr nc, rs_ok
+        ld hl, file_size
+        ld de, bd_tmp
+        call u32_copy
+rs_ok:
+
+        scf
+        ret
+
+; Link a new cluster onto clus. clus returns as that new cluster.
+; rs_ext. Extend the chain. Call. clus is the last cluster. Return.
+; Carry set with clus on the new cluster.
+rs_ext:
+
+        ld hl, file_clus
+        ld de, clus
+        call u32_copy
+        call alloc_clus
+        ret nc
+        ld hl, fatent
+        ld de, clus
+        call u32_copy
+        ld hl, clus
+        ld de, file_clus
+        call u32_copy
+        call fat_put
+        ret nc
+        ld hl, clus
+        ld de, fatent
+        call u32_copy
+        scf
+        ret
+
+; C when no other bank holds the dirent name on this drive.
+; lck_other. Foreign lock. Call. dirent staged. Return. Carry clear
+; when another bank holds the name.
+lck_other:
+
+        ld c, 0
+lo_lp:
+
+        call lck_at
+        ld a, (hl)
+        or a
+        jr z, lo_nx
+        inc hl
+        ld a, (cpm_bank)
+        cp (hl)
+        jr z, lo_nx
+        inc hl
+        ld a, (bd_res)
+        cp (hl)
+        jr nz, lo_nx
+        inc hl
+        push bc
+        ld de, dirent
+        ld b, 11
+lo_nm:
+
+        ld a, (de)
+        cp (hl)
+        jr nz, lo_no
+        inc hl
+        inc de
+        djnz lo_nm
+        pop bc
+        or a
+        ret
+lo_no:
+
+        pop bc
+lo_nx:
+
+        inc c
+        ld a, c
+        cp LCK_N
+        jr c, lo_lp
+        scf
+        ret
+
+; Drop this bank's lock on the dirent name.
+; lck_drop. Drop own lock. Call. dirent staged. Return. Lock clear.
+lck_drop:
+
+        ld c, 0
+ldp_lp:
+
+        call lck_at
+        ld a, (hl)
+        or a
+        jr z, ldp_nx
+        inc hl
+        ld a, (cpm_bank)
+        cp (hl)
+        jr nz, ldp_nx
+        inc hl
+        ld a, (bd_res)
+        cp (hl)
+        jr nz, ldp_nx
+        inc hl
+        push bc
+        push hl
+        ld de, dirent
+        ld b, 11
+ldp_nm:
+
+        ld a, (de)
+        cp (hl)
+        jr nz, ldp_no
+        inc hl
+        inc de
+        djnz ldp_nm
+        pop hl
+        pop bc
+        call lck_at
+        ld (hl), 0
+        ret
+ldp_no:
+
+        pop hl
+        pop bc
+ldp_nx:
+
+        inc c
+        ld a, c
+        cp LCK_N
+        jr c, ldp_lp
+        ret
+
+; Store file_size into this bank's lock for name11.
+; lck_size. Lock size. Call. name11 and file_size set. Return. Stored.
+lck_size:
+
+        ld c, 0
+lsz_lp:
+
+        call lck_at
+        ld a, (hl)
+        or a
+        jr z, lsz_nx
+        inc hl
+        ld a, (cpm_bank)
+        cp (hl)
+        jr nz, lsz_nx
+        inc hl
+        ld a, (bd_res)
+        cp (hl)
+        jr nz, lsz_nx
+        inc hl
+        push bc
+        ld de, name11
+        ld b, 11
+lsz_nm:
+
+        ld a, (de)
+        cp (hl)
+        jr nz, lsz_no
+        inc hl
+        inc de
+        djnz lsz_nm
+        pop bc
+        ld de, 4
+        add hl, de
+        ld de, file_size
+        ld b, 4
+lsz_wr:
+
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        djnz lsz_wr
+        scf
+        ret
+lsz_no:
+
+        pop bc
+lsz_nx:
+
+        inc c
+        ld a, c
+        cp LCK_N
+        jr c, lsz_lp
+        or a
+        ret
+
+; Rename this bank's lock from the dirent name to name11.
+; lck_ren. Lock rename. Call. dirent is the old name. Return. Renamed.
+lck_ren:
+
+        ld c, 0
+lrn_lp:
+
+        call lck_at
+        ld a, (hl)
+        or a
+        jr z, lrn_nx
+        inc hl
+        ld a, (cpm_bank)
+        cp (hl)
+        jr nz, lrn_nx
+        inc hl
+        ld a, (bd_res)
+        cp (hl)
+        jr nz, lrn_nx
+        inc hl
+        push bc
+        push hl
+        ld de, dirent
+        ld b, 11
+lrn_nm:
+
+        ld a, (de)
+        cp (hl)
+        jr nz, lrn_no
+        inc hl
+        inc de
+        djnz lrn_nm
+        pop hl
+        ld de, name11
+        ld b, 11
+lrn_wr:
+
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        djnz lrn_wr
+        pop bc
+        ret
+lrn_no:
+
+        pop hl
+        pop bc
+lrn_nx:
+
+        inc c
+        ld a, c
+        cp LCK_N
+        jr c, lrn_lp
+        ret

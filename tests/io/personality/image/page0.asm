@@ -29,7 +29,8 @@
 ;
 ; (0001) is bios_wboot. JP 0 enters trap_dispatch. A set TRAP bit
 ; records the hit and returns. A clear bit falls into the CCP reload.
-; z88dk-ticks does not raise TRAP or NMI. The host calls the handlers.
+; z88dk-ticks does not raise TRAP or NMI. The host calls TRAP.
+; NMI at 0x0066 is retn. The proof records that check.
 ; Killing the one task is the drives image. This increment reloads
 ; the bank on a warm boot, which is what function 0 already does.
 
@@ -80,6 +81,8 @@ trap_kill:
         ei
         ret
 
+; Not the NMI vector. 0x0066 is retn. The body stays so later
+; addresses in this fixture do not move.
 nmi_land:
         push af
         ld hl, nmi_hits

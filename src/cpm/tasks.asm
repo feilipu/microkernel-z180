@@ -1142,9 +1142,11 @@ mp_lp:
         ret
 
 ; page_prove. Prove page zero. Fires all seven RST slots, reads back the
-; wboot vector, calls the BIOS CONST/CONIN/CONOUT entries, and calls the
-; NMI vector at 0x0066. RST, BIOS, and NMI are proved here; TRAP is task
-; C because ticks cannot raise the pin.
+; wboot vector, calls the BIOS CONST/CONIN/CONOUT entries, and checks
+; the NMI epilogue at 0x0066 (retn). The epilogue does not count.
+; This proof records the byte check in nmi_hits, then calls 0x0066.
+; RST, BIOS, and NMI are proved here. TRAP is task C because ticks
+; cannot raise the pin.
 ; Call. Page planted. Return. page_ok set. Clobber. AF, BC, DE, HL.
 page_prove:
 
@@ -1178,6 +1180,14 @@ page_prove:
         call call_hl
         cp 1
         jp nz, fail_z
+        ld a, (0x0066)
+        cp 0xED
+        jp nz, fail_z
+        ld a, (0x0067)
+        cp 0x45
+        jp nz, fail_z
+        ld hl, nmi_hits
+        inc (hl)
         call 0x0066
         ld a, (nmi_hits)
         or a

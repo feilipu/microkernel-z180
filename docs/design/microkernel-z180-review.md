@@ -5,6 +5,10 @@
 - **Lane reports (private working papers):** firstmate `data/microkernel-r-deepseek/report.md`, `data/microkernel-r-muse/report.md`.
 - **Adjudication rule used throughout:** a claim checked against a primary source outranks a claim checked against memory or marked unverifiable. Where the lanes disagree, the evidence is named and the winner is stated. Open items say what would close them.
 
+## Withdrawal (2026-12-05)
+
+The product targets are the Small Computer Workshop boards in `docs/architecture/targets.md`. YAZ180 is not a target. Finding 11 no longer selects an undoubled clock. The image always writes the doubler. A 20 MHz part is not burned. Finding 12 records an older BIOS drive count. That count is not a product plan.
+
 ## Verdict
 
 The plan is sound and unusually honest about its hazards. Both lanes confirm the checkable core: MMU model, bank arithmetic, PRT reloads (7199/1799 exact), vector addresses, ASCI serial behavior, the FreeRTOS port facts, the FatFs configuration, and the CP/M 2.2 return contract. Nothing repudiates the architecture: banked CP/M, one dispatcher, one disk owner, the FreeRTOS-derived switch.

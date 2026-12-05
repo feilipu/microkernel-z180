@@ -56,8 +56,11 @@ defc CNTLB0_SS_DIV_2    = 0x01
 
 defc STAT0_RDRF         = 0x80
 defc STAT0_OVRN         = 0x40
+defc STAT0_PE           = 0x20
+defc STAT0_FE           = 0x10
 defc STAT0_RIE          = 0x08
 defc STAT0_TDRE         = 0x02
+defc STAT0_ERR          = STAT0_OVRN | STAT0_PE | STAT0_FE
 
 defc TCR_TIE0           = 0x10
 defc TCR_TDE0           = 0x01

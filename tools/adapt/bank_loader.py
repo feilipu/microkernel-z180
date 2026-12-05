@@ -26,10 +26,11 @@
 The sources stay in the z88dk tree. This writes two includable fragments
 under the build directory:
 
-- page0.inc: crt_page_zero_z180.inc without the reset `push af`. On the
-  SC131 that push stores through logical 0xFFFE while CBR is still 0, which
-  is flash. The trap test does not use the stack. The omission is
-  page0-reset-push in docs/z88dk-additions.md.
+- page0.inc: crt_page_zero_z180.inc without the reset `push af`, and with
+  `retn` at 0x0066 in place of `jp l_retn`. On the SC131 that push
+  stores through logical 0xFFFE while CBR is still 0, which is flash.
+  The trap test does not use the stack. The omission is page0-reset-push
+  in docs/upstream/z88dk-additions.md.
 - asci_ca1.inc: the ASCI0 init/putc path and its buffers, with SECTION and
   INCLUDE removed so the bytes land in Common Area 1 of this one module.
 """
@@ -75,11 +76,19 @@ def strip_driver(text):
 def adapt_page0(text):
     out = []
     removed_push = False
+    replaced_nmi = False
     for line in text.splitlines(True):
         stripped = line.strip()
         if not removed_push and stripped == "push af":
             removed_push = True
             out.append("   ; push af removed: reset SP writes flash on the SC131\n")
+            continue
+        if stripped.replace(" ", "") == "jpl_retn":
+            replaced_nmi = True
+            out.append("   ; NMI is retn. RETN copies IFF2 to IFF1 (UM0050).\n")
+            out.append("   ; The nop keeps the following template aligned.\n")
+            out.append("   retn\n")
+            out.append("   nop\n")
             continue
         if stripped in ("EXTERN l_ei_reti", "EXTERN __Unhandled_Trap"):
             out.append("   ; " + stripped + " — defined in loader.asm\n")
@@ -87,6 +96,8 @@ def adapt_page0(text):
         out.append(line)
     if not removed_push:
         raise SystemExit("page zero has no reset push af")
+    if not replaced_nmi:
+        raise SystemExit("page zero has no NMI jp l_retn")
     return "".join(out)
 
 
@@ -98,8 +109,9 @@ def main():
     page = adapt_page0(PAGE0.read_text())
     header = (
         "; Generated from z88dk crt_page_zero_z180.inc. Do not edit.\n"
-        "; The reset push af is omitted. Gap: docs/z88dk-additions.md\n"
-        "; page0-reset-push. See tools/adapt/bank_loader.py.\n"
+        "; The reset push af is omitted. 0x0066 is retn.\n"
+        "; Gap: docs/upstream/z88dk-additions.md page0-reset-push.\n"
+        "; See tools/adapt/bank_loader.py.\n"
     )
     (build / "page0.inc").write_text(header + page)
     parts = [

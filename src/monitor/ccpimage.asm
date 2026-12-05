@@ -48,9 +48,9 @@ defc __Exit         = mon_break
         ; CPM-IDE CP/M 2.2 CCP, unchanged.
         INCLUDE "cpm22ccp.asm"
 
-; Console BDOS. Disk calls return "not found". Function 0 reloads the CCP.
-; bdos. Shell CCP BDOS. Implements the calls HELLO.COM and SPIN.COM need:
-; warm boot, console IO, drive, DMA, and the exit back to the shell.
+; Console BDOS. Disk calls go to the ROM. Function 0 reloads the CCP.
+; An 8-bit result is in A and in L. H is 0, except function 24.
+; bdos. Shell CCP BDOS. Serves the console, the drive, and the disk calls.
 ; Call. C holds the function, DE the parameter. Return. Per function.
 bdos:
 
@@ -60,34 +60,67 @@ bdos:
         cp 1
         jp z, bd_in
         cp 2
-        jr z, bd_out
+        jp z, bd_out
         cp 6
-        jr z, bd_raw
+        jp z, bd_raw
         cp 9
-        jr z, bd_str
+        jp z, bd_str
         cp 10
         jp z, bd_line
         cp 11
-        jr z, bd_stat
+        jp z, bd_stat
         cp 12
         jr z, bd_ver
         cp 13
-        jr z, bd_ok
+        jp z, bd_gate
         cp 14
         jr z, bd_sel
+        cp 15
+        jp z, bd_gate
+        cp 16
+        jp z, bd_gate
+        cp 17
+        jp z, bd_gate
+        cp 18
+        jp z, bd_gate
+        cp 20
+        jp z, bd_gate
+        cp 24
+        jp z, bd_gate
         cp 25
         jr z, bd_drv
         cp 26
         jr z, bd_dma
         cp 32
         jr z, bd_usr
+        cp 19
+        jp z, bd_gate
+        cp 21
+        jp z, bd_gate
+        cp 22
+        jp z, bd_gate
+        cp 23
+        jp z, bd_gate
+        cp 33
+        jp z, bd_gate
+        cp 34
+        jp z, bd_gate
+        cp 35
+        jp z, bd_gate
         ld a, 0xFF
-        ret
+        jp bd_hl
 
 ; bd_ok. Call done. Returns to the CCP with the status.
 bd_ok:
 
         xor a
+        jp bd_hl
+
+; bd_hl. Status in A and L. H is 0. A is kept.
+bd_hl:
+
+        ld l, a
+        ld h, 0
         ret
 
 ; bd_ver. Version call. Returns the 0x22 version word.
@@ -97,36 +130,38 @@ bd_ver:
         ld a, l
         ret
 
-; bd_sel. Select drive call. Records the drive; only A: exists.
+; bd_sel. Select drive call. Records the drive, then asks the ROM.
 bd_sel:
 
         ld a, e
         ld (bd_drive), a
+        jp bd_gate
+
 ; bd_ok2. Drive call done. Returns the status.
 bd_ok2:
 
         xor a
-        ret
+        jp bd_hl
 
-; bd_drv. Current drive call. Returns 0 for A:.
+; bd_drv. Current drive call. Returns the drive in A and L.
 bd_drv:
 
         ld a, (bd_drive)
-        ret
+        jp bd_hl
 
-; bd_usr. User number call. Records and returns it.
+; bd_usr. User number call. Records and returns it in A and L.
 bd_usr:
 
         ld a, e
         cp 0xFF
         jr z, bd_uget
         ld (bd_user), a
-        ret
-; bd_uget. User get. Returns the recorded number.
+        jp bd_hl
+; bd_uget. User get. Returns the recorded number in A and L.
 bd_uget:
 
         ld a, (bd_user)
-        ret
+        jp bd_hl
 
 ; bd_dma. Set DMA call. Records the address.
 bd_dma:
@@ -176,13 +211,13 @@ bd_stat:
         jr nz, bd_ready
         ei
         xor a
-        ret
+        jp bd_hl
 ; bd_ready. Ready path. Returns nonzero.
 bd_ready:
 
         ei
         ld a, 0xFF
-        ret
+        jp bd_hl
 
 ; bd_in. Console in call. Reads one cooked byte.
 bd_in:
@@ -191,7 +226,7 @@ bd_in:
         push af
         call bd_putc
         pop af
-        ret
+        jp bd_hl
 
 ; bd_in_ne. Echo and wait. Echoes and blocks for the byte.
 bd_in_ne:
@@ -214,7 +249,7 @@ bd_got:
 
         cp 0x1E
         jp z, mon_break
-        ret
+        jp bd_hl
 ; bd_wait. Console wait. Spins for the ring byte.
 bd_wait:
 

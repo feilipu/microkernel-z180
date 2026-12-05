@@ -49,31 +49,49 @@ local idle_clocks = 0
 local saw_stop = false
 
 local script = {
-    "mkb 7",
-    "md 7 0",
+    "cpm 0",
+    "cpm SYS 8",
+    "cpm 1",
+    "zzz",
     "disk",
+    "ls NOSUCH.COM",
     "help",
     "banks",
     "format yes",   -- GPT card: empty retype line aborts
     "format yes",   -- GPT card: mistyped retype line aborts
     "format yes",   -- GPT card: retyped yes proceeds
-    "format yes",   -- superfloppy now: formats without asking
+    "format yes",   -- MBR now: formats without asking
     "mkcpm SYS",
     "xget HELLO.COM",
     "xget SPIN.COM",
     "xget HELLO.COM",
     "xget RET.COM",
-    "mkb 1",
-    "loadb HELLO.COM 1 100",
-    "md 1 100",
-    "initb 1 100",
-    "cpb 1 3",
-    "md 3 100",
+    "cd SYS",
+    "pwd",
+    "cd P",
+    "pwd",
+    "cd ..",
+    "pwd",
+    "cd .",
+    "pwd",
+    "cd A",
+    "pwd",
+    "xget MD5.COM",
+    "ls",
+    "ls *.COM",
+    "ls MD5.COM",
+    "ls *.H",
+    "cd",
+    "pwd",
+    "cpm SYS 1",
+    "md 1 0",
+    "md 1 66",
+    "banks",
     "rmb 1",
-    "mkb 2",
-    "loadb SPIN.COM 2 100",
-    "initb 2",
-    "cpm",
+    "banks",
+    "mkcpm ALT",
+    "cpm ALT 1",
+    "cpm 1",
     "halt",
 }
 local script_i = 1
@@ -122,6 +140,7 @@ end
 local hello_pkt = packet(string.char(0xC3, 0x00, 0x00))
 local spin_pkt = packet(string.char(0xFB, 0x18, 0xFE))
 local ret_pkt = packet(string.char(0xC9))
+local md5_pkt = packet(string.char(0xC9))
 
 local function be32(b1, b2, b3, b4)
     return ((b1 << 24) | (b2 << 16) | (b3 << 8) | b4) & 0xFFFFFFFF
@@ -304,7 +323,7 @@ local function note_tx(value)
         end
     end
     if value == 0x15 and (xstate == "idle" or xstate == "need") then
-        local pkts = { hello_pkt, spin_pkt, hello_pkt, ret_pkt }
+        local pkts = { hello_pkt, spin_pkt, hello_pkt, ret_pkt, md5_pkt }
         local pkt = pkts[xgot + 1] or hello_pkt
         for i = 1, #pkt do
             push_rx(string.byte(pkt, i))
@@ -322,22 +341,37 @@ local function note_tx(value)
         xstate = "idle"
         return
     end
-    if n >= 3 and tx[n - 2] == 10 and tx[n - 1] == string.byte("A") and tx[n] == string.byte(">") then
-        if cpm_stage == 0 then
-            cpm_stage = 1
-            queue_line("RET")
-        elseif cpm_stage == 1 then
-            cpm_stage = 2
-            queue_line("exit")
+    if n >= 3 and tx[n - 2] == 10 and tx[n] == string.byte(">") then
+        local letter = tx[n - 1]
+        if letter == string.byte("A") or letter == string.byte("B") then
+            if cpm_stage == 0 then
+                cpm_stage = 1
+                queue_line("B:")
+            elseif cpm_stage == 1 then
+                cpm_stage = 2
+                queue_line("MD5")
+            elseif cpm_stage == 2 then
+                cpm_stage = 3
+                queue_line("exit")
+            elseif cpm_stage == 3 then
+                cpm_stage = 4
+                queue_line("MD5")
+            elseif cpm_stage == 4 then
+                cpm_stage = 5
+                queue_line("exit")
+            elseif cpm_stage == 5 then
+                cpm_stage = 6
+                queue_line("MD5")
+            elseif cpm_stage == 6 then
+                cpm_stage = 7
+                queue_line("exit")
+            end
         end
     end
     if n >= 3 and tx[n - 2] == 10 and tx[n - 1] == string.byte(">") and tx[n] == string.byte(" ") then
         if script_i <= #script and xstate == "idle" then
             local line = script[script_i]
             script_i = script_i + 1
-            if line == "initb 2" then
-                break_arm = true
-            end
             queue_line(line)
         end
     end
@@ -510,10 +544,14 @@ local function preload_fat32()
     vbr[12] = 0x00
     vbr[13] = 0x02
     -- Walker-valid BPB: 1 sector per cluster, 32 reserved, 2 FATs.
+    -- FATSz32 is 1 and the root cluster is 2, so disk can mount this
+    -- volume. The root LBA is 2048 + 32 + 2 = 2082.
     vbr[14] = 0x01
     vbr[15] = 0x20
     vbr[16] = 0x00
     vbr[17] = 0x02
+    vbr[37] = 1
+    vbr[45] = 2
     local sig = "FAT32   "
     for i = 1, 8 do
         vbr[82 + i] = string.byte(sig, i)

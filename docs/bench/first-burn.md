@@ -1,6 +1,6 @@
 # First burn — startup smoke image
 
-Burn this only after `docs/bench/bench-inventory.md` says **GO** and the oscillator can says 18.432 MHz. The image writes the doubler (`src/boot/smoke.asm:90–98`). A 20 MHz part does not get that image (`docs/design/microkernel-z180-design.md:375`).
+Burn this only after `docs/bench/bench-inventory.md` says **GO** and the oscillator can says 18.432 MHz. The image writes the doubler (`src/boot/smoke.asm`). PHI is 36.864 MHz. A 20 MHz part is not a target (`docs/architecture/targets.md`).
 
 The image is a custom startup. It writes `CBAR = 0xF0` once and leaves `BBR` at `0x00` so execution stays in flash (`src/boot/smoke.asm:27–37`, `src/boot/smoke.asm:101–106`). The stock `+scz180` block is not in the binary (`tests/boot/smoke/check.sh:133`).
 
@@ -53,7 +53,7 @@ A line that is only `MATH` is the divider self-check (`100 / 3` must be 33). Tha
 
 ## Garbage banner
 
-The terminal is already at 115200 8N2, and the two lines above are not readable: the bytes are noise, or the line is not `CBAR=F0 ...`. The design's meaning is a mis-fetch from the 70 ns flash at the doubled clock with one memory wait. The next image keeps the doubler and uses two memory waits. It does not drop back to 18.432 MHz (`docs/design/microkernel-z180-design.md:375`, `docs/design/microkernel-z180-design.md:594`, `docs/design/microkernel-z180-design.md:562`).
+The terminal is already at 115200 8N2, and the two lines above are not readable. The bytes are noise, or the line is not `CBAR=F0 ...`. The meaning is a mis-fetch from the 70 ns flash at the doubled clock with one memory wait. The next image keeps the doubler and uses two memory waits. The doubler stays on (`docs/architecture/targets.md`).
 
 The shipped wait value is one memory wait and three I/O waits: `DCNTL_SMOKE = DCNTL_MWI0 | DCNTL_IWI1`, which is `0x40 | 0x20 = 0x60` (`src/boot/z180.inc:65–73`). The z88dk SC131 preamble writes that same pair and comments it as 1 memory wait and 3 I/O waits (`crt_preamble.asm` in the z88dk tree, the `DCNTL_MWI0|DCNTL_IWI1` write). The other memory-wait bit in that header is `DCNTL_MWI1 = 0x80`. Two memory waits, with the three I/O waits kept, is `DCNTL_MWI1 | DCNTL_IWI1` = `0xA0`.
 

@@ -59,9 +59,10 @@ defc SYS_PROBE_ORIG     = 0x5A
 defc APP_SENTINEL       = 0xC3
 defc APP_PROBE_ORIG     = 0x42
 
-; Page-zero template switches. RST and NMI and trap handlers stay the
-; stock defaults (l_ret / l_ei_reti / __Unhandled_Trap). The vector table
-; is the design's 0xFFE0, so the template does not pad one into page zero.
+; Page-zero template switches. RST and trap handlers stay the stock
+; defaults (l_ret / l_ei_reti / __Unhandled_Trap). The adapter writes
+; retn at 0x0066 in place of jp l_retn. The vector table is the
+; design's 0xFFE0, so the template does not pad one into page zero.
 defc __IO_BASE_ADDRESS  = IO_BASE
 defc __crt_enable_rst   = 0
 defc __crt_enable_nmi   = 0
@@ -101,9 +102,8 @@ startup:
         ld a, DCNTL_SMOKE
         out0 (DCNTL), a
 
-        ; Doubler is on in this image. Do not burn it until the bench
-        ; inventory (docs/bench/bench-inventory.md) has read the part marking.
-        ; A 20 MHz part stays at the crystal.
+        ; Doubler is on. PHI is 36.864 MHz from the 18.432 MHz can.
+        ; The bench inventory must read a 33 MHz part and that can.
 
         ld a, CMR_X2
         out0 (CMR), a

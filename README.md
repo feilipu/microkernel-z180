@@ -1,15 +1,15 @@
 # Z180 microkernel for CP/M 2.2
 
-An interrupt-driven realtime nucleus for the Z8S180 that runs CP/M 2.2 programs: one dispatcher, banked memory, a single disk owner. The smoke image and the polled loader have run on the SC131. The shell is host-proven and packed, and it is not the image in U1 (`docs/architecture/monitor.md`).
+An interrupt-driven realtime nucleus for the Z8S180 that runs CP/M 2.2 programs: one dispatcher, banked memory, a single disk owner. The SC131 shell in U1 is `src/monitor/`. `flash` programs that 64 KB image in place. `rom/sc131.bin` is the smoke image and is not the shell (`docs/architecture/monitor.md`).
 
-Single-board Z180 machines (SC131, YAZ180) run one program per bank under ROM monitors or HBIOS today. CP/M 2.2 programs expect a whole machine each: their own page zero, their own TPA, BDOS at `CALL 5`. This kernel gives each program that whole machine — a private 60 KB bank with the same layout in every bank — while running one shared resident system underneath: one dispatcher, one disk server, serial consoles counted apart from memory banks. The model is MP/M II's (one resident OS, many banks, consoles ≠ banks) with a FreeRTOS-shaped switch and ready lists, fitted to a CPU with no memory protection and 4 KB of common memory. The full argument is `docs/design/microkernel-z180-design.md`; the adversarial review it survived is `docs/design/microkernel-z180-review.md`.
+Small Computer Workshop Z180 boards run one program per bank under ROM monitors or HBIOS today. The board list is `docs/architecture/targets.md`. CP/M 2.2 programs expect a whole machine each: their own page zero, their own TPA, BDOS at `CALL 5`. This kernel gives each program that whole machine. Each program has a private 60 KB bank. The layout is the same in every bank. One shared resident system runs underneath. That system is one dispatcher, one disk server, and serial consoles counted apart from memory banks. The model is MP/M II, one resident OS and many banks, with a FreeRTOS-shaped switch and ready lists. The CPU has no memory protection. Common memory is 4 KB. The full argument is `docs/design/microkernel-z180-design.md`. The adversarial review is `docs/design/microkernel-z180-review.md`.
 
 ## What ships
 
-- `rom/sc131.bin` — the 512 KB SC131 flash image. This is the burn.
+- `rom/sc131.bin` — the 512 KB smoke image. It halts. It is not the shell.
 
   ```
-  aab815172163e18078c2e0dac09e1e2340d2b77cdd358f144023f6011b1a1205
+  d3a63d69fec458e647b80e07d32fc86c74cff930eca02fb61589a5b8b51c99e5
   ```
 
 - `src/` — the machine that the ROM packs:
@@ -17,7 +17,7 @@ Single-board Z180 machines (SC131, YAZ180) run one program per bank under ROM mo
   - `src/kernel/` — the nucleus (dispatcher, syscall entry, console and disk waiters) and the system image definition.
   - `src/cpm/` — the CP/M bank client: BDOS stub, page zero, tasks, spawn, size measure.
   - `src/disk/` — the disk server thread and the host RAM-disk backend.
-- `src/monitor/` — the shell. A separate product with its own proof; it is not the socket image and it is not packed into `rom/sc131.bin`.
+- `src/monitor/` — the SC131 shell. `flash` writes its 64 KB image into U1. `src/monitor/pack.py` builds the 512 KB socket file. That file is not `rom/sc131.bin`.
 
 ## How to verify
 
@@ -81,11 +81,12 @@ build/      generated images and proof transcripts (gitignored)
 
 ## Hardware required
 
-- **Prototype: SC131** (Small Computer Central). Socketed DIL flash programmed out of circuit, 512 KB flash + 512 KB SRAM, SD card on the clocked serial port, two ASCI serial ports at 115200 8N2. Seven CP/M banks plus the system bank. The build targets the doubled 36.864 MHz clock with one memory wait — but only on a 33 MHz-rated part; read the CPU marking first (`docs/bench/bench-inventory.md`).
-- **Later board: YAZ180** — 12 application banks, PPIDE disk instead of SD, plus APU and I2C servers waiting behind the two-console milestone. Not required before then.
-- **Bench:** serial console, SD card, chip puller, and the patience to read three part markings. Nothing in this tree burns hardware by itself; the first burn is `docs/bench/first-burn.md`.
+- **Prototype: SC131** (Small Computer Workshop). Socketed DIL flash programmed out of circuit, 512 KB flash and 512 KB SRAM, SD card on the clocked serial port, two ASCI serial ports at 115200 8N2. Seven CP/M banks plus the system bank. Every image runs at 36.864 MHz. The can is 18.432 MHz. Read the CPU marking before a burn (`docs/bench/bench-inventory.md`, `docs/architecture/targets.md`).
+- **SC130 and SC126.** Same flash and RAM map. The SC130 has the RCBus 40-pin bus, one flash socket, and one SD card. The SC126 has the BP80 bus, two flash sockets, and two SD cards. CompactFlash is an optional module. The IDE driver is not in this image.
+- **Same map.** SC140, SC503, SC111 with SC119, and SC722 with SC721. Flash sits at the bottom. RAM sits at the top. The board file is `docs/architecture/targets.md`.
+- **Bench:** serial console, SD card, chip puller, and a reading of the part markings. This tree does not burn a device by itself. The first burn is `docs/bench/first-burn.md`.
 
-Still outside the host proofs: the SD block transfer and the `diskio_sd.c` glue (the card-ready wait is host-proven), an illegal-opcode TRAP and the NMI pin (the handlers run when the proof calls them), and a 20 MHz image with the doubler left off.
+Still outside the host proofs: the SD block transfer and the `diskio_sd.c` glue. The card-ready wait is host-proven. An illegal-opcode TRAP runs when the proof calls it. z88dk-ticks does not assert the NMI pin. The NMI epilogue is `retn` at `0x0066`. The proof checks those two bytes.
 
 ## Where the rationale lives
 

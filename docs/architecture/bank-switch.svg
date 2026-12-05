@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 720" width="1180" height="720" role="img" aria-labelledby="title desc">
+  <title id="title">Bank switch</title>
+  <desc id="desc">Two BBR writes live in the nucleus. Each write is followed at once by a load of SP. Kernel-mode entry writes neither. Common memory stays mapped through CBR.</desc>
+  <rect width="1180" height="720" fill="#f6f3ee"/>
+  <text x="28" y="36" font-family="sans-serif" font-size="22" font-weight="700" fill="#1c2833">Bank switch</text>
+  <text x="28" y="60" font-family="sans-serif" font-size="15" fill="#34495e">CBAR stays 0xF0. CBR stays 0xF0. Common memory is 0xF000–0xFFFF in every bank.</text>
+
+  <rect x="24" y="84" width="560" height="300" rx="12" fill="#e7f6f1" stroke="#0f6e56" stroke-width="2"/>
+  <text x="40" y="114" font-family="sans-serif" font-size="16" font-weight="700" fill="#0f6e56">Write 1 · task_bbr_system · map BANK_0</text>
+  <text x="40" y="148" font-family="sans-serif" font-size="15" fill="#1c2833">HL already holds the task SP.</text>
+  <text x="40" y="176" font-family="sans-serif" font-size="15" fill="#1c2833">C holds the task BBR. B holds I.</text>
+  <rect x="40" y="196" width="500" height="36" rx="6" fill="#0f6e56"/>
+  <text x="52" y="220" font-family="sans-serif" font-size="15" font-weight="700" fill="#ffffff">out0 (BBR), 0x80</text>
+  <rect x="40" y="240" width="500" height="36" rx="6" fill="#0f6e56"/>
+  <text x="52" y="264" font-family="sans-serif" font-size="15" font-weight="700" fill="#ffffff">ld sp, STACK_TOP</text>
+  <text x="40" y="300" font-family="sans-serif" font-size="15" fill="#1c2833">No push, call, or ld sp sits between those two.</text>
+  <text x="40" y="324" font-family="sans-serif" font-size="15" fill="#1c2833">Then store SP, BBR, and I. Then set in_kernel.</text>
+  <text x="40" y="348" font-family="sans-serif" font-size="15" fill="#1c2833">STACK_TOP is 0xFFDE. The canary sits under that stack.</text>
+  <text x="40" y="372" font-family="sans-serif" font-size="15" fill="#1c2833">pxCurrentTCB lives in common memory. The TCB body is in BANK_0.</text>
+
+  <rect x="604" y="84" width="552" height="300" rx="12" fill="#f5eef8" stroke="#6c3483" stroke-width="2"/>
+  <text x="620" y="114" font-family="sans-serif" font-size="16" font-weight="700" fill="#6c3483">Write 2 · task_bbr_task · map the task</text>
+  <text x="620" y="148" font-family="sans-serif" font-size="15" fill="#1c2833">HL holds the task SP. C holds the task BBR.</text>
+  <text x="620" y="176" font-family="sans-serif" font-size="15" fill="#1c2833">Refuse a saved SP at or above 0xF000.</text>
+  <rect x="620" y="196" width="500" height="36" rx="6" fill="#6c3483"/>
+  <text x="632" y="220" font-family="sans-serif" font-size="15" font-weight="700" fill="#ffffff">out0 (BBR), C</text>
+  <rect x="620" y="240" width="500" height="36" rx="6" fill="#6c3483"/>
+  <text x="632" y="264" font-family="sans-serif" font-size="15" font-weight="700" fill="#ffffff">ld sp, HL</text>
+  <text x="620" y="300" font-family="sans-serif" font-size="15" fill="#1c2833">Again, no stack use sits between the write and the load.</text>
+  <text x="620" y="324" font-family="sans-serif" font-size="15" fill="#1c2833">Then restore I and pop the register image.</text>
+  <text x="620" y="348" font-family="sans-serif" font-size="15" fill="#1c2833">The image is the FreeRTOS Z180 frame plus BBR and I.</text>
+  <text x="620" y="372" font-family="sans-serif" font-size="15" fill="#1c2833">A task stack lives in its bank, so the saved SP is below 0xF000.</text>
+
+  <rect x="24" y="404" width="1132" height="120" rx="12" fill="#fff6e8" stroke="#b9770e" stroke-width="2"/>
+  <text x="40" y="434" font-family="sans-serif" font-size="16" font-weight="700" fill="#9a6408">Kernel-mode entry writes neither</text>
+  <text x="40" y="462" font-family="sans-serif" font-size="15" fill="#1c2833">in_kernel is already 1. The strike pushed its image on the kernel stack.</text>
+  <text x="40" y="486" font-family="sans-serif" font-size="15" fill="#1c2833">Serve the device. Pop the image. Return. Leave pxCurrentTCB and every TCB alone.</text>
+  <text x="40" y="510" font-family="sans-serif" font-size="15" fill="#1c2833">A strike that stored the kernel SP into the current TCB would resume the task on the wrong stack.</text>
+
+  <rect x="24" y="544" width="1132" height="152" rx="12" fill="#e7f0f8" stroke="#1f4e79" stroke-width="2"/>
+  <text x="40" y="574" font-family="sans-serif" font-size="16" font-weight="700" fill="#1f4e79">What each BBR value selects</text>
+  <text x="40" y="602" font-family="sans-serif" font-size="15" fill="#1c2833">0x80 is the system bank. Ready lists, TCBs, the disk thread, and mini-FAT live there.</text>
+  <text x="40" y="626" font-family="sans-serif" font-size="15" fill="#1c2833">0x90 is console A. 0xA0 is console B. 0xB0 is task C. 0xC0 is the spare bank.</text>
+  <text x="40" y="650" font-family="sans-serif" font-size="15" fill="#1c2833">The window is logical 0x0000–0xEFFF. There is no Common Area 0.</text>
+  <text x="40" y="674" font-family="sans-serif" font-size="15" fill="#1c2833">These two writes are the only BBR writes in the nucleus. The shell uses its own map.</text>
+</svg>

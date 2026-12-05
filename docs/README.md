@@ -2,6 +2,7 @@
 
 ## Architecture — how the current machine works
 
+- `architecture/targets.md` — the Small Computer Workshop boards, the 36.864 MHz clock, and the disk split.
 - `architecture/method-of-operation.md` — the procedure: boot, task life cycle, syscall, interrupt, disk.
 - `architecture/sections.md` — the section map: what sits in common memory, `BANK_0`, and a user bank.
 - `architecture/ei-landing.md` — the critical sections: every enable site, then and now.
@@ -9,6 +10,11 @@
 - `architecture/console-and-disks.md` — consoles, drive letters, and the one-writer rule.
 - `architecture/monitor.md` — the shell: what it is and what packed image carries it.
 - `architecture/components.svg` — the component diagram.
+- `architecture/boot-path.svg` — flash, loader, and the first `nu_decision`.
+- `architecture/tick-path.svg` — PRT0 through the decision and back.
+- `architecture/bank-switch.svg` — the two `out0 (BBR)` sequences.
+- `architecture/shell-banks.svg` — yash bank numbers and the in-situ program path.
+- `architecture/shell-copy.svg` — where the stub, the shell, the CCP, and common code sit.
 
 ## Design — why it is shaped this way
 

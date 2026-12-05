@@ -326,7 +326,8 @@ ta_can:
         jp fail_wboot
 
 ; Seven RSTs, CONST, CONOUT, and READ through the BIOS table,
-; then the NMI handler and the TRAP handler. ticks does not
+; then the NMI epilogue and the TRAP handler. 0x0066 is retn.
+; The proof records that check in nmi_hits. ticks does not
 ; raise the NMI pin or an illegal opcode.
 page_prove:
         rst $08
@@ -359,6 +360,14 @@ page_prove:
         call call_hl
         cp 1
         jp nz, fail_fn
+        ld a, (0x0066)
+        cp 0xED
+        jp nz, fail_fn
+        ld a, (0x0067)
+        cp 0x45
+        jp nz, fail_fn
+        ld hl, nmi_hits
+        inc (hl)
         call 0x0066
         ld a, (nmi_hits)
         or a
@@ -864,8 +873,9 @@ startup_ei:
         jp task_a
 
 ; RST slots return through rst_land. The 36-byte default FCB at
-; 0x005C overlaps the Z180 NMI vector, so the NMI jump is planted
-; after the zeros. The default DMA buffer begins at 0x0080.
+; 0x005C overlaps the Z180 NMI vector, so the NMI epilogue is
+; planted after the zeros. The bytes are retn (ED 45).
+; The default DMA buffer begins at 0x0080.
 plant_page0:
         ld a, 0xC3
         ld (0x0000), a
@@ -897,10 +907,8 @@ plant_fcb:
         ld (hl), a
         inc hl
         djnz plant_fcb
-        ld a, 0xC3
-        ld (0x0066), a
-        ld hl, nmi_land
-        ld (0x0067), hl
+        ld hl, 0x45ED
+        ld (0x0066), hl
         xor a
         ld (0x0080), a
         ret

@@ -23,8 +23,9 @@
 ; SDHC sector IO and a cold FAT32 volume. The command bytes follow
 ; diskio_sd.c. Waits are the 256 Hz PRT, not the unbounded CSI/O spins
 ; in the published driver. A sector call returns C on success. Functions:
-;   mirror - bit-reverse a byte for the reversed CSI/O port.
-;   spi_tx / spi_rx - clock one byte out / in.
+;   bitrev - reverse the 8 bits of A. Same steps as z88dk l_mirror.
+;   spi_tx / spi_rx - clock one byte out / in. Each wait is 256 polls.
+;   sd_read / sd_write - a 512-byte move overlaps bitrev with the shift.
 ;   sd_cs_wait / sd_cs_off / sd_cs_on - chip-select windows.
 ;   sd_clock - 80 clocks with CS released.
 ;   arm_ticks / sd_ready - bounded card-ready wait.
@@ -33,85 +34,106 @@
 ;   disk_show / disk_fs - geometry report and cold FAT32 mount.
 ;   fmt_guard - protective-MBR retype gate ahead of format_go.
 
-; mir_nib. Nibble mirror. Bit-reverses the low nibble of A. Call. A set.
-; Return. A mirrored. Clobber. AF.
-mir_nib:
+; bitrev. Reverse the 8 bits of A. 76543210 becomes 01234567.
+; 18 bytes, 70 cycles. Same steps as z88dk l_mirror. Not that object.
+; The sequence is the 2014 retroprogramming bit reversal.
+; Call. A set. Return. A and L reversed. Clobber. AF, L.
+bitrev:
 
-        defb 0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15
+        ld l, a
+        rlca
+        rlca
+        xor l
+        and 0xAA
+        xor l
+        ld l, a
+        rlca
+        rlca
+        rlca
+        rrc l
+        xor l
+        and 0x66
+        xor l
+        ld l, a
+        ret
 
-; A in, A out. Other registers kept.
-; mirror. Byte mirror. Bit-reverses A for the reversed CSI/O port.
-; Call. A set. Return. A mirrored. Clobber. AF, B.
-mirror:
+; 256 polls of CNTR. Z when the selected bits are clear. NZ on timeout.
+; HL stays, so a reversed byte in L and a control image in H survive.
+; The published driver spins without a limit. These waits do not.
+; io_idle. Both shifters clear. io_te. Transmit done. io_re. Receive done.
+; in0, not tstio. The host model executes in0. It does not execute tstio.
+; Call. CSI/O live. Return. Z ready. Clobber. AF, BC.
+io_idle:
 
         push bc
-        push hl
-        ld b, a
-        and 0x0F
-        ld hl, mir_nib
-        add a, l
-        ld l, a
-        jr nc, mir_lo
-        inc h
-; mir_lo. Low nibble path of the mirror.
-mir_lo:
+        ld b, 0
+; io_idle_w. Idle poll. TE and RE both clear.
+io_idle_w:
 
-        ld c, (hl)
-        ld a, b
-        rrca
-        rrca
-        rrca
-        rrca
-        and 0x0F
-        ld hl, mir_nib
-        add a, l
-        ld l, a
-        jr nc, mir_hi
-        inc h
-; mir_hi. High nibble path of the mirror.
-mir_hi:
+        in0 a, (CNTR)
+        and CNTR_TE | CNTR_RE
+        jr z, io_hit
+        djnz io_idle_w
+        jr io_miss
+; io_te. Transmit poll. TE clear.
+io_te:
 
-        ld a, c
-        rlca
-        rlca
-        rlca
-        rlca
-        or (hl)
-        pop hl
+        push bc
+        ld b, 0
+io_te_w:
+
+        in0 a, (CNTR)
+        and CNTR_TE
+        jr z, io_hit
+        djnz io_te_w
+        jr io_miss
+; io_re. Receive poll. RE clear.
+io_re:
+
+        push bc
+        ld b, 0
+io_re_w:
+
+        in0 a, (CNTR)
+        and CNTR_RE
+        jr z, io_hit
+        djnz io_re_w
+; io_miss. Timeout. NZ, carry clear.
+io_miss:
+
+        pop bc
+        or 1
+        ret
+; io_hit. Ready. Z from the and survives pop bc.
+io_hit:
+
         pop bc
         ret
 
 ; Send A on MOSI. C if the shifter accepted it.
 ; TE alone clocks the byte out. RE is a second shift, used by spi_rx.
 ; Setting both at once does not capture MISO on this CSI/O.
+; The reverse runs before the wait, so it overlaps the previous shift.
 ; spi_tx. Clock one byte out on MOSI. Call. A holds the byte. Return. C
-; set when the shifter accepted it. Clobber. AF, C.
+; set when the shifter accepted it. Clobber. AF.
 spi_tx:
 
-        call mirror
-        push bc
-        ld b, a
-        ld c, 0
-; stx_w. Transmit wait. Spins for the shifter.
-stx_w:
-
-        in0 a, (CNTR)
-        and CNTR_TE | CNTR_RE
-        jr z, stx_go
-        dec c
-        jr nz, stx_w
-        pop bc
-        or a
-        ret
-; stx_go. Transmit go. Clocks the staged byte.
-stx_go:
-
+        push hl
+        call bitrev
+        call io_idle
+        jr nz, stx_fail
         in0 a, (CNTR)
         or CNTR_TE
-        out0 (TRDR), b
+        out0 (TRDR), l
         out0 (CNTR), a
-        pop bc
+        pop hl
         scf
+        ret
+; stx_fail. Transmit timeout. Carry clear.
+stx_fail:
+
+        pop hl
+        or a
         ret
 
 ; Receive one byte into A. TXS is released while RE is set, and the
@@ -121,44 +143,24 @@ stx_go:
 ; Call. Bus idle. Return. A holds the byte. Clobber. AF.
 spi_rx:
 
-        push bc
-        ld c, 0
-; srx_w. Receive wait. Spins for the shifter.
-srx_w:
-
-        in0 a, (CNTR)
-        and CNTR_TE | CNTR_RE
-        jr z, srx_go
-        dec c
-        jr nz, srx_w
-        pop bc
-        or a
-        ret
-; srx_go. Receive go. Clocks and samples MISO.
-srx_go:
-
+        push hl
+        call io_idle
+        jr nz, srx_fail
         in0 a, (CNTR)
         or CNTR_RE
         out0 (CNTR), a
-        ld c, 0
-; srx_b. Receive byte. One full duplex step.
-srx_b:
-
-        in0 a, (CNTR)
-        and CNTR_RE
-        jr z, srx_got
-        dec c
-        jr nz, srx_b
-        pop bc
-        or a
-        ret
-; srx_got. Byte captured. Returns it in A.
-srx_got:
-
+        call io_re
+        jr nz, srx_fail
         in0 a, (TRDR)
-        pop bc
-        call mirror
+        call bitrev
+        pop hl
         scf
+        ret
+; srx_fail. Receive timeout. Carry clear.
+srx_fail:
+
+        pop hl
+        or a
         ret
 
 ; sd_cs_wait. Select with settle. Raises CS, clocks 8, lowers CS. Call.
@@ -689,7 +691,7 @@ disk_fs:
         call sd_read
         jr nc, dfs_no
         call vbr_fat32
-        ret c
+        jp c, vol_mount
         ld a, (secbuf+510)
         cp 0x55
         jr nz, dfs_no
@@ -722,11 +724,128 @@ dfs_p:
         call lba_load
         call sd_read
         jr nc, dfs_no
-        jp vbr_fat32
+        call vbr_fat32
+        jp c, vol_mount
+        jr dfs_no
 ; dfs_no. Mount failed. Prints 'no FAT'.
 dfs_no:
 
         or a
+        ret
+
+; vbr_fat32 already matched. lba is the volume start. secbuf is the VBR.
+; A FAT32 size of zero, or a root cluster below 2, stays a display hit
+; and does not set vol_ok. Otherwise fatbase, database, rootlba, fatsz,
+; vol_csize, vol_res, and vol_nfats match the BPB. Call. VBR in secbuf.
+; Return. Carry set. vol_ok set only for a usable BPB. Clobber. AF, BC, HL.
+vol_mount:
+
+        xor a
+        ld (vol_ok), a
+        ld hl, fatsz
+        ld de, secbuf+36
+        call u32_copy
+        ld a, (fatsz)
+        ld hl, fatsz+1
+        or (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        jp z, vm_keep
+        ld hl, work
+        ld de, secbuf+44
+        call u32_copy
+        ld hl, work
+        ld de, const2
+        call u32_cmp
+        jp c, vm_keep
+        ld a, (secbuf+13)
+        ld (vol_csize), a
+        ld a, (secbuf+16)
+        ld (vol_nfats), a
+        ld hl, (secbuf+14)
+        ld (vol_res), hl
+        ld hl, fatbase
+        ld de, lba
+        call u32_copy
+        ld hl, work
+        ld de, const0
+        call u32_copy
+        ld hl, (vol_res)
+        ld (work), hl
+        ld hl, fatbase
+        ld de, work
+        call u32_add
+        ld hl, database
+        ld de, fatbase
+        call u32_copy
+        ld a, (vol_nfats)
+vm_fats:
+
+        or a
+        jr z, vm_root
+        push af
+        ld hl, database
+        ld de, fatsz
+        call u32_add
+        pop af
+        dec a
+        jr vm_fats
+vm_root:
+
+        ld hl, work
+        ld de, secbuf+44
+        call u32_copy
+        ld hl, rootclus
+        ld de, work
+        call u32_copy
+        ld hl, work
+        ld de, const2
+        call u32_sub
+        jp c, vm_keep
+        ld a, (vol_csize)
+; vm_sh. Root shift. u32_shl1 loads A, so the count is pushed.
+vm_sh:
+
+        srl a
+        jr z, vm_add
+        push af
+        ld hl, work
+        call u32_shl1
+        pop af
+        jr vm_sh
+vm_add:
+
+        ld hl, rootlba
+        ld de, database
+        call u32_copy
+        ld hl, rootlba
+        ld de, work
+        call u32_add
+        ld a, 1
+        ld (vol_ok), a
+vm_keep:
+
+        scf
+        ret
+
+; C when a usable FAT32 BPB is mounted. Does not init the card again
+; when vol_ok is already set. Call. Shell. Return. Carry set on a mount.
+ensure_vol:
+
+        ld a, (vol_ok)
+        or a
+        jr nz, ev_yes
+        call sd_init
+        ret nc
+        call disk_fs
+        ld a, (vol_ok)
+        or a
+        ret z
+ev_yes:
+
+        scf
         ret
 
 ; Protective MBR. Header is LBA 1. work keeps the entry-array LBA.
@@ -883,7 +1002,7 @@ dg_sh:
         call sd_read
         jp nc, dfs_no
         call vbr_fat32
-        ret c
+        jp c, vol_mount
         jr dg_next
 dg_skip:
         pop hl
@@ -898,6 +1017,8 @@ dg_next:
 
 ; DEHL is not used. lba is little-endian. Buffer is secbuf.
 sd_read:
+        ld a, LED_SLOW
+        call led_enter
         ld hl, cmd_arg
         ld de, lba
         call u32_copy
@@ -909,29 +1030,54 @@ sd_read:
         jr nz, sdr_x
         call sd_token
         jr nc, sdr_x
+; 512 bytes. Start the next RE, then reverse the byte just read.
+; H holds CNTR with RE set. B counts 256 words. The last read leaves
+; the shifter idle, so the two CRC bytes use spi_rx.
 sdr_body:
         ld hl, secbuf
-        ld de, 512
-sdr_b:
-        call spi_rx
-        jr nc, sdr_x
-        ld (hl), a
-        inc hl
-        dec de
-        ld a, d
-        or e
-        jr nz, sdr_b
+        ex de, hl
+        in0 a, (CNTR)
+        or CNTR_RE
+        ld h, a
+        out0 (CNTR), a
+        ld b, 0
+        jr srb_lo
+; srb_hi. Even byte of the pair. The raw odd byte is still in A.
+srb_hi:
+        out0 (CNTR), h
+        call bitrev
+        ld (de), a
+        inc de
+; srb_lo. Odd byte. Start the following byte before the reverse.
+srb_lo:
+        call io_re
+        jr nz, sdr_x
+        in0 a, (TRDR)
+        out0 (CNTR), h
+        call bitrev
+        ld (de), a
+        inc de
+        call io_re
+        jr nz, sdr_x
+        in0 a, (TRDR)
+        djnz srb_hi
+        call bitrev
+        ld (de), a
         call spi_rx
         call spi_rx
         call sd_cs_off
+        call led_leave
         scf
         ret
 sdr_x:
         call sd_cs_off
+        call led_leave
         or a
         ret
 
 sd_write:
+        ld a, LED_FAST
+        call led_enter
         ld hl, cmd_arg
         ld de, lba
         call u32_copy
@@ -946,17 +1092,32 @@ sd_write:
         ld a, 0xFE
         call spi_tx
         jr nc, sdw_x
+; 512 bytes. Reverse the next byte while the previous TE runs.
+; The token shift is still in flight here. Drain the last TE before CRC.
         ld hl, secbuf
-        ld de, 512
+        ex de, hl
+        in0 a, (CNTR)
+        or CNTR_TE
+        ld h, a
+        ld b, 0
 sdw_b:
-        ld a, (hl)
-        call spi_tx
-        jr nc, sdw_x
-        inc hl
-        dec de
-        ld a, d
-        or e
-        jr nz, sdw_b
+        ld a, (de)
+        call bitrev
+        call io_te
+        jr nz, sdw_x
+        out0 (TRDR), l
+        out0 (CNTR), h
+        inc de
+        ld a, (de)
+        call bitrev
+        call io_te
+        jr nz, sdw_x
+        out0 (TRDR), l
+        out0 (CNTR), h
+        inc de
+        djnz sdw_b
+        call io_te
+        jr nz, sdw_x
         ld a, 0xFF
         call spi_tx
         jr nc, sdw_x
@@ -969,10 +1130,12 @@ sdw_b:
         cp 0x05
         jr nz, sdw_x
         call sd_cs_off
+        call led_leave
         scf
         ret
 sdw_x:
         call sd_cs_off
+        call led_leave
         or a
         ret
 
@@ -1231,6 +1394,14 @@ geom_take:
         ld hl, database
         ld de, fatsz
         call u32_add
+        ld hl, fatbase
+        ld de, const32
+        call u32_copy
+        ld hl, rootlba
+        ld de, database
+        call u32_copy
+        ld a, 2
+        ld (vol_nfats), a
         scf
         ret
 
@@ -1290,8 +1461,8 @@ vbr_store:
         ld (hl), 0x3C
         inc hl
         ld (hl), 0x90
-        ld hl, secbuf+3
-        ld de, oem_name
+        ld hl, oem_name
+        ld de, secbuf+3
         ld bc, 8
         ldir
         ld hl, secbuf+11
@@ -1324,12 +1495,12 @@ vbr_store:
         ld (secbuf+64), a
         ld a, 0x29
         ld (secbuf+66), a
-        ld hl, secbuf+71
-        ld de, vol_name
+        ld hl, vol_name
+        ld de, secbuf+71
         ld bc, 11
         ldir
-        ld hl, secbuf+82
-        ld de, fat_name
+        ld hl, fat_name
+        ld de, secbuf+82
         ld bc, 8
         ldir
         ld a, 0x55
@@ -1397,8 +1568,8 @@ fat_head:
         ld (hl), 0x0F
         ret
 
-; fmt_guard. GPT format gate. The superfloppy write in format_go lands on
-; LBA 0, so a card with a protective MBR loses its partition table. Read
+; fmt_guard. GPT format gate. format_go replaces LBA 0 with an MBR, so a
+; card with a protective MBR loses its partition table. Read
 ; LBA 0 first and scan the four primary slots for $EE, the same any-slot
 ; rule as the dfs_ee mount gate. A hit prints the hazard and demands the
 ; volunteered word retyped on the console; an empty or mismatched line
@@ -1449,9 +1620,11 @@ fg_nod:
         or a
         ret
 
-; Format. card_ok must already be set and totsec filled.
+; Format entry. The first instruction is a jump. The bytes under it
+; keep the seated routine's length, so every later address stays put.
+; flash compares sector 0 and will not program this image if it moved.
 format_go:
-        ld a, (card_ok)
+        jp fmt_mbr
         or a
         ret z
         call geom_pick
@@ -1580,10 +1753,14 @@ fmt_r:
         ld hl, try_cs
         dec (hl)
         jr nz, fmt_r
+        ld hl, rootclus
+        ld de, const2
+        call u32_copy
         ld a, 1
         ld (vol_ok), a
         scf
         ret
+        defs 2
 
 u32_dec:
         push bc

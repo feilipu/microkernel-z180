@@ -14,7 +14,7 @@ Reused, by passing the published sources to `z88dk-z80asm -mz180`. The include p
 
 Reused, through `tools/adapt/bank_loader.py`:
 
-- z88dk `lib/crt/newlib/crt_page_zero_z180.inc`, with the reset `push af` removed (`tools/adapt/bank_loader.py`). The omission is `page0-reset-push` in `docs/upstream/z88dk-additions.md`.
+- z88dk `lib/crt/newlib/crt_page_zero_z180.inc`, with the reset `push af` removed and with `retn` at `0x0066` (`tools/adapt/bank_loader.py`). The omission is `page0-reset-push` in `docs/upstream/z88dk-additions.md`.
 - The ASCI0 init and putc path: `asm_z180_push_di.asm`, `asm_z180_pop_ei.asm`, the ASCI0 buffer files, and `asm_asci0_flush_Rx.asm`, `asm_asci0_flush_Tx.asm`, `asm_asci0_reset.asm`, `asm_asci0_init.asm`, `asm_asci0_putc.asm`. The copied init's mode symbol is rewritten to `CNTLA0_MODE_8N2` (`asci-frame-8n2`).
 
 The assembler include path adds `/home/phillip/src/z88dk/lib` (`src/boot/Makefile`). `src/boot/loader.asm` also includes `src/boot/z180.inc` from the same directory.

@@ -91,7 +91,7 @@ The banner ends with a line that is exactly `PASS` (`tests/io/console/check.sh`)
 
 ### io-personality
 
-The banner ends with a line that is exactly `PASS`. Required fields include `VER=0022`, `DSK=FF`, `F14=FF`, `END=F000`, `RST=7`, `NMI=1`, `TRAP=1`, `BIOS=1`, and task B's own `BDRV=05`, `BUSR=07`, `BDMA=2222`. CONIN on a nonzero port returns `0x1A` and does not block. The echo file is eight spaces, `OKZ`, a tab byte, `Hi`, CR, `Q`, then `P` from the BIOS `CONOUT` proof. The checker's last line is `PASS`.
+The banner ends with a line that is exactly `PASS`. Required fields include `VER=0022`, `DSK=FF`, `F14=FF`, `END=F000`, `RST=7`, `NMI=1`, `TRAP=1`, `BIOS=1`, and task B's own `BDRV=05`, `BUSR=07`, `BDMA=2222`. `NMI=1` means the proof checked `ED 45` at `0x0066` and recorded that check. The vector itself does not count. CONIN on a nonzero port returns `0x1A` and does not block. The echo file is eight spaces, `OKZ`, a tab byte, `Hi`, CR, `Q`, then `P` from the BIOS `CONOUT` proof. The checker's last line is `PASS`.
 
 ### storage-disk
 

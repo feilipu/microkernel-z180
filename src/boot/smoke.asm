@@ -25,8 +25,9 @@
 
 ;
 ; Custom startup. The stock +scz180 block is not linked: that block writes
-; CBAR = 0xE0 (8 KB common). The +yaz180 block writes CBAR = 0xF0 and
-; then CBR = 0. Neither is linked. Gaps: docs/upstream/z88dk-additions.md
+; CBAR = 0xE0 (8 KB common). The published +yaz180 preamble writes
+; CBAR = 0xF0 and then CBR = 0. Neither is linked. YAZ180 is not a
+; target. Gaps: docs/upstream/z88dk-additions.md
 ; preamble-mmu, preamble-timer, preamble-device-init.
 ; This image writes CBAR = 0xF0 once.
 ;
@@ -88,9 +89,8 @@ start:
         ld a, DCNTL_SMOKE
         out0 (DCNTL), a
 
-        ; Doubler is on in this image. Do not burn it until the bench
-        ; inventory (docs/bench/bench-inventory.md) has read the part marking.
-        ; A 20 MHz part stays at the crystal.
+        ; Doubler is on. PHI is 36.864 MHz from the 18.432 MHz can.
+        ; The bench inventory must read a 33 MHz part and that can.
 
         ld a, CMR_X2
         out0 (CMR), a

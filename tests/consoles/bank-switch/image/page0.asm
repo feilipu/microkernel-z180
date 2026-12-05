@@ -30,8 +30,9 @@
 ; (0001) is bios_wboot. The BIOS base is that address minus 3.
 ; JP 0 and a Z180 TRAP both enter here. The TRAP bit in ITC
 ; separates an illegal opcode from a warm boot.
-; z88dk-ticks does not raise TRAP or NMI. The host calls these
-; handlers. The pin and the illegal fetch are hardware-only.
+; z88dk-ticks does not raise TRAP or NMI. The host calls TRAP.
+; NMI at 0x0066 is retn. The pin and the illegal fetch
+; are hardware-only.
 
 bios_boot:
         jp bios_cold
@@ -85,6 +86,8 @@ trap_kill:
         ld c, FN_KILL
         jp syscall
 
+; Not the NMI vector. 0x0066 is retn. The body stays so later
+; addresses in this fixture do not move.
 nmi_land:
         push af
         ld hl, nmi_hits

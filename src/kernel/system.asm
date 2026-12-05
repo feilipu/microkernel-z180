@@ -305,11 +305,12 @@ install_bank:
 
 ; A = bank. RST slots return through rst_land. The default FCB is
 ; 36 bytes at 0x005C, which overlaps the Z180 NMI vector at 0x0066,
-; so the NMI jump is written after the FCB is zeroed. The default
-; DMA buffer begins at 0x0080.
+; so the NMI epilogue is written after the FCB is zeroed. The bytes
+; are retn (ED 45). RETN copies IFF2 to IFF1 (UM0050).
+; The default DMA buffer begins at 0x0080.
 ; plant_page0. Plant a CP/M page zero. Writes the wboot and BDOS jumps,
-; the RST slots, the zeroed default FCB, the NMI jump after the FCB, and
-; the default DMA byte into the mapped bank.
+; the RST slots, the zeroed default FCB, the NMI epilogue after the FCB,
+; and the default DMA byte into the mapped bank.
 ; Call. A holds the bank BBR. Return. Planted. Clobber. AF, BC, DE, HL.
 plant_page0:
 
@@ -348,10 +349,8 @@ plant_fcb:
         ld (hl), a
         inc hl
         djnz plant_fcb
-        ld a, 0xC3
-        ld (0x0066), a
-        ld hl, nmi_land
-        ld (0x0067), hl
+        ld hl, 0x45ED
+        ld (0x0066), hl
         xor a
         ld (0x0080), a
         ret

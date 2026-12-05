@@ -287,7 +287,7 @@ install_bank:
         jp dma_span
 
 ; A = bank. RST slots return through rst_land. The default FCB overlaps
-; the Z180 NMI vector, so the NMI jump is written after the FCB is zeroed.
+; the Z180 NMI vector, so retn is written after the FCB is zeroed.
 plant_page0:
         out0 (BBR), a
         ld a, 0xC3
@@ -320,10 +320,8 @@ plant_fcb:
         ld (hl), a
         inc hl
         djnz plant_fcb
-        ld a, 0xC3
-        ld (0x0066), a
-        ld hl, nmi_land
-        ld (0x0067), hl
+        ld hl, 0x45ED
+        ld (0x0066), hl
         xor a
         ld (0x0080), a
         ret

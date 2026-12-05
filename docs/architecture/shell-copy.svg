@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 860" width="1320" height="860" role="img" aria-labelledby="title desc">
+  <title id="title">Microkernel Z180 code placement</title>
+  <desc id="desc">The reset stub at 0x0000 jumps to the shell at 0x1000. Shell code ends at 0x4504. Bytes from there to 0xE000 are 0x00. Both stay in flash. Reset copies the 4 KB common block from flash 0x0F000 to SRAM 0xFF000. cpm copies 0xE000-0xEFFF into the chosen bank and writes page zero. The transient program area at 0x0100 is not part of that copy.</desc>
+  <rect width="1320" height="860" fill="#f6f3ee"/>
+  <text x="28" y="36" font-family="sans-serif" font-size="22" font-weight="700" fill="#1c2833">Microkernel Z180 — where the code sits</text>
+  <text x="28" y="62" font-family="sans-serif" font-size="15" fill="#34495e">Flash is physical 0x00000–0x7FFFF. SRAM is physical 0x80000–0xFFFFF. CBAR is 0xF0.</text>
+
+  <rect x="24" y="88" width="410" height="640" rx="12" fill="#e7f0f8" stroke="#1f4e79" stroke-width="2"/>
+  <text x="40" y="118" font-family="sans-serif" font-size="16" font-weight="700" fill="#1f4e79">1. Stored in the SST39SF040</text>
+  <text x="40" y="148" font-family="sans-serif" font-size="14" fill="#1c2833">Stub 0x00000–0x00084. Shell 0x01000–0x04503.</text>
+  <text x="40" y="170" font-family="sans-serif" font-size="14" fill="#1c2833">Gap to 0x0E000 is 0x00. Both stay in flash.</text>
+  <text x="40" y="204" font-family="sans-serif" font-size="14" fill="#1c2833">0x0E000–0x0EFFF</text>
+  <text x="40" y="226" font-family="sans-serif" font-size="14" fill="#1c2833">CCP at 0xE000. BDOS at 0xE820.</text>
+  <text x="40" y="248" font-family="sans-serif" font-size="14" fill="#1c2833">Stored here until cpm copies it.</text>
+  <text x="40" y="282" font-family="sans-serif" font-size="14" fill="#1c2833">0x0F000–0x0FFFF</text>
+  <text x="40" y="304" font-family="sans-serif" font-size="14" fill="#1c2833">Common code, stack, vectors.</text>
+  <text x="40" y="326" font-family="sans-serif" font-size="14" fill="#1c2833">Reset reads this with CBR 0.</text>
+  <text x="40" y="360" font-family="sans-serif" font-size="14" fill="#1c2833">0x10000, 0x20000, 0x30000, 0x40000</text>
+  <text x="40" y="382" font-family="sans-serif" font-size="14" fill="#1c2833">Reserved 64 KB slots, filled 0xFF.</text>
+  <text x="40" y="416" font-family="sans-serif" font-size="14" fill="#1c2833">The rest of the chip is the</text>
+  <text x="40" y="438" font-family="sans-serif" font-size="14" fill="#1c2833">packed rom/sc131.bin tail.</text>
+
+  <rect x="454" y="88" width="410" height="640" rx="12" fill="#fff6e8" stroke="#b9770e" stroke-width="2"/>
+  <text x="470" y="118" font-family="sans-serif" font-size="16" font-weight="700" fill="#9a6408">2. After reset</text>
+  <text x="470" y="148" font-family="sans-serif" font-size="14" fill="#1c2833">BBR stays 0. CBR becomes 0xF0.</text>
+  <text x="470" y="182" font-family="sans-serif" font-size="14" fill="#1c2833">Logical 0x0000 jumps to 0x1000.</text>
+  <text x="470" y="204" font-family="sans-serif" font-size="14" fill="#1c2833">The shell stays in flash. No move.</text>
+  <text x="470" y="238" font-family="sans-serif" font-size="14" fill="#1c2833">Logical 0xE000–0xEFFF</text>
+  <text x="470" y="260" font-family="sans-serif" font-size="14" fill="#1c2833">Still the flash CCP. No move.</text>
+  <text x="470" y="294" font-family="sans-serif" font-size="14" fill="#1c2833">Logical 0xF000–0xFFFF</text>
+  <text x="470" y="316" font-family="sans-serif" font-size="14" fill="#1c2833">Copied to SRAM 0xFF000–0xFFFFF.</text>
+  <text x="470" y="338" font-family="sans-serif" font-size="14" fill="#1c2833">The copy is 4096 bytes.</text>
+  <text x="470" y="360" font-family="sans-serif" font-size="14" fill="#1c2833">Stack top is 0xFFDE.</text>
+  <text x="470" y="382" font-family="sans-serif" font-size="14" fill="#1c2833">Vectors sit at 0xFFE0.</text>
+  <text x="470" y="416" font-family="sans-serif" font-size="14" fill="#1c2833">CBR 0 reads flash 0x0F000.</text>
+  <text x="470" y="438" font-family="sans-serif" font-size="14" fill="#1c2833">CBR 0xF0 reads SRAM 0xFF000.</text>
+  <text x="470" y="472" font-family="sans-serif" font-size="14" fill="#1c2833">The page is CBR plus the</text>
+  <text x="470" y="494" font-family="sans-serif" font-size="14" fill="#1c2833">top nibble of the address.</text>
+
+  <rect x="884" y="88" width="412" height="640" rx="12" fill="#e7f6f1" stroke="#0f6e56" stroke-width="2"/>
+  <text x="900" y="118" font-family="sans-serif" font-size="16" font-weight="700" fill="#0f6e56">3. cpm enters a bank</text>
+  <text x="900" y="148" font-family="sans-serif" font-size="14" fill="#1c2833">Bank 7 is BBR 0x80.</text>
+  <text x="900" y="170" font-family="sans-serif" font-size="14" fill="#1c2833">Banks 1–6 are BBR 0x90–0xE0.</text>
+  <text x="900" y="204" font-family="sans-serif" font-size="14" fill="#1c2833">0x0000–0x00FF page zero, written</text>
+  <text x="900" y="226" font-family="sans-serif" font-size="14" fill="#1c2833">JP ccp_warm at 0x0000.</text>
+  <text x="900" y="248" font-family="sans-serif" font-size="14" fill="#1c2833">JP bdos at 0x0005.</text>
+  <text x="900" y="270" font-family="sans-serif" font-size="14" fill="#1c2833">Word 0xF000 at 0x0035.</text>
+  <text x="900" y="292" font-family="sans-serif" font-size="14" fill="#1c2833">retn at 0x0066.</text>
+  <text x="900" y="326" font-family="sans-serif" font-size="14" fill="#1c2833">0x0100–0xDFFF program area.</text>
+  <text x="900" y="348" font-family="sans-serif" font-size="14" fill="#1c2833">cpm does not copy a program.</text>
+  <text x="900" y="382" font-family="sans-serif" font-size="14" fill="#1c2833">0xE000–0xEFFF copied from flash</text>
+  <text x="900" y="404" font-family="sans-serif" font-size="14" fill="#1c2833">into this bank. Then C = 0</text>
+  <text x="900" y="426" font-family="sans-serif" font-size="14" fill="#1c2833">and the CPU jumps to 0xE000.</text>
+  <text x="900" y="460" font-family="sans-serif" font-size="14" fill="#1c2833">Common stays the SRAM copy.</text>
+  <text x="900" y="482" font-family="sans-serif" font-size="14" fill="#1c2833">It is the same in every bank.</text>
+  <text x="900" y="516" font-family="sans-serif" font-size="14" fill="#1c2833">Bank 7 logical 0xE000 is</text>
+  <text x="900" y="538" font-family="sans-serif" font-size="14" fill="#1c2833">physical SRAM 0x8E000.</text>
+  <text x="900" y="572" font-family="sans-serif" font-size="14" fill="#1c2833">No bank number takes the next free bank.</text>
+  <text x="900" y="594" font-family="sans-serif" font-size="14" fill="#1c2833">The shell prints Bank N, then enters.</text>
+
+  <text x="28" y="770" font-family="sans-serif" font-size="15" fill="#34495e">A bank address uses physical page BBR plus the top nibble. Common uses CBR the same way.</text>
+  <text x="28" y="798" font-family="sans-serif" font-size="15" fill="#34495e">Later cpm n reloads that same CCP and page zero. It does not copy the shell.</text>
+  <text x="28" y="826" font-family="sans-serif" font-size="15" fill="#34495e">Ctrl-^ or JP 0 returns to the flash shell. The bank copy is left in SRAM.</text>
+</svg>

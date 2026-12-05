@@ -2,7 +2,7 @@
 
 This is the machine in `src/`. The diagram is `docs/architecture/components.svg`. The frozen stages under `tests/` are complete images of the same mechanisms at the point each one was proved. They are listed in `docs/design/history.md`. A procedure below names the file that implements it.
 
-The processor is a Z8S180. Internal I/O is relocated to `0xC0`. The clock the image programs is the doubled 18.432 MHz crystal, 36.864 MHz. The PRT divides that by 20. Reload 7199 is a 256 Hz tick (`src/kernel/z180.inc:60–64`).
+The processor is a Z8S180. Internal I/O is relocated to `0xC0`. The clock is a prerequisite. Every image runs at 36.864 MHz from the doubled 18.432 MHz crystal. The PRT divides that by 20. Reload 7199 is a 256 Hz tick (`src/kernel/z180.inc`, `docs/architecture/targets.md`).
 
 Both ASCI channels are 115200 baud, 8 data bits, no parity, 2 stop bits. The bit clock is `36864000 / 10 / 2 / 16`: PS = 0 is `/10`, `SS_DIV_2` is `/2`, DR = 0 is `/16`, so `CNTLB` is `0x01` on both ports. The frame is 11 bit times, `36864000 / 115200 * 11` = 3520 T-states (`src/kernel/z180.inc:62`, `CHAR_T`). The adapted init writes `CNTLA_MODE_8N2` (`0x05`). ASCI1's shipped init still loads the 9600 divisor; the image overwrites `CNTLB1` with `0x01` after that call.
 
@@ -23,7 +23,7 @@ Inside one bank window the image is laid out as follows (`src/kernel/system.asm:
 
 | Logical range | Resident |
 | --- | --- |
-| `0x0000`–`0x01FF` | Reset stub, then the task DMA buffers. `plant_page0` then writes the CP/M jumps, the BIOS table, the RST slots, and the NMI jump into a user bank. The default FCB is zeroed and the NMI jump is planted again at `0x0066`, because the FCB overlaps that address. |
+| `0x0000`–`0x01FF` | Reset stub, then the task DMA buffers. `plant_page0` then writes the CP/M jumps, the BIOS table, and the RST slots into a user bank. The default FCB is zeroed. `retn` is then written at `0x0066`, because the FCB overlaps that address. |
 | `0x0200`–`0x03FF` | Ready lists and TCBs. The scheduler reads and writes these only while `BBR` is the system bank. |
 | `0x0400` up to the BDOS stub | Mini-FAT, the disk ROM, the disk thread, spawn, and the task bodies. `CODE_ORIGIN` is `0x0400` (`src/kernel/z180.inc:83`). |
 | `CCP_ORG`–`0xEFFF` | The per-bank BDOS stub. `CCP_ORG` is `0xF000` minus the stub length, measured by `src/cpm/size.asm`. |
@@ -33,11 +33,11 @@ The kernel stack grows down from `0xFFDE` and is 128 bytes (`src/kernel/z180.inc
 
 A task stack lives in the bank window, so its saved SP is below `0xF000`. The entry path rejects a stack that has climbed into common (`src/kernel/nucleus.asm:127–128`).
 
-Two writes of `BBR` switch banks. Both are in the nucleus. `task_bbr_system` maps `BANK_0` and the next instruction loads the kernel SP. `task_bbr_task` maps the task and the next instruction is `ld sp, hl`. Kernel-mode entry does neither write.
+Two writes of `BBR` switch banks. Both are in the nucleus. `task_bbr_system` maps `BANK_0` and the next instruction loads the kernel SP. `task_bbr_task` maps the task and the next instruction is `ld sp, hl`. Kernel-mode entry does neither write. The pair is drawn in `docs/architecture/bank-switch.svg`.
 
 ## 2. Boot
 
-Three images cover boot. They are not linked into one binary. Each one starts at address 0 of its own image.
+Three images cover boot. They are not linked into one binary. Each one starts at address 0 of its own image. The path is drawn in `docs/architecture/boot-path.svg`.
 
 ### 2.1 Flash, BBR left at 0
 
@@ -138,7 +138,7 @@ Transmit is interrupt-driven in normal operation on both channels under the same
 
 ## 5. Interrupt path
 
-Mode 2 delivers PRT0, ASCI0, and ASCI1 through the table at `0xFFE0`. The stubs `prt0_isr`, `asci0_isr`, and `asci1_isr` push AF, record the source, and build the register image (`src/kernel/nucleus.asm:42–82`).
+Mode 2 delivers PRT0, ASCI0, and ASCI1 through the table at `0xFFE0`. The stubs `prt0_isr`, `asci0_isr`, and `asci1_isr` push AF, record the source, and build the register image (`src/kernel/nucleus.asm:42–82`). The tick path is drawn in `docs/architecture/tick-path.svg`.
 
 On the task path, a PRT source clears the timer before the bank switch: `in0 TCR`, then `in0 TMDR0L` (`src/kernel/nucleus.asm:138–140`). That pair is the `asm_system_tick` clear, written at this site. The task stack is still the mapped stack. Then `task_bbr_system` maps `BANK_0`.
 
@@ -214,3 +214,15 @@ Open `src/` for the procedure in sections 3 through 6. Open the directory named 
 ## 9. Console switch, drive map, relog
 
 Switching consoles, choosing which directories a bank sees, and restarting one failed bank are proved in `tests/consoles/bank-switch/`. That stage is not the socket image. `rom/sc131.bin` still packs `src/boot` and the system image. The operator answers and the line references are `docs/architecture/console-and-disks.md`.
+
+## 10. FreeRTOS and MP/M
+
+The boot path is `docs/architecture/boot-path.svg`. The tick path is `docs/architecture/tick-path.svg`. The bank switch is `docs/architecture/bank-switch.svg`.
+
+FreeRTOS is a reference for the switch and for the list and queue shapes. It is not the product. The port is FreeRTOS 11.1.0 for `+scz180`. Its save does not store `BBR` or `I`. Its tick calls the scheduler with interrupts still off. PRT outranks ASCI, so that walk can miss a serial byte. The port also enables a timer task, eight priorities, stream buffers, and event groups.
+
+This nucleus keeps the register image and adds `BBR` and `I`. The tick clears PRT0, maps the system bank, and sets `in_kernel` before it enables interrupts. The ready-list walk then runs with interrupts on. An interrupt in that walk takes the kernel-mode entry and does not store a task stack. There are four priority bands. There is no budget and no period.
+
+MP/M II is the client model. One resident system serves many banks. A console is not a memory bank. MP/M II is not a second dispatcher. An XIOS, if one is built, is a client on this nucleus. MP/M II wants about 13 KB to 16 KB of common memory. This machine keeps `CBAR` at `0xF0`, so common memory is 4 KB. MP/M II stays reserved until a later common size is chosen.
+
+The shape is a small trusted nucleus and a set of servers. The nucleus owns the switch, the interrupt entry, the two `out0 (BBR)` sequences, and the ready-list decision. The disk server owns the filesystem. The CP/M personality owns the COM file view. A client reaches a server by a short handoff. The Z180 has no user mode and no MPU. The nucleus does not claim isolation it cannot enforce.

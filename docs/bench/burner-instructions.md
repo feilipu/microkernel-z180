@@ -1,6 +1,6 @@
 # Burning the SC131 ROM
 
-This file is the procedure for `rom/sc131.bin`. Reset of that file is the smoke image. It is not the shell, and it is not the image in U1. Those two are `docs/architecture/monitor.md`.
+This file is the procedure for `rom/sc131.bin`. Reset of that file is the smoke image. It is not the shell. The shell is the image in U1. `flash` programs it. Both are `docs/architecture/monitor.md`.
 
 Program a 524288-byte image onto a socketed DIL `SST39SF040`. Device address 0 is byte 0 of the file. The part is 512K x 8, physical `0x00000`–`0x7FFFF` (`docs/design/microkernel-z180-design.md:377`). Offsets inside `rom/sc131.bin` are `docs/rom/rom-layout.md`.
 
@@ -65,7 +65,7 @@ On the host, before you erase anything, the file you are about to write must be 
 sha256sum rom/sc131.bin
 ```
 
-The digest is `aab815172163e18078c2e0dac09e1e2340d2b77cdd358f144023f6011b1a1205` (`docs/rom/rom-layout.md`). A different digest is a different file. Do not burn it under this procedure unless you are on the two-wait fallback below and you just built that file yourself.
+The digest is `d3a63d69fec458e647b80e07d32fc86c74cff930eca02fb61589a5b8b51c99e5` (`docs/rom/rom-layout.md`). A different digest is a different file. Do not burn it under this procedure unless you are on the two-wait fallback below and you just built that file yourself.
 
 ## What a bad burn looks like
 

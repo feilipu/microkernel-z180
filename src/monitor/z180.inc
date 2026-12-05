@@ -40,8 +40,17 @@ defc SD_CS_ON           = 0x08
 defc SD_TICKS_4S        = 1024
 defc SD_TICKS_1S        = 256
 
-; YAZ180 yash keeps bank 0 as the shell. RAM banks are 1..7.
+; The shell is bank 0. RAM banks are 1..7.
 ; BBR 0xF0 is the common-area page when CBR is 0xF0, so it is not a
 ; CP/M bank. Bank 7 uses the system RAM page instead.
 defc BANK_MAX           = 7
 defc BBR_NONE           = 0x00
+
+; Orange LED on external port 0x0E bit 2 (LED_PORT / LED_BIT in the
+; boot register block). The bit is active low: 0 is on, LED_BIT is off.
+; The 256 Hz tick applies the mode. HOLD is the shell. BANK is a guest.
+; SLOW toggles every 32 ticks (disk read). FAST toggles every 8 (disk write).
+defc LED_HOLD           = 0
+defc LED_BANK           = 1
+defc LED_SLOW           = 2
+defc LED_FAST           = 3
