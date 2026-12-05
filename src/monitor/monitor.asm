@@ -150,11 +150,11 @@ s_help_head:
         defm "  rmb n - clear warm lock n", 10
         defm "  md n hhhh - dump 16 bytes from bank n", 10
         defm "  disk - show card sectors and bytes", 10
-        defm "  cd [name] - working directory, no name returns to the root", 10
+        defm "  cd [path] - working directory, . is here and .. is the parent", 10
         defm "  pwd - print the working directory", 10
-        defm "  ls [pattern] - list the working directory, * and ? match", 10
+        defm "  ls [path] - list a directory, * and ? match a pattern", 10
         defm "  cpm - mount A-P on the next free bank and enter", 10
-        defm "  cpm name [n] - mount that directory on bank n, or the next free bank", 10
+        defm "  cpm path [n] - mount that directory, . is here and .. is the parent", 10
         defm "  cpm n - enter bank n with its saved drives", 10
         defm "  format yes - cold-format SD as MBR FAT32", 10
         defm "  mkcpm name - make CP/M drive tree name/A-P", 10
@@ -192,8 +192,14 @@ s_warm:
         defm "warm bank ", 0
 s_nobank:
         defm "no bank", 10, 0
-s_dir:
-        defm " dir", 10, 0
+s_lsf:
+        defm " File(s), ", 0
+s_lst:
+        defm " bytes total", 10, 0
+s_lsd:
+        defm " Dir(s), ", 0
+s_lsfr:
+        defm " bytes free", 10, 0
 s_nofile:
         defm "no file", 10, 0
 s_fmt:
@@ -1047,76 +1053,39 @@ do_disk:
         jp disk_show
 
 ; do_cd. cd command. No name returns to the volume root.
-; A dot alone does nothing. Two dots enter the parent.
-; A cluster below 2 means the root. Call. line holds the text.
-; Return. cwd_clus updated, or no file.
+; A path may contain /. . is here. .. is the parent.
+; cd ../.. climbs two levels. A failed step leaves the directory unchanged.
+; Call. line holds the text. Return. cwd updated, or no file.
 do_cd:
 
         ld hl, line
         call next_tok
         jr nc, cd_root
-        ld a, (hl)
-        cp '.'
-        jr nz, cd_name
-        inc hl
-        ld a, (hl)
-        or a
-        ret z
-        cp ' '
-        ret z
-        cp '.'
-        jp nz, do_need
-        inc hl
-        ld a, (hl)
-        or a
-        jr z, cd_up
-        cp ' '
-        jp nz, do_need
-; cd_up. Parent. The root has no parent.
-cd_up:
-
-        ld hl, cwd_clus
-        ld a, (hl)
-        inc hl
-        or (hl)
-        inc hl
-        or (hl)
-        inc hl
-        or (hl)
-        ret z
-        ld hl, name11
-        ld (hl), '.'
-        inc hl
-        ld (hl), '.'
-        inc hl
-        ld b, 9
-        ld a, 0x20
-cd_pad:
-
-        ld (hl), a
-        inc hl
-        djnz cd_pad
         call ensure_vol
         jp nc, fmt_nd
-        ld a, LED_SLOW
-        call led_enter
-        call dir_use_cwd
-        call dir_find
-        jp nc, cd_miss
-        ld hl, cwd_clus
-        call ent_clus
-        ld hl, cwd_clus
-        call clus_ge2
-        jr nc, cd_top
-        call path_pop
+        push hl
+        call path_save
+        pop hl
+        call path_go
+        jr c, cd_ok
+        push af
+        call path_restore
+        pop af
+        ret nz
+        ld hl, s_nofile
+        jp put_str
+cd_ok:
+
         ret
-; cd_top. Parent is the root. The path is cleared.
+; cd_top. Parent is the root. The path is cleared. Carry set.
 cd_top:
 
         xor a
         ld (cwd_depth), a
         ld hl, cwd_clus
-        jp u32_zero
+        call u32_zero
+        scf
+        ret
 ; cd_root. Volume root. cwd_clus 0 selects it.
 cd_root:
 
@@ -1124,27 +1093,6 @@ cd_root:
         ld (cwd_depth), a
         ld hl, cwd_clus
         jp u32_zero
-; cd_name. Enter one directory in the working directory.
-cd_name:
-
-        ex de, hl
-        call name_pack
-        jp nc, do_need
-        call ensure_vol
-        jp nc, fmt_nd
-        ld a, LED_SLOW
-        call led_enter
-        call dir_use_cwd
-        call dir_find
-        jr nc, cd_miss
-        ld a, (dirent+11)
-        and 0x10
-        jr z, cd_miss
-        ld a, (cwd_depth)
-        cp 8
-        jr c, cd_enter
-        ld hl, s_full
-        jp put_str
 ; cd_enter. The name fits. Store the cluster and the path component.
 cd_enter:
 
@@ -1152,11 +1100,204 @@ cd_enter:
         call ent_clus
         call path_push
         ret
-; cd_miss. The name is not a directory here.
-cd_miss:
 
-        ld hl, s_nofile
-        jp put_str
+; path_save. Copy the working directory into xm_pkt. 93 bytes.
+; Call. Shell. Return. Saved. Clobber. AF, BC, DE, HL.
+path_save:
+
+        ld hl, cwd_clus
+        ld de, xm_pkt
+        ld bc, 93
+        ldir
+        ret
+; path_restore. Copy xm_pkt back over the working directory.
+; Call. path_save has run. Return. Restored. Clobber. AF, BC, DE, HL.
+path_restore:
+
+        ld hl, xm_pkt
+        ld de, cwd_clus
+        ld bc, 93
+        ldir
+        ret
+; path_go. Walk a path into the working directory.
+; . stays. .. climbs one level. / starts at the root.
+; Call. HL at the token. Volume mounted. Return. Carry set and HL at
+; the stopper. NC and A = 0 when a step is missing. NC and A = 1 when
+; the path is full; that line is already printed.
+path_go:
+
+        ld a, (hl)
+        cp '/'
+        jr nz, pg_loop
+        push hl
+        call pg_root
+        pop hl
+        inc hl
+pg_loop:
+
+        ld a, (hl)
+        cp '/'
+        jr nz, pg_tok
+        inc hl
+        jr pg_loop
+pg_tok:
+
+        or a
+        jr z, pg_ok
+        cp ' '
+        jr z, pg_ok
+        cp '.'
+        jr nz, pg_name
+        inc hl
+        ld a, (hl)
+        cp '.'
+        jr z, pg_pp
+        cp '/'
+        jr z, pg_loop
+        or a
+        jr z, pg_ok
+        cp ' '
+        jr z, pg_ok
+        dec hl
+        jr pg_name
+pg_pp:
+
+        inc hl
+        ld a, (hl)
+        cp '/'
+        jr z, pg_up
+        or a
+        jr z, pg_up
+        cp ' '
+        jr z, pg_up
+        xor a
+        ret
+pg_up:
+
+        push hl
+        call path_up
+        pop hl
+        ret nc
+        jr pg_loop
+pg_name:
+
+        call path_down
+        ret nc
+        jr pg_loop
+pg_ok:
+
+        scf
+        ret
+pg_root:
+
+        xor a
+        ld (cwd_depth), a
+        ld hl, cwd_clus
+        jp u32_zero
+; path_up. One parent. The root stays the root.
+; Call. Volume mounted. Return. Carry set. Clobber. AF, BC, DE, HL.
+path_up:
+
+        ld hl, cwd_clus
+        ld a, (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        jr nz, pu_go
+        scf
+        ret
+pu_go:
+
+        ld hl, name11
+        ld (hl), '.'
+        inc hl
+        ld (hl), '.'
+        inc hl
+        ld b, 9
+        ld a, 0x20
+pu_pad:
+
+        ld (hl), a
+        inc hl
+        djnz pu_pad
+        call dir_use_cwd
+        call dir_find
+        jr c, pu_hit
+        xor a
+        ret
+pu_hit:
+
+        ld hl, cwd_clus
+        call ent_clus
+        ld hl, cwd_clus
+        call clus_ge2
+        jr c, pu_pop
+        jp cd_top
+pu_pop:
+
+        call path_pop
+        scf
+        ret
+; path_down. Enter one name. HL returns on the stopper.
+; Call. HL at the name. Return. Carry set on a directory.
+; Clobber. AF, BC, DE.
+path_down:
+
+        ld a, (cwd_depth)
+        cp 8
+        jr c, pd_room
+        ld hl, s_full
+        call put_str
+        ld a, 1
+        or a
+        ret
+pd_room:
+
+        push hl
+pd_scan:
+
+        ld a, (hl)
+        or a
+        jr z, pd_cut
+        cp ' '
+        jr z, pd_cut
+        cp '/'
+        jr z, pd_cut
+        inc hl
+        jr pd_scan
+pd_cut:
+
+        ld c, a
+        ld (hl), 0
+        pop de
+        push hl
+        push bc
+        call name_pack
+        pop bc
+        pop hl
+        ld (hl), c
+        jr nc, pd_bad
+        push hl
+        call dir_use_cwd
+        call dir_find
+        jr nc, pd_pop
+        ld a, (dirent+11)
+        and 0x10
+        jr z, pd_pop
+        call cd_enter
+        pop hl
+        scf
+        ret
+pd_pop:
+
+        pop hl
+pd_bad:
+
+        xor a
+        ret
 
 ; path_push. Append name11 to the working path. Depth is below 8.
 ; Call. name11 packed. Return. Stored. Clobber. AF, BC, DE, HL.
@@ -1263,15 +1404,46 @@ pwn_sk:
         add hl, de
         ret
 
-; do_ls. ls command. Lists the working directory.
-; No pattern matches every name. * fills the rest of a field.
+; do_ls. ls command. Lists a directory.
+; No token lists the working directory. . and .. and a slash are a path.
+; The shell lists every name there, then restores the working directory.
+; Any other token is a pattern. * fills the rest of a field.
 ; A star with no dot also fills the extension. ? matches one byte.
 ; Call. line holds the text. Return. Printed, or no file.
 do_ls:
 
         ld hl, line
         call next_tok
-        jr nc, yls_all
+        jp nc, yls_all
+        call ls_ispath
+        jr nc, ls_pat
+        push hl
+        call next_tok
+        jr nc, ls_one
+        pop hl
+        jp do_need
+ls_one:
+
+        pop hl
+        call ensure_vol
+        jp nc, fmt_nd
+        push hl
+        call path_save
+        pop hl
+        call path_go
+        jr nc, ls_bad
+        call yls_all
+        jp path_restore
+ls_bad:
+
+        push af
+        call path_restore
+        pop af
+        ret nz
+        ld hl, s_nofile
+        jp put_str
+ls_pat:
+
         ex de, hl
         call wild_pack
         jp nc, do_need
@@ -1279,6 +1451,63 @@ do_ls:
         call next_tok
         jp c, do_need
         jr yls_go
+; ls_ispath. Carry when the token is a directory path.
+; . and .. are paths. A slash anywhere in the token is a path.
+; Call. HL at the token. Return. HL unchanged. Carry set for a path.
+ls_ispath:
+
+        push hl
+        ld a, (hl)
+        cp '/'
+        jr z, lip_y
+        cp '.'
+        jr nz, lip_sc
+        inc hl
+        ld a, (hl)
+        cp '.'
+        jr z, lip_dd
+        or a
+        jr z, lip_y
+        cp ' '
+        jr z, lip_y
+        cp '/'
+        jr z, lip_y
+        jr lip_sc
+lip_dd:
+
+        inc hl
+        ld a, (hl)
+        cp '/'
+        jr z, lip_y
+        or a
+        jr z, lip_y
+        cp ' '
+        jr z, lip_y
+lip_sc:
+
+        pop hl
+        push hl
+lip_s2:
+
+        ld a, (hl)
+        or a
+        jr z, lip_n
+        cp ' '
+        jr z, lip_n
+        cp '/'
+        jr z, lip_y
+        inc hl
+        jr lip_s2
+lip_y:
+
+        pop hl
+        scf
+        ret
+lip_n:
+
+        pop hl
+        or a
+        ret
 ; yls_all. No pattern. Eleven question marks match every name.
 yls_all:
 
@@ -1301,6 +1530,10 @@ yls_go:
         call dir_use_cwd
         xor a
         ld (ls_any), a
+        ld hl, mk_parent
+        call u32_zero
+        ld hl, mk_dotpar
+        call u32_zero
         ld hl, 0
         ld (dir_i), hl
 ; yls_lp. One directory entry.
@@ -1312,8 +1545,6 @@ yls_lp:
         or a
         jr z, yls_end
         cp 0xE5
-        jr z, yls_nx
-        cp '.'
         jr z, yls_nx
         ld a, (dirent+11)
         and 0x0F
@@ -1336,14 +1567,43 @@ yls_nx:
         ld a, h
         cp 16
         jr c, yls_lp
-; yls_end. No match prints no file.
+; yls_end. A match prints the footer. No match prints no file.
 yls_end:
 
         ld a, (ls_any)
         or a
-        ret nz
+        jr z, yls_none
+        ld hl, (mk_dotpar)
+        call yls_u16
+        ld hl, s_lsf
+        call put_str
+        ld de, mk_parent
+        call put_u32
+        ld hl, s_lst
+        call put_str
+        ld hl, (mk_dotpar+2)
+        call yls_u16
+        ld hl, s_lsd
+        call put_str
+        call fat_free
+        call ff_print
+        ld hl, s_lsfr
+        jp put_str
+yls_none:
+
         ld hl, s_nofile
         jp put_str
+; yls_u16. Print the word in HL. Call. HL holds the count. Return. Printed.
+yls_u16:
+
+        ld (dec_num), hl
+        xor a
+        ld (dec_num+2), a
+        ld (dec_num+3), a
+        ld (dec_num+4), a
+        ld (dec_num+5), a
+        ld c, 5
+        jp put_dec_n
 
 ; yls_match. Compare dirent with name11. ? matches one byte.
 ; Return. Z on a match. Clobber. AF, BC, DE, HL.
@@ -1369,26 +1629,198 @@ ylm_ok:
         xor a
         ret
 
-; yls_show. Print the name and the size, or dir for a directory.
+; yls_show. Print attributes, size, and the 8.3 name.
+; D R H S A, or a dash when that bit is clear. Then the size and the name.
+; A directory still prints its size. Only a file adds to the byte total.
 ; Call. dirent staged. Return. Printed. Clobber. AF, BC, DE, HL.
 yls_show:
 
-        ld hl, dirent
-        call pw_name
         ld a, (dirent+11)
-        and 0x10
-        jr z, yls_sz
-        ld hl, s_dir
-        jp put_str
-; yls_sz. File size. Four bytes, printed as decimal.
-yls_sz:
-
+        ld c, a
+        ld b, 'D'
+        bit 4, a
+        call yls_bit
+        ld a, c
+        ld b, 'R'
+        bit 0, a
+        call yls_bit
+        ld a, c
+        ld b, 'H'
+        bit 1, a
+        call yls_bit
+        ld a, c
+        ld b, 'S'
+        bit 2, a
+        call yls_bit
+        ld a, c
+        ld b, 'A'
+        bit 5, a
+        call yls_bit
         ld a, ' '
         call putc
         ld de, dirent+28
         call put_u32
+        ld a, ' '
+        call putc
+        ld a, ' '
+        call putc
+        ld hl, dirent
+        call pw_name
         ld a, 10
+        call putc
+        ld a, (dirent+11)
+        and 0x10
+        jr nz, yls_dir
+        ld hl, mk_parent
+        ld de, dirent+28
+        call u32_add
+        ld hl, (mk_dotpar)
+        inc hl
+        ld (mk_dotpar), hl
+        ret
+yls_dir:
+
+        ld hl, (mk_dotpar+2)
+        inc hl
+        ld (mk_dotpar+2), hl
+        ret
+; yls_bit. Print B when Z is clear, else a dash. putc keeps C.
+; Call. Z from the attribute bit. B holds the letter. Return. Printed.
+yls_bit:
+
+        jr nz, yb_on
+        ld a, '-'
         jp putc
+yb_on:
+
+        ld a, b
+        jp putc
+; fat_free. Count free clusters into ls_free. One sector holds 128 links.
+; The scan stops after nclst+2 entries. Entries 0 and 1 are not free.
+; Call. Volume mounted. Return. ls_free valid when ls_fok is set.
+; Clobber. AF, BC, DE, HL, work, lba, secbuf.
+fat_free:
+
+        ld a, (ls_fok)
+        or a
+        ret nz
+        ld hl, ls_free
+        call u32_zero
+        ld hl, work
+        ld de, nclst
+        call u32_copy
+        ld hl, work
+        ld de, const2
+        call u32_add
+        ld hl, lba
+        ld de, fatbase
+        call u32_copy
+ff_sec:
+
+        ld hl, work
+        ld a, (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        jr z, ff_ok
+        call sd_read
+        jr nc, ff_fail
+        ld hl, secbuf
+        ld b, 128
+ff_ent:
+
+        push hl
+        ld hl, work
+        ld a, (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        pop hl
+        jr z, ff_ok
+        ld a, (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        inc hl
+        jr nz, ff_nz
+        push hl
+        ld hl, ls_free
+        call u32_inc
+        pop hl
+ff_nz:
+
+        push hl
+        ld hl, work
+        call u32_dec
+        pop hl
+        djnz ff_ent
+        ld hl, lba
+        call u32_inc
+        jr ff_sec
+ff_fail:
+
+        ld hl, ls_free
+        jp u32_zero
+ff_ok:
+
+        ld a, 1
+        ld (ls_fok), a
+        ret
+; ff_print. Print free bytes. Clusters times sectors per cluster times 512.
+; Call. ls_free set. Return. Printed. Clobber. AF, BC, DE, HL.
+ff_print:
+
+        ld hl, dec_num
+        ld de, ls_free
+        ld b, 4
+ff_c:
+
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        djnz ff_c
+        xor a
+        ld (hl), a
+        inc hl
+        ld (hl), a
+        ld b, 9
+        ld a, (vol_csize)
+        or a
+        jr z, ff_sh
+ff_cs:
+
+        srl a
+        jr z, ff_sh
+        inc b
+        jr ff_cs
+ff_sh:
+
+        push bc
+        ld hl, dec_num
+        or a
+        ld c, 6
+ff_b:
+
+        ld a, (hl)
+        rla
+        ld (hl), a
+        inc hl
+        dec c
+        jr nz, ff_b
+        pop bc
+        djnz ff_sh
+        ld c, 13
+        jp put_dec_n
 
 ; wild_pack. Pack a pattern into name11. DE names the token.
 ; Carry set when it fits. Call. DE set. Return. DE past the token.
@@ -1567,7 +1999,7 @@ do_cpm:
 
         ld hl, line
         call next_tok
-        jr nc, cpm_free
+        jp nc, cpm_free
         ld a, (hl)
         cp '0'
         jr c, cpm_dir
@@ -1581,49 +2013,86 @@ do_cpm:
         call next_tok
         jp c, do_need
         jp cpm_old
-; cpm_dir. Directory name, then an optional bank.
+; cpm_dir. A path, then an optional bank. . is here. .. is the parent.
+; The bank is read before the walk. A bad bank does not mount.
+; The walk does not keep the user's working directory.
 cpm_dir:
 
-        ex de, hl
-        call name_pack
-        jp nc, do_need
-        ex de, hl
+        push hl
         call next_tok
-        jr nc, cpm_new
+        jr nc, cpm_nobank
         call parse_bank
-        jp nc, do_b0
+        jr nc, cpm_badb
         ld (cpm_bank), a
         ld a, c
         ld (cpm_bbr), a
         call next_tok
-        jp c, do_need
+        jr c, cpm_need3
+        pop hl
+        call cpm_walk
+        ret nc
         call cpm_cold
         ret nc
-        jr cpm_named
+        jp cpm_go
+cpm_need3:
+
+        pop hl
+        jp do_need
+cpm_badb:
+
+        pop hl
+        jp do_b0
+cpm_nobank:
+
+        pop hl
+        call cpm_walk
+        ret nc
+        jp cpm_new
+; cpm_walk. Enter the path, keep its cluster, restore the working directory.
+; Call. HL at the path. Return. Carry set and dir_clus staged.
+; A failure is already printed. Clobber. AF, BC, DE, HL.
+cpm_walk:
+
+        call ensure_vol
+        jr c, cw_go
+        ld hl, s_nodisk
+        call put_str
+        or a
+        ret
+cw_go:
+
+        push hl
+        call path_save
+        pop hl
+        call path_go
+        jr nc, cw_bad
+        ld hl, dir_clus
+        ld de, cwd_clus
+        call u32_copy
+        call path_restore
+        scf
+        ret
+cw_bad:
+
+        push af
+        call path_restore
+        pop af
+        ret nz
+        ld hl, s_nofile
+        call put_str
+        or a
+        ret
 ; cpm_free. No token. Take the next free bank for the working directory.
 cpm_free:
 
         call cpm_alloc
         jp nc, cpm_nob
         jr cpm_cwd
-; cpm_new. Name and no bank. Take the next free bank, then mount the name.
+; cpm_new. Path and no bank. Take the next free bank, then mount the path.
 cpm_new:
 
         call cpm_alloc
         jp nc, cpm_nob
-; cpm_named. The name must be a directory. Its cluster is the parent.
-cpm_named:
-
-        call ensure_vol
-        jp nc, fmt_nd
-        call dir_use_cwd
-        call dir_find
-        jp nc, cpm_miss
-        ld a, (dirent+11)
-        and 0x10
-        jp z, cpm_miss
-        ld hl, dir_clus
-        call ent_clus
         jr cpm_go
 ; cpm_cwd. Mount the letter directories of the working directory.
 cpm_cwd:
@@ -1642,6 +2111,8 @@ cpm_go:
 ; cpm_enter. Report the bank, then warm reboot. ccp_warm copies the CCP.
 cpm_enter:
 
+        xor a
+        ld (ls_fok), a
         ld hl, s_bnk
         call put_str
         ld a, (cpm_bank)
@@ -2720,6 +3191,8 @@ fm_r:
         ld hl, rootclus
         ld de, const2
         call u32_copy
+        xor a
+        ld (ls_fok), a
         ld a, 1
         ld (vol_ok), a
         scf
@@ -3194,6 +3667,7 @@ mon_break:
         xor a
         out0 (STAT0), a
         out0 (BBR), a
+        ld (ls_fok), a
         ld sp, STACK_TOP
         ld hl, lck_tab
         ld de, lck_tab+1
@@ -3387,6 +3861,8 @@ cwd_depth:      defb 0
 cwd_path:       defs 88
 cpm_have:       defs 8
 ls_any:         defb 0
+ls_fok:         defb 0
+ls_free:        defs 4
 dir_clus:       defs 4
 rootclus:       defs 4
 dir_sec:        defw 0

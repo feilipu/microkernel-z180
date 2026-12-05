@@ -6,8 +6,8 @@ Three images are easy to mix up.
 
 | What | Where | Reset does |
 | --- | --- | --- |
-| Shell file | `build/images/monitor/monitor.bin`, 65536 bytes, sha256 `e6564ac27aa01ff955d6e43f4e9189f0f0939f16b6092dad6b252814867c95f0`. `flash` writes this file into U1. | `SC131 yash`, then `>`. |
-| Socket shell | `build/images/monitor/sc131-yash.bin`, 524288 bytes, sha256 `1d98a351349f4ca130cccfa1bd219618dab08f392ad85f19916d230cd0a25118`. | Same banner. Bytes from `0x10000` come from `rom/sc131.bin`. |
+| Shell file | `build/images/monitor/monitor.bin`, 65536 bytes, sha256 `7f7c2927a5c3bf4ae8a80db8315e2efbc731f16a97055094b5cb33844b1c15cc`. `flash` writes this file into U1. | `SC131 yash`, then `>`. |
+| Socket shell | `build/images/monitor/sc131-yash.bin`, 524288 bytes, sha256 `5148719a74ed81920bed52e515a8f8347053c6e923d6a94378d050862f0eb5b4`. | Same banner. Bytes from `0x10000` come from `rom/sc131.bin`. |
 | Committed ROM | `rom/sc131.bin`, sha256 `d3a63d69fec458e647b80e07d32fc86c74cff930eca02fb61589a5b8b51c99e5` | The smoke image. It halts. It does not enter the shell (`docs/rom/rom-layout.md`). |
 
 The shell image is the 64 KB monitor at address 0.
@@ -67,14 +67,14 @@ A byte with no section stays `0x00`.
 | Section | Head | Tail | Contents |
 | --- | --- | --- | --- |
 | `code_boot` | `0x0000` | `0x0085` | Reset stub. `mon_done` and `fl_reset` stay in this sector. |
-| `code_shell` | `0x1000` | `0x4504` | Shell, FAT, and the disk path. |
+| `code_shell` | `0x1000` | `0x4802` | Shell, FAT, and the disk path. |
 | `rodata_lib` | `0xE000` | `0xE9BE` | CCP at `0xE000`. BDOS at `0xE820`. |
-| `code_common` | `0xF000` | `0xFEE8` | Bank gate, console, and the flash program. |
+| `code_common` | `0xF000` | `0xFEF0` | Bank gate, console, and the flash program. |
 | `code_vectors` | `0xFFE0` | `0xFFF2` | Nine interrupt words. Same sector as common. |
 
 These tails are the shell file in the first table.
-Shell code ends at `0x4504`.
-Bytes from `0x4504` to `0xDFFF` are `0x00`.
+Shell code ends at `0x4802`.
+Bytes from `0x4802` to `0xDFFF` are `0x00`.
 
 `parse_bank` accepts one digit from 1 to 7.
 The token `0` returns carry clear and A holds 0.
@@ -107,13 +107,13 @@ The prompt is LF, `>`, space. The names are the commands in the table below.
 | Command | What it does |
 | --- | --- |
 | `rmb n` | Clear the warm lock. Prints `Deleted Bank: n`. The saved drives for that bank stay. |
-| `cd [name]` | Set the working directory. No name returns to the volume root. `cd ..` enters the parent. `cd .` makes no change. |
+| `cd [path]` | Set the working directory. No name returns to the volume root. `.` is the current directory. `..` is the parent. A slash separates components. `cd ../..` climbs two levels. A failed step leaves the directory unchanged. |
 | `pwd` | Print the working directory. The root prints `/`. A child prints `/NAME`. |
-| `ls [pattern]` | List the working directory. Each file prints its size in bytes. A directory prints `dir`. No pattern lists every name. `*` fills the rest of a field, and a star with no dot also fills the extension. `?` matches one character. No match prints `no file`. |
+| `ls [path]` | List a directory. No token lists the working directory. `.`, `..`, and a slash select a directory, then list every name. Any other token is a pattern. Each line prints the attribute marks, the size, and the name. A dash replaces a clear mark. A match prints the file count, the byte total, the directory count, and the free bytes. No match prints `no file`. |
 | `md n hex` | Print 16 bytes from the bank. |
 | `disk` | Show card sectors and bytes. Mount a FAT32 volume when the FAT size is not zero. |
 | `cpm` | Mount `A` through `P` of the working directory on the next free bank and enter the CCP. The shell prints `Bank N`. When every bank already has drives, the shell prints `no bank`. |
-| `cpm name [n]` | Mount that directory on bank `n`, or on the next free bank when `n` is absent. A warm bank prints `warm bank N` and keeps its drives. `rmb n` clears the warm lock so a later `cpm name n` can replace the drives. A missing `A` prints `A: not mounted`. |
+| `cpm path [n]` | Mount that directory on bank `n`, or on the next free bank when `n` is absent. `.` is the working directory. `..` is the parent. A warm bank prints `warm bank N` and keeps its drives. `rmb n` clears the warm lock so a later mount can replace the drives. A missing `A` prints `A: not mounted`. |
 | `cpm n` | Enter bank `n` with its saved drives. The shell prints `Bank N`. A cleared warm lock is set again. A bank that has never mounted prints `no drives`. |
 | `format yes` | Cold-format the SD card as one MBR FAT32 partition of type `0x0C`. A protective MBR demands a retyped `yes` before any write. Any other second token prints usage and does not write. |
 | `xget name` | Receive one file into the working directory, XMODEM-128 checksum. A name may contain digits. |
@@ -315,17 +315,21 @@ That byte still belongs to the counted sector.
 With no offset, the command compares sector 0 before `yes` and leaves it out of `N`.
 
 This image holds code in six sectors above sector 0.
-The shell uses `0x1000` through `0x4000`.
+The shell uses `0x1000` through `0x4802`.
+That span occupies four sectors.
 The CCP uses `0xE000`.
 Common code and the vectors share `0xF000`.
 The zero gap is nine sectors, `0x5000` through `0xDFFF`.
 
-Programming this file onto a chip that already holds this stub, this gap, and this CCP changes five sectors.
-The four shell sectors change with the shell.
-The common sector changes because it stores shell addresses.
-`bd_gate` at `0xF09F` calls `bd_rom` at `0x38D0`.
-Five full sectors are 20480 bytes.
-The last flash of this file printed `Programmed 20480 bytes`.
+Programming this file onto the previous shell changed those six sectors.
+The four shell sectors changed with the shell.
+The CCP sector changed because it stores common-RAM addresses.
+The common sector changed because it stores shell addresses.
+`bd_gate` at `0xF09F` calls `bd_rom` at `0x3BCA`.
+
+Six full sectors are 24576 bytes.
+This image programmed 24576 bytes.
+Sector 0 matched, so the command did not print `sector 0 kept`.
 
 The program loop runs in common RAM.
 Common RAM is the SRAM copy at physical `0xFF000`.
@@ -399,15 +403,13 @@ Hi-Tech `C -V -IH: I:HELLO.C` stops after the line `0:P1`. The command file `$$E
 
 A user number other than 0 is not found. `OPTIM.COM` is not on the compiler drive, so the run does not pass `-O`.
 
-Common RAM ends near `0xFEE8`. Do not add lock slots without a new measurement of that tail.
+DIR on bank 1 lists the files. SD reports each size as 0k and free space as 0k. SURVEY reports 0K bytes in 0 files, and 0K bytes remaining, on drives A through H. DMAP with no drive prints its usage text. The shell banner then returns. This image does not repair that report.
 
-`cd` accepts one name, `.`, or `..`. A slash in the name prints `yash: expected argument`. `cd ../b` from `/SYS/A` does not enter `B`. The two commands `cd ..` and `cd b` do enter `B`. This image does not repair that path.
-
-`cpm . 1` prints `yash: expected argument`. `.` is not a directory name. After `cd SYS` the working directory is `/SYS`. `cpm . 1` must mount that directory on bank 1. `cpm SYS 1` from `/` does that mount. This image does not repair the dot form.
+Common RAM ends at `0xFEF0`. Do not add lock slots without a new measurement of that tail.
 
 ## Proof
 
-`tests/shell/monitor/check.sh` assembles the image, runs it under `z88dk-ticks` to `mon_done`, and checks the transcript and the card dump. The scripted card carries a protective MBR, so `format yes` runs the gate four times: an empty retype aborts, a mistyped retype aborts, a retyped `yes` formats, and the next plain run finds that MBR and formats without asking. The model dumps the card at the last refusal; that dump must still show the protective MBR at LBA 0, the `EFI PART` header at LBA 1, and none of the format's boot or FAT sectors written. The card then receives `HELLO.COM`, receives `SPIN.COM`, replaces `HELLO.COM`, and receives `RET.COM` (`C9`, return). `mkcpm SYS` builds the drive tree. The shell enters `SYS`, `P`, the parent, and `A`, and `pwd` prints those paths. It receives `MD5.COM` in `A`. `ls` prints `MD5.COM 128`.
+`tests/shell/monitor/check.sh` assembles the image, runs it under `z88dk-ticks` to `mon_done`, and checks the transcript and the card dump. The scripted card carries a protective MBR, so `format yes` runs the gate four times: an empty retype aborts, a mistyped retype aborts, a retyped `yes` formats, and the next plain run finds that MBR and formats without asking. The model dumps the card at the last refusal; that dump must still show the protective MBR at LBA 0, the `EFI PART` header at LBA 1, and none of the format's boot or FAT sectors written. The card then receives `HELLO.COM`, receives `SPIN.COM`, replaces `HELLO.COM`, and receives `RET.COM` (`C9`, return). `mkcpm SYS` builds the drive tree. The shell enters `SYS`, `P`, the parent, and `A`, and `pwd` prints those paths. It receives `MD5.COM` in `A`. `ls` prints `----A 128  MD5.COM`. `cd ../..` returns to `/`. `cd /SYS/B` enters `B`. `cd ../a` returns to `A`. From `/SYS`, `cpm . 1` prints `warm bank 1` after that bank already has drives.
 
 `cpm SYS 1` mounts drives `A` through `P` in bank 1 and enters the CCP.
 The CCP selects `B:` and runs `MD5`.

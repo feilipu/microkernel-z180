@@ -435,6 +435,7 @@ sd_init:
         xor a
         ld (card_ok), a
         ld (vol_ok), a
+        ld (ls_fok), a
         ld l, CNTR_SS_DIV_160
         call sd_clock
         call sd_cs_off
@@ -823,6 +824,52 @@ vm_add:
         ld hl, rootlba
         ld de, work
         call u32_add
+        ld hl, nclst
+        ld de, secbuf+32
+        call u32_copy
+        ld a, (nclst)
+        ld hl, nclst+1
+        or (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        jr z, vm_set
+        ld hl, work
+        call u32_zero
+        ld hl, (vol_res)
+        ld (work), hl
+        ld hl, nclst
+        ld de, work
+        call u32_sub
+        ld a, (vol_nfats)
+vm_nf:
+
+        or a
+        jr z, vm_div
+        push af
+        ld hl, nclst
+        ld de, fatsz
+        call u32_sub
+        pop af
+        dec a
+        jr vm_nf
+vm_div:
+
+        ld a, (vol_csize)
+vm_cs:
+
+        srl a
+        jr z, vm_set
+        push af
+        ld hl, nclst
+        call u32_shr1
+        pop af
+        jr vm_cs
+vm_set:
+
+        xor a
+        ld (ls_fok), a
         ld a, 1
         ld (vol_ok), a
 vm_keep:

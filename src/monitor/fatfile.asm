@@ -616,6 +616,8 @@ file_make:
         ld a, (vol_ok)
         or a
         ret z
+        xor a
+        ld (ls_fok), a
         call dir_find
         jr nc, fb_new
         ld hl, dirent+26

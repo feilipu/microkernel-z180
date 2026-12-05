@@ -1,5 +1,7 @@
 # Documentation index
 
+The product is the SC131 shell. It runs CP/M 2.2 in seven RAM banks. `flash` programs the 64 KB image in place. Start with `architecture/monitor.md` and `architecture/targets.md`.
+
 ## Architecture — how the current machine works
 
 - `architecture/targets.md` — the Small Computer Workshop boards, the 36.864 MHz clock, and the disk split.
