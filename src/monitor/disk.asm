@@ -432,10 +432,12 @@ sdr4:
 ; Call. Shell boot. Return. Carry set on an SDHC card. Clobber. AF, BC, HL.
 sd_init:
 
+        call fsi_flush
         xor a
         ld (card_ok), a
         ld (vol_ok), a
         ld (ls_fok), a
+        ld (fsi_dirty), a
         ld l, CNTR_SS_DIV_160
         call sd_clock
         call sd_cs_off
@@ -868,8 +870,12 @@ vm_cs:
         jr vm_cs
 vm_set:
 
+        ld hl, part_lba
+        ld de, lba
+        call u32_copy
         xor a
         ld (ls_fok), a
+        ld (fsi_dirty), a
         ld a, 1
         ld (vol_ok), a
 vm_keep:
@@ -1574,13 +1580,38 @@ fsinfo_store:
         ld (hl), 0x41
         inc hl
         ld (hl), 0x61
+        ld hl, work
+        ld de, nclst
+        call u32_copy
+        ld hl, work
+        call u32_dec
+        jr c, fsi_none
         ld hl, secbuf+488
-        ld b, 8
-        ld a, 0xFF
-fsi_ff:
+        ld de, work
+        ld b, 4
+fsi_cnt:
+        ld a, (de)
         ld (hl), a
         inc hl
-        djnz fsi_ff
+        inc de
+        djnz fsi_cnt
+        jr fsi_nxt
+fsi_none:
+        ld hl, secbuf+488
+        ld b, 4
+        ld a, 0xFF
+fsi_cu:
+        ld (hl), a
+        inc hl
+        djnz fsi_cu
+fsi_nxt:
+        ld hl, secbuf+492
+        ld b, 4
+        ld a, 0xFF
+fsi_nx:
+        ld (hl), a
+        inc hl
+        djnz fsi_nx
         ld a, 0x55
         ld (secbuf+510), a
         ld a, 0xAA
@@ -1840,3 +1871,291 @@ oem_name:   defm "MSDOS5.0"
 vol_name:   defm "SC131MKVOL "
 fat_name:   defm "FAT32   "
 efi_sig:    defm "EFI PART"
+
+; fsi_seed. Read FSI_Free_Count. $FFFFFFFF is unknown.
+; A count above nclst is refused. A kept count sets ls_fok.
+; Call. Volume mounted, part_lba is the volume start.
+; Return. Carry set when ls_free is valid. Clobber. AF, BC, DE, HL, work, lba, secbuf.
+fsi_seed:
+
+        ld a, (vol_ok)
+        or a
+        ret z
+        ld hl, part_lba
+        call lba_load
+        call sd_read
+        ret nc
+        ld hl, (secbuf+48)
+        ld a, h
+        or l
+        ret z
+        ld a, h
+        and l
+        cp 0xFF
+        ret z
+        ld (work), hl
+        xor a
+        ld (work+2), a
+        ld (work+3), a
+        ld hl, lba
+        ld de, part_lba
+        call u32_copy
+        ld hl, lba
+        ld de, work
+        call u32_add
+        call sd_read
+        ret nc
+        call fsi_sig
+        ret nc
+        ld hl, work
+        ld de, secbuf+488
+        call u32_copy
+        ld hl, work
+        ld a, (hl)
+        inc hl
+        and (hl)
+        inc hl
+        and (hl)
+        inc hl
+        and (hl)
+        cp 0xFF
+        ret z
+        ld hl, work
+        ld de, nclst
+        call u32_cmp
+        jr c, fsi_keep
+        ret nz
+fsi_keep:
+
+        ld hl, ls_free
+        ld de, work
+        call u32_copy
+        ld a, 1
+        ld (ls_fok), a
+        xor a
+        ld (fsi_dirty), a
+        scf
+        ret
+
+; fsi_sig. FSInfo signatures. RRaA, rrAa, and 55 AA.
+; Call. Sector in secbuf. Return. Carry set when all three match.
+; Clobber. AF, HL.
+fsi_sig:
+
+        ld hl, secbuf
+        ld a, (hl)
+        cp 0x52
+        jr nz, fsi_no
+        inc hl
+        ld a, (hl)
+        cp 0x52
+        jr nz, fsi_no
+        inc hl
+        ld a, (hl)
+        cp 0x61
+        jr nz, fsi_no
+        inc hl
+        ld a, (hl)
+        cp 0x41
+        jr nz, fsi_no
+        ld hl, secbuf+484
+        ld a, (hl)
+        cp 0x72
+        jr nz, fsi_no
+        inc hl
+        ld a, (hl)
+        cp 0x72
+        jr nz, fsi_no
+        inc hl
+        ld a, (hl)
+        cp 0x41
+        jr nz, fsi_no
+        inc hl
+        ld a, (hl)
+        cp 0x61
+        jr nz, fsi_no
+        ld a, (secbuf+510)
+        cp 0x55
+        jr nz, fsi_no
+        ld a, (secbuf+511)
+        cp 0xAA
+        jr nz, fsi_no
+        scf
+        ret
+fsi_no:
+
+        or a
+        ret
+
+; fsi_one. Patch the free-count field and write that info sector.
+; HL is the sector offset from part_lba. one_byte is 0 to store ls_free,
+; or 1 to store $FFFFFFFF. The next-free field is left as it stands.
+; Call. Offset in HL. Return. Written or skipped. Clobber. AF, DE, HL, work, lba, secbuf.
+fsi_one:
+
+        push bc
+        ld (work), hl
+        xor a
+        ld (work+2), a
+        ld (work+3), a
+        ld hl, lba
+        ld de, part_lba
+        call u32_copy
+        ld hl, lba
+        ld de, work
+        call u32_add
+        call sd_read
+        jr nc, fsi_one_x
+        call fsi_sig
+        jr nc, fsi_one_x
+        ld hl, secbuf+488
+        ld a, (one_byte)
+        or a
+        jr nz, fsi_ffff
+        ld de, ls_free
+        ld b, 4
+fsi_clp:
+
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        djnz fsi_clp
+        jr fsi_one_w
+fsi_ffff:
+
+        ld b, 4
+        ld a, 0xFF
+fsi_flp:
+
+        ld (hl), a
+        inc hl
+        djnz fsi_flp
+fsi_one_w:
+
+        call sd_write
+fsi_one_x:
+
+        pop bc
+        ret
+
+; fsi_commit. Write the free-count field in both info sectors.
+; one_byte selects the stored dword. work is restored.
+; Call. part_lba set. Return. Both copies written, or neither when
+; the boot sector has no info sector. Clobber. AF, BC, DE, HL, lba, secbuf.
+fsi_commit:
+
+        ld hl, (work)
+        push hl
+        ld hl, (work+2)
+        push hl
+        call fsi_cgo
+        pop hl
+        ld (work+2), hl
+        pop hl
+        ld (work), hl
+        ret
+fsi_cgo:
+
+        ld a, (vol_ok)
+        or a
+        ret z
+        ld hl, part_lba
+        call lba_load
+        call sd_read
+        ret nc
+        ld hl, (secbuf+48)
+        ld a, h
+        or l
+        ret z
+        ld a, h
+        and l
+        cp 0xFF
+        ret z
+        push hl
+        ld hl, (secbuf+50)
+        push hl
+        ld hl, 2
+        add hl, sp
+        ld e, (hl)
+        inc hl
+        ld d, (hl)
+        ex de, hl
+        call fsi_one
+        pop hl
+        pop de
+        ld a, h
+        or l
+        ret z
+        ld a, h
+        and l
+        cp 0xFF
+        ret z
+        add hl, de
+        ret c
+        jp fsi_one
+
+; fsi_kill. The on-disk count is now a lie. Write $FFFFFFFF once.
+; Call. Shell. Return. fsi_dirty set. Clobber. AF, BC, DE, HL, lba, secbuf.
+fsi_kill:
+
+        ld a, (fsi_dirty)
+        or a
+        ret nz
+        ld a, 1
+        ld (fsi_dirty), a
+        ld (one_byte), a
+        jp fsi_commit
+
+; fsi_take. One cluster left the free set.
+; A live count is decremented and both info sectors store it.
+; Call. After the FAT link is stored. Return. Count updated.
+; Clobber. AF, BC, DE, HL, lba, secbuf. work is restored.
+fsi_take:
+
+        ld a, (ls_fok)
+        or a
+        jr z, fsi_kill
+        ld hl, ls_free
+        call u32_dec
+        jr nc, fsi_store
+        xor a
+        ld (ls_fok), a
+        ld (fsi_dirty), a
+        jr fsi_kill
+fsi_store:
+
+        xor a
+        ld (one_byte), a
+        ld (fsi_dirty), a
+        jp fsi_commit
+
+; fsi_give. One cluster joined the free set.
+; Call. After the FAT link is cleared. Return. Count updated.
+; Clobber. AF, BC, DE, HL, lba, secbuf. work is restored.
+fsi_give:
+
+        ld a, (ls_fok)
+        or a
+        jr z, fsi_kill
+        ld hl, ls_free
+        call u32_inc
+        jr fsi_store
+
+; fsi_flush. Write ls_free back when the info sector was marked unknown.
+; Call. Shell, card still mounted. Return. Disk matches RAM when the write lands.
+; Clobber. AF, BC, DE, HL, lba, secbuf. work is restored.
+fsi_flush:
+
+        ld a, (ls_fok)
+        or a
+        ret z
+        ld a, (fsi_dirty)
+        or a
+        ret z
+        xor a
+        ld (one_byte), a
+        call fsi_commit
+        xor a
+        ld (fsi_dirty), a
+        ret

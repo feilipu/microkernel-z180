@@ -70,14 +70,14 @@ A byte with no section stays `0x00`.
 | Section | Head | Tail | Contents |
 | --- | --- | --- | --- |
 | `code_boot` | `0x0000` | `0x0085` | Reset stub. `mon_done` and `fl_reset` stay in this sector. |
-| `code_shell` | `0x1000` | `0x489E` | Shell, FAT, and the disk path. |
+| `code_shell` | `0x1000` | `0x4A97` | Shell, FAT, and the disk path. |
 | `rodata_lib` | `0xE000` | `0xE9F4` | CCP at `0xE000`. BDOS at `0xE820`. |
-| `code_common` | `0xF000` | `0xFF28` | Bank gate, console, and the flash program. |
+| `code_common` | `0xF000` | `0xFF26` | Bank gate, console, and the flash program. |
 | `code_vectors` | `0xFFE0` | `0xFFF2` | Nine interrupt words. Same sector as common. |
 
 These tails are the shell file in the first table.
-Shell code ends at `0x489E`.
-Bytes from `0x489E` to `0xDFFF` are `0x00`.
+Shell code ends at `0x4A97`.
+Bytes from `0x4A97` to `0xDFFF` are `0x00`.
 
 `parse_bank` accepts one digit from 1 to 7.
 The token `0` returns carry clear and A holds 0.
@@ -236,6 +236,11 @@ The host proof's card is 67584 sectors and lands on cluster size 1.
 A 16 GB card lands on 64.
 A cluster of 64 sectors needs six shifts.
 The shift count is kept for every shift.
+
+`ls` reads the free-count field in FSInfo.
+A count at or below the cluster total is used.
+An unknown count walks the FAT and is then stored.
+A new or freed cluster updates that count.
 
 LBA 1 and the last sector are cleared, so a GPT header does not remain.
 
@@ -444,7 +449,7 @@ A user number other than 0 is not found. `OPTIM.COM` is not on the compiler driv
 
 DIR on bank 1 lists the files. SD reports each size as 0k and free space as 0k. SURVEY reports 0K bytes in 0 files, and 0K bytes remaining, on drives A through H. DMAP with no drive prints its usage text. The shell banner then returns. This image does not repair that report.
 
-Common RAM ends at `0xFF28`. Do not add lock slots without a new measurement of that tail.
+Common RAM ends at `0xFF26`. Do not add lock slots without a new measurement of that tail.
 
 ## Proof
 

@@ -216,6 +216,15 @@ if 0 in card:
     fat = card.get(fat0, b"")
     need(fat[:12] == bytes.fromhex("F8FFFF0FFFFFFF0FFFFFFF0F"), "FAT head")
     need(card.get(fat0 + fatsz, b"")[:12] == fat[:12], "second FAT")
+    info = card.get(start + 1, b"")
+    need(info[:4] == b"RRaA", "FSInfo lead")
+    need(info[484:488] == b"rrAa", "FSInfo sig")
+    need(info[510:512] == b"\x55\xAA", "FSInfo tail")
+    free = int.from_bytes(info[488:492], "little")
+    need(free != 0xFFFFFFFF and free <= nclst, f"free count {free}")
+    need(info[492:496] == b"\xFF\xFF\xFF\xFF", "next free unknown")
+    bk = card.get(start + 7, b"")
+    need(bk[488:492] == info[488:492], "backup free count")
 
 def ents(sec):
     out = []

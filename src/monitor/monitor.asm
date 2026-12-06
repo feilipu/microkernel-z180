@@ -1772,14 +1772,22 @@ yb_on:
         ld a, b
         jp putc
 ; fat_free. Count free clusters into ls_free. One sector holds 128 links.
+; A stored FSI_Free_Count at or below nclst is used.
+; $FFFFFFFF and a count above nclst are unknown, so the FAT is walked.
 ; The scan stops after nclst+2 entries. Entries 0 and 1 are not free.
+; A finished scan stores the count in both info sectors.
 ; Call. Volume mounted. Return. ls_free valid when ls_fok is set.
 ; Clobber. AF, BC, DE, HL, work, lba, secbuf.
 fat_free:
 
         ld a, (ls_fok)
         or a
-        ret nz
+        jr z, ff_need
+        jp fsi_flush
+ff_need:
+
+        call fsi_seed
+        ret c
         ld hl, ls_free
         call u32_zero
         ld hl, work
@@ -1850,6 +1858,11 @@ ff_ok:
 
         ld a, 1
         ld (ls_fok), a
+        xor a
+        ld (one_byte), a
+        call fsi_commit
+        xor a
+        ld (fsi_dirty), a
         ret
 ; ff_print. Print free bytes. Clusters times sectors per cluster times 512.
 ; Call. ls_free set. Return. Printed. Clobber. AF, BC, DE, HL.
@@ -2199,8 +2212,6 @@ cpm_go:
 ; cpm_enter. Report the bank, then warm reboot. ccp_warm copies the CCP.
 cpm_enter:
 
-        xor a
-        ld (ls_fok), a
         ld hl, s_bnk
         call put_str
         ld a, (cpm_bank)
@@ -3290,6 +3301,7 @@ fm_r:
         call u32_copy
         xor a
         ld (ls_fok), a
+        ld (fsi_dirty), a
         ld a, 1
         ld (vol_ok), a
         scf
@@ -3767,7 +3779,6 @@ mon_break:
         out0 (STAT0), a
         out0 (STAT1), a
         out0 (BBR), a
-        ld (ls_fok), a
         ld sp, STACK_TOP
         ld hl, lck_tab
         ld de, lck_tab+1
@@ -3907,6 +3918,7 @@ arg_bank2:      defb 0
 arg_bbr:        defb 0
 arg_bbr2:       defb 0
 arg_org:        defw 0
+; one_byte. FSInfo store mode for fsi_commit. 0 writes ls_free. 1 writes $FFFFFFFF.
 one_byte:       defb 0
 bank_lock:      defs 8
 line:           defs 80
@@ -3977,6 +3989,7 @@ cwd_path:       defs 88
 cpm_have:       defs 8
 ls_any:         defb 0
 ls_fok:         defb 0
+fsi_dirty:      defb 0
 ls_free:        defs 4
 dir_clus:       defs 4
 rootclus:       defs 4

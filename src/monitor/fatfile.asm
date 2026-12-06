@@ -502,6 +502,7 @@ ac_take:
         ld (hl), 0x0F
         call fat_put
         jr nc, ac_no
+        call fsi_take
         ld hl, clus_next
         ld de, clus
         call u32_copy
@@ -555,6 +556,7 @@ fc_go:
         call u32_zero
         call fat_put
         ret nc
+        call fsi_give
         ld a, (work+3)
         and 0xF0
         jr nz, fc_end
@@ -591,7 +593,7 @@ fc_more:
         ld hl, clus
         ld de, work
         call u32_copy
-        jr fc_lp
+        jp fc_lp
 ; fc_end. Chain done. Returns to the caller.
 fc_end:
 
@@ -616,8 +618,6 @@ file_make:
         ld a, (vol_ok)
         or a
         ret z
-        xor a
-        ld (ls_fok), a
         call dir_find
         jr nc, fb_new
         ld hl, dirent+26
