@@ -28,12 +28,22 @@ local CHAR_T = 3520
 
 local IL = 0
 local STAT_IE = 0
+local STAT1_IE = 0
+local CNTLA1 = 0
+local CNTLB1 = 0
 local TCR = 0
 local RLDR = 0
 local BBR = 0
 local next_prt = nil
 local tx = {}
+local tx1 = {}
 local fifo = {}
+local fifo1 = {}
+local asci1_prog_logged = false
+local asci1_rx_logged = false
+local asci1_cpm_logged = false
+local asci1_mirror_logged = false
+local asci1_shell_queued = false
 local sectors = {}
 local selected = false
 local phase = "idle"
@@ -133,11 +143,22 @@ local function push_rx(b)
     fifo[#fifo + 1] = b & 255
 end
 
+local function push_rx1(b)
+    fifo1[#fifo1 + 1] = b & 255
+end
+
 local function queue_line(text)
     for i = 1, #text do
         push_rx(string.byte(text, i))
     end
     push_rx(10)
+end
+
+local function queue_line1(text)
+    for i = 1, #text do
+        push_rx1(string.byte(text, i))
+    end
+    push_rx1(10)
 end
 
 local function sum_of(s)
@@ -363,7 +384,7 @@ local function note_tx(value)
         if letter == string.byte("A") or letter == string.byte("B") then
             if cpm_stage == 0 then
                 cpm_stage = 1
-                queue_line("B:")
+                queue_line1("B:")
             elseif cpm_stage == 1 then
                 cpm_stage = 2
                 queue_line("MD5")
@@ -389,7 +410,12 @@ local function note_tx(value)
         if script_i <= #script and xstate == "idle" then
             local line = script[script_i]
             script_i = script_i + 1
-            queue_line(line)
+            if not asci1_shell_queued then
+                asci1_shell_queued = true
+                queue_line1(line)
+            else
+                queue_line(line)
+            end
         end
     end
 end
@@ -413,8 +439,28 @@ function io_out(port, value, cycles)
         BBR = value
         return 0
     end
+    if port == 0xC1 then
+        CNTLA1 = value
+        if not asci1_prog_logged and CNTLA1 == 0x65 and CNTLB1 == 0x01 then
+            asci1_prog_logged = true
+            io.stderr:write("ASCI1 PROG 65 01\n")
+        end
+        return 0
+    end
+    if port == 0xC3 then
+        CNTLB1 = value
+        if not asci1_prog_logged and CNTLA1 == 0x65 and CNTLB1 == 0x01 then
+            asci1_prog_logged = true
+            io.stderr:write("ASCI1 PROG 65 01\n")
+        end
+        return 0
+    end
     if port == 0xC4 then
         STAT_IE = value & 0x09
+        return 0
+    end
+    if port == 0xC5 then
+        STAT1_IE = value & 0x09
         return 0
     end
     if port == 0xC6 then
@@ -426,6 +472,32 @@ function io_out(port, value, cycles)
             if n >= 5 and tx[n - 4] == string.byte("H") and tx[n - 3] == string.byte("A")
                 and tx[n - 2] == string.byte("L") and tx[n - 1] == string.byte("T") then
                 dump_card()
+            end
+        end
+        return 0
+    end
+    if port == 0xC7 then
+        tx1[#tx1 + 1] = value
+        if not asci1_mirror_logged and #tx1 >= 5 then
+            local n = #tx1
+            if tx1[n - 4] == string.byte("H") and tx1[n - 3] == string.byte("A")
+                and tx1[n - 2] == string.byte("L") and tx1[n - 1] == string.byte("T")
+                and tx1[n] == 10 then
+                local same = #tx == #tx1
+                if same then
+                    for i = 1, #tx do
+                        if tx[i] ~= tx1[i] then
+                            same = false
+                            break
+                        end
+                    end
+                end
+                asci1_mirror_logged = true
+                if same then
+                    io.stderr:write("ASCI1 MIRROR OK\n")
+                else
+                    io.stderr:write(string.format("ASCI1 MIRROR FAIL %d %d\n", #tx, #tx1))
+                end
             end
         end
         return 0
@@ -474,9 +546,22 @@ function io_in(port, cycles)
     if port == 0xF9 or port == 0x39 then
         return BBR & 255
     end
+    if port == 0xC1 then
+        return CNTLA1
+    end
+    if port == 0xC3 then
+        return CNTLB1
+    end
     if port == 0xC4 then
         local v = (STAT_IE & 0x09) | 0x02
         if #fifo > 0 then
+            v = v | 0x80
+        end
+        return v
+    end
+    if port == 0xC5 then
+        local v = (STAT1_IE & 0x09) | 0x02
+        if #fifo1 > 0 then
             v = v | 0x80
         end
         return v
@@ -486,6 +571,20 @@ function io_in(port, cycles)
             return 0
         end
         return table.remove(fifo, 1)
+    end
+    if port == 0xC9 then
+        if #fifo1 == 0 then
+            return 0
+        end
+        if not asci1_rx_logged then
+            asci1_rx_logged = true
+            io.stderr:write("ASCI1 RX OK\n")
+        end
+        if BBR ~= 0 and not asci1_cpm_logged then
+            asci1_cpm_logged = true
+            io.stderr:write("ASCI1 CPM OK\n")
+        end
+        return table.remove(fifo1, 1)
     end
     if port == 0xD0 then
         return TCR & 255
@@ -633,6 +732,9 @@ function interrupt(cycles)
     end
     if (STAT_IE & 0x08) ~= 0 and #fifo > 0 then
         return (IL & 0xE0) | 0x0E
+    end
+    if (STAT1_IE & 0x08) ~= 0 and #fifo1 > 0 then
+        return (IL & 0xE0) | 0x10
     end
     return false
 end

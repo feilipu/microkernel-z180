@@ -1634,8 +1634,16 @@ dir_use_root:
         jp u32_zero
 
 ; HL = drv_tab row for cpm_bank. One row is 64 bytes, 16 drives.
+; dvp_alt returns xm_pkt, so a mount can fill a spare row.
 ; Call. cpm_bank set. Return. HL at the row. Clobber. AF, DE, HL.
 dvp_row:
+
+        ld a, (dvp_alt)
+        or a
+        jr z, dvr_live
+        ld hl, xm_pkt
+        ret
+dvr_live:
 
         ld a, (cpm_bank)
         ld l, a
@@ -1665,12 +1673,15 @@ dvp_slot:
         add hl, de
         ret
 
-; Fill the current bank row from the directory in dir_clus.
+; Fill a spare row from the directory in dir_clus.
 ; A letter directory A-P stores its cluster. Other names are skipped.
+; The live drv_tab row stays until cpm_commit. dvp_alt is clear on return.
 ; Call. dir_clus staged, cpm_bank set. Return. Carry set when A: is
 ; a real cluster. Clobber. AF, BC, DE, HL.
 cpm_mount:
 
+        ld a, 1
+        ld (dvp_alt), a
         call dvp_row
         ld d, h
         ld e, l
@@ -1722,7 +1733,12 @@ cmm_done:
 
         xor a
         call dvp_slot
-        jp clus_ge2
+        call clus_ge2
+        push af
+        xor a
+        ld (dvp_alt), a
+        pop af
+        ret
 
 ; Open name11 from the working directory. Read only.
 ; C with fl_left, clus, file_sec 0, and fl_step 0.

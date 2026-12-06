@@ -28,10 +28,15 @@ defc ICR_RESET          = 0x3F
 defc IO_BASE            = 0xC0
 
 defc CNTLA0             = 0xC0
+defc CNTLA1             = 0xC1
 defc CNTLB0             = 0xC2
+defc CNTLB1             = 0xC3
 defc STAT0              = 0xC4
+defc STAT1              = 0xC5
 defc TDR0               = 0xC6
+defc TDR1               = 0xC7
 defc RDR0               = 0xC8
+defc RDR1               = 0xC9
 defc TMDR0L             = 0xCC
 defc RLDR0L             = 0xCE
 defc RLDR0H             = 0xCF

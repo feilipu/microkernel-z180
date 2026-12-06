@@ -209,6 +209,9 @@ bd_stat:
         in0 a, (STAT0)
         and STAT0_RDRF
         jr nz, bd_ready
+        in0 a, (STAT1)
+        and STAT0_RDRF
+        jr nz, bd_ready
         ei
         xor a
         jp bd_hl
@@ -238,8 +241,15 @@ bd_in_ne:
         jr c, bd_ei
         in0 a, (STAT0)
         and STAT0_RDRF
-        jr z, bd_wait
+        jr z, bin_1
         in0 a, (RDR0)
+        jr bd_ei
+bin_1:
+
+        in0 a, (STAT1)
+        and STAT0_RDRF
+        jr z, bd_wait
+        in0 a, (RDR1)
 ; bd_ei. Enable around the wait. Lets the console ISR deliver.
 bd_ei:
 
@@ -339,20 +349,53 @@ bdl_cr:
         ld a, 0x0A
         jp bd_putc
 
-; bd_putc. CCP putc. Routes the byte to the shell putc.
+; bd_putc. CCP putc. Sends the byte on ASCI0 and ASCI1.
+; Each wait is bounded. A stuck port drops its byte.
+; Call. A holds the byte. Return. Sent or dropped. Preserves BC, DE, HL.
 bd_putc:
 
-        push bc
+        push hl
         push af
-; bdp_w. Putc wait. Spins for TDRE.
+        ld hl, PUT_SPIN
+; bdp_w. ASCI0 TDRE wait.
 bdp_w:
 
         in0 a, (STAT0)
         and STAT0_TDRE
-        jr z, bdp_w
+        jr nz, bdp_tx
+        dec hl
+        ld a, h
+        or l
+        jr nz, bdp_w
+        jr bdp_w1
+bdp_tx:
+
         pop af
+        push af
         out0 (TDR0), a
-        pop bc
+bdp_w1:
+
+        ld hl, PUT_SPIN
+bdp_w1l:
+
+        in0 a, (STAT1)
+        and STAT0_TDRE
+        jr nz, bdp_tx1
+        dec hl
+        ld a, h
+        or l
+        jr nz, bdp_w1l
+        jr bdp_dn
+bdp_tx1:
+
+        pop af
+        out0 (TDR1), a
+        pop hl
+        ret
+bdp_dn:
+
+        pop af
+        pop hl
         ret
 
 bd_drive:       defb 0

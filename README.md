@@ -32,7 +32,7 @@ The proof runs the shell under `z88dk-ticks`. The last line is `PASS`.
 
 ## Hardware
 
-- SC131 is the prototype. It has 512 KB of flash, 512 KB of SRAM, and an SD card on CSI/O. ASCI0 is 115200 8N2. ASCI1 is off. The clock is 36.864 MHz.
+- SC131 is the prototype. It has 512 KB of flash, 512 KB of SRAM, and an SD card on CSI/O. ASCI0 is 115200 8N2. ASCI1 is 115200 8N2. The clock is 36.864 MHz.
 - SC130 and SC126 use the same flash and RAM map. The IDE driver is not in this image.
 - SC140, SC503, SC111 with SC119, and SC722 with SC721 use the same map. The board file is `docs/architecture/targets.md`.
 

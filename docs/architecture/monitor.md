@@ -70,14 +70,14 @@ A byte with no section stays `0x00`.
 | Section | Head | Tail | Contents |
 | --- | --- | --- | --- |
 | `code_boot` | `0x0000` | `0x0085` | Reset stub. `mon_done` and `fl_reset` stay in this sector. |
-| `code_shell` | `0x1000` | `0x4802` | Shell, FAT, and the disk path. |
-| `rodata_lib` | `0xE000` | `0xE9BE` | CCP at `0xE000`. BDOS at `0xE820`. |
-| `code_common` | `0xF000` | `0xFEF0` | Bank gate, console, and the flash program. |
+| `code_shell` | `0x1000` | `0x489E` | Shell, FAT, and the disk path. |
+| `rodata_lib` | `0xE000` | `0xE9F4` | CCP at `0xE000`. BDOS at `0xE820`. |
+| `code_common` | `0xF000` | `0xFF28` | Bank gate, console, and the flash program. |
 | `code_vectors` | `0xFFE0` | `0xFFF2` | Nine interrupt words. Same sector as common. |
 
 These tails are the shell file in the first table.
-Shell code ends at `0x4802`.
-Bytes from `0x4802` to `0xDFFF` are `0x00`.
+Shell code ends at `0x489E`.
+Bytes from `0x489E` to `0xDFFF` are `0x00`.
 
 `parse_bank` accepts one digit from 1 to 7.
 The token `0` returns carry clear and A holds 0.
@@ -102,6 +102,9 @@ The shell prints `Bank N` before it enters.
 `ccp_warm` does not print the bank.
 `cpm name n` replaces the drives only when the warm lock is clear.
 A warm bank prints `warm bank N` and keeps its drives.
+
+The establish path tests that lock before it writes the drive row.
+It tests the lock again before it enters the bank.
 
 ![Cold mount, warm entry, and rmb](../diagrams/cpm-banks.svg)
 
@@ -147,7 +150,7 @@ A failed step restores the old directory.
 
 `help` prints the commands, the machine line, the copyright line, and the LED line.
 The copyright line is `Microkernel Z180, Copyright 2026 feilipu, MIT`.
-The machine line is `36.864 MHz`, one memory wait, three I/O waits, `ASCI0` at 115200 8N2, `ASCI1` off, and `CSI/O` for the SD card.
+The machine line is `36.864 MHz`, one memory wait, three I/O waits, `ASCI0` at 115200 8N2, `ASCI1` at 115200 8N2, and `CSI/O` for the SD card.
 The LED line states the lamp.
 The lamp is on in the shell.
 The lamp is off in a bank.
@@ -157,6 +160,13 @@ The shell still prints each fault when the command runs.
 `help` does not list those faults.
 The startup banner is `SC131 yash`, that machine line, the copyright line, and a `Type help` hint.
 The help heading is `SC131 yash - SC131 shell`.
+
+ASCI0 and ASCI1 are one console.
+Each port is 115200 8N2.
+A byte from either port is a key.
+Each printed byte goes to both ports.
+ASCI1 does not wait on CTS.
+A port that does not empty drops its byte and the other port still sends.
 
 `CALL 5` in a guest bank with no CCP is `ld a,0xFF` / `ret`.
 
@@ -254,6 +264,10 @@ The shell stores the FAT start, the cluster size, and the root LBA.
 
 `cpm name` stores the sixteen drive clusters for the chosen bank. `cpm n` enters that bank from the saved drives and does not walk the card.
 
+The mount fills a spare row.
+The shell copies that row only when the warm lock is clear.
+It tests the lock again before it enters the bank.
+
 `xm_getc` saves `HL`. The tick wait uses `HL`, and the packet pointer lives in `HL` across that wait (`monitor/monitor.asm`).
 
 ## Status LED
@@ -336,7 +350,7 @@ That byte still belongs to the counted sector.
 With no offset, the command compares sector 0 before `yes` and leaves it out of `N`.
 
 This image holds code in six sectors above sector 0.
-The shell uses `0x1000` through `0x4802`.
+The shell uses `0x1000` through `0x489E`.
 That span occupies four sectors.
 The CCP uses `0xE000`.
 Common code and the vectors share `0xF000`.
@@ -346,7 +360,7 @@ Programming this file onto the previous shell changed those six sectors.
 The four shell sectors changed with the shell.
 The CCP sector changed because it stores common-RAM addresses.
 The common sector changed because it stores shell addresses.
-`bd_gate` at `0xF09F` calls `bd_rom` at `0x3BCA`.
+`bd_gate` at `0xF0A5` calls `bd_rom` at `0x3C66`.
 
 Six full sectors are 24576 bytes.
 This image programmed 24576 bytes.
@@ -430,7 +444,7 @@ A user number other than 0 is not found. `OPTIM.COM` is not on the compiler driv
 
 DIR on bank 1 lists the files. SD reports each size as 0k and free space as 0k. SURVEY reports 0K bytes in 0 files, and 0K bytes remaining, on drives A through H. DMAP with no drive prints its usage text. The shell banner then returns. This image does not repair that report.
 
-Common RAM ends at `0xFEF0`. Do not add lock slots without a new measurement of that tail.
+Common RAM ends at `0xFF28`. Do not add lock slots without a new measurement of that tail.
 
 ## Proof
 
@@ -460,6 +474,11 @@ It requires the machine line and the copyright line on the banner and in `help`,
 The abort-time card dump must keep the protective MBR.
 The final card dump must hold the `HELLO`, `SPIN`, and `RET` bodies.
 The `SYS` tree must hold all 16 letter directories, dot entries, and the grown parent cluster.
+
+The model reads the first shell line on ASCI1.
+It reads the first CP/M `B:` on ASCI1.
+Each printed byte also leaves on ASCI1.
+The checker requires those three results and the 115200 8N2 program line.
 
 The script also sends `cpm 0`, `cpm SYS 8`, `cpm 1`, `zzz`, and `ls NOSUCH.COM`.
 The transcript must show `Bank 0 refused`, `Bank 1-7`, `no drives`, `yash: unknown command`, and `no file`.

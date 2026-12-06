@@ -29,7 +29,8 @@
 ; cpm n enters saved drives. cpm name n remounts a cold bank.
 ; cpm enters through ccp_warm. That reload copies the CCP.
 ; exit and Ctrl-^ return here.
-; Transmit is polled. asm_asci0_putc is not used.
+; Transmit is polled on ASCI0 and ASCI1. asm_asci0_putc is not used.
+; The two ports are one console. ASCI1 does not wait on CTS.
 
         INCLUDE "z180.inc"
         INCLUDE "../boot/z180.inc"
@@ -110,6 +111,15 @@ copy_ca1:
 ; Call. Reset, after the common copy. Return. Never. Loops in mon_prompt.
 shell_main:
 
+        ld a, CNTLA0_RE | CNTLA0_TE | CNTLA0_MODE_8N2
+        out0 (CNTLA0), a
+        out0 (CNTLA1), a
+        ld a, CNTLB0_SS_DIV_2
+        out0 (CNTLB0), a
+        out0 (CNTLB1), a
+        xor a
+        out0 (STAT0), a
+        out0 (STAT1), a
         call led_hold
         ei
         ld hl, s_banner
@@ -127,6 +137,7 @@ mon_prompt:
 
         xor a
         out0 (STAT0), a
+        out0 (STAT1), a
         call led_hold
         ei
         ld hl, s_prompt
@@ -138,7 +149,7 @@ mon_prompt:
 s_banner:
         defm "SC131 yash", 10, 0
 s_hw:
-        defm "36.864 MHz, 1 memory wait, 3 I/O waits, ASCI0 115200 8N2, ASCI1 off, CSI/O SD", 10, 0
+        defm "36.864 MHz, 1 memory wait, 3 I/O waits, ASCI0 115200 8N2, ASCI1 115200 8N2, CSI/O SD", 10, 0
 s_copy:
         defm "Microkernel Z180, Copyright 2026 feilipu, MIT", 10, 0
 s_hint:
@@ -227,36 +238,60 @@ s_gptask:
 s_fmtno:
         defm "format aborted", 10, 0
 
-; putc. Polled ASCI0 byte out. Saves AF, waits for TDRE, writes TDR0.
-; The Z180 clears TDRE while CTS is high. A host that stops reading
-; deasserts RTS and this wait would never end. PUT_SPIN polls is the
-; bound. On timeout the byte is dropped and the shell continues.
-; Call. A holds the byte. Return. Sent or dropped. Clobber. AF.
+; putc. Polled byte out on ASCI0 and ASCI1. Each wait is bounded.
+; ASCI0 clears TDRE while its CTS pin is high. ASCI1 does not,
+; because STAT1 CTS1E stays clear. A port that does not empty
+; drops that byte. The other port still sends.
+; Call. A holds the byte. Return. Sent or dropped. Preserves BC, DE, HL.
 defc PUT_SPIN           = 0x8000
 putc:
 
+        push hl
         push af
-        push bc
-        ld bc, PUT_SPIN
-; pc_w. TDRE wait. Spins until the transmitter is empty or the bound hits.
+        ld hl, PUT_SPIN
+; pc_w. ASCI0 TDRE wait. Bound is PUT_SPIN.
 pc_w:
 
         in0 a, (STAT0)
         and STAT0_TDRE
         jr nz, pc_tx
-        dec bc
-        ld a, b
-        or c
+        dec hl
+        ld a, h
+        or l
         jr nz, pc_w
-        pop bc
-        pop af
-        ret
-; pc_tx. Transmit. TDRE is set. Writes the saved byte.
+        jr pc_w1
+; pc_tx. ASCI0 transmit. The saved byte is still on the stack.
 pc_tx:
 
-        pop bc
         pop af
+        push af
         out0 (TDR0), a
+; pc_w1. ASCI1 TDRE wait. Its own bound, so ASCI0 cannot block it.
+pc_w1:
+
+        ld hl, PUT_SPIN
+pc_w1l:
+
+        in0 a, (STAT1)
+        and STAT0_TDRE
+        jr nz, pc_tx1
+        dec hl
+        ld a, h
+        or l
+        jr nz, pc_w1l
+        jr pc_dn
+; pc_tx1. ASCI1 transmit.
+pc_tx1:
+
+        pop af
+        out0 (TDR1), a
+        pop hl
+        ret
+; pc_dn. ASCI1 dropped the byte. The stack still holds it.
+pc_dn:
+
+        pop af
+        pop hl
         ret
 
 ; put_str. Print a zero-terminated string. Call. HL holds the string.
@@ -507,30 +542,71 @@ gl_end:
         ld a, 0x0A
         jp putc
 
-; getc. Polled ASCI0 byte in. Spins until RDRF, then reads RDR0.
-; OVRN, PE, and FE stay set until CNTLA0 EFR is written 0.
-; Reading RDR does not clear them. A stuck OVRN drops every later byte.
+; getc. Polled byte in from ASCI0 or ASCI1. The ports take turns
+; so one stream cannot hold the other off. Spins until a byte arrives.
 ; Call. Console idle. Return. A holds the byte. Clobber. AF.
 getc:
 
+        call rx_poll
+        jr nc, getc
+        ret
+
+; rx_poll. One try on both ports. Carry and A hold a byte, or carry
+; is clear when both receivers are empty. Call. Console up.
+; Return. Carry set on a byte. Clobber. AF.
+rx_poll:
+
         call rx_clear_err
-; gc_rdy. Receiver ready. Waits for RDRF, then returns that byte.
-gc_rdy:
+        ld a, (rx_turn)
+        xor 1
+        ld (rx_turn), a
+        or a
+        jr nz, rp_1
+        call rx_p0
+        ret c
+        jp rx_p1
+rp_1:
+
+        call rx_p1
+        ret c
+; rx_p0. ASCI0 receiver. Carry when RDRF was set.
+rx_p0:
 
         in0 a, (STAT0)
         and STAT0_RDRF
-        jr z, getc
+        ret z
         in0 a, (RDR0)
+        scf
+        ret
+; rx_p1. ASCI1 receiver. Carry when RDRF was set.
+rx_p1:
+
+        in0 a, (STAT1)
+        and STAT0_RDRF
+        ret z
+        in0 a, (RDR1)
+        scf
         ret
 
-; rx_clear_err. Clear a sticky ASCI error. OVRN, PE, and FE remain set
-; until EFR is written 0. The byte that did not fit is already lost.
-; Call. ASCI0 on. Return. Flags clear. Clobber. AF.
+; rx_clear_err. Clear a sticky error on both ports. OVRN, PE, and FE
+; stay set until EFR is written 0. Reading RDR does not clear them.
+; A stuck error drops every later byte on that port.
+; Call. Both ports on. Return. Flags clear. Clobber. AF.
 rx_clear_err:
 
         in0 a, (STAT0)
         and STAT0_ERR
+        call nz, rx_e0
+        in0 a, (STAT1)
+        and STAT0_ERR
         ret z
+        in0 a, (CNTLA1)
+        and ~CNTLA0_EFR
+        out0 (CNTLA1), a
+        ret
+; rx_e0. Clear the ASCI0 error flags.
+rx_e0:
+
         in0 a, (CNTLA0)
         and ~CNTLA0_EFR
         out0 (CNTLA0), a
@@ -1990,6 +2066,8 @@ wp_ok:
 ; A bare digit enters that bank on its saved drives.
 ; A name with no bank mounts that directory on the next free bank.
 ; A name and a bank mounts only when that bank is cold.
+; The warm lock is tested before the drive row is written.
+; It is tested again before the bank is entered.
 ; A warm bank prints warm bank N and keeps its drives.
 ; Free is the lowest bank 1-7 whose cpm_have byte is zero.
 ; Every entry prints Bank N. ccp_warm does not print it.
@@ -2030,8 +2108,6 @@ cpm_dir:
         jr c, cpm_need3
         pop hl
         call cpm_walk
-        ret nc
-        call cpm_cold
         ret nc
         jp cpm_go
 cpm_need3:
@@ -2100,13 +2176,25 @@ cpm_cwd:
         call ensure_vol
         jp nc, fmt_nd
         call dir_use_cwd
-; cpm_go. One walk stores A-P. Enter only when A: is present.
+; cpm_go. Stage A-P, then store the row and enter.
+; The warm lock is read before the row is stored, and again before
+; the CCP starts. A warm result leaves the old row in place when the
+; lock was already set, and does not enter.
+; Call. dir_clus staged, or the working directory for a bare cpm.
+; Return. On refusal, or not at all when the bank is entered.
 cpm_go:
 
+        call cpm_cold
+        ret nc
         ld a, LED_SLOW
         call led_enter
         call cpm_mount
         jp nc, cpm_nom
+        call cpm_cold
+        ret nc
+        call cpm_commit
+        call cpm_cold
+        ret nc
         call cpm_mark
 ; cpm_enter. Report the bank, then warm reboot. ccp_warm copies the CCP.
 cpm_enter:
@@ -2133,6 +2221,21 @@ cpm_old:
         or a
         jr z, cpm_none
         jr cpm_enter
+; cpm_commit. Store the staged drive row. xm_pkt holds 16 clusters.
+; Call. cpm_bank set. Return. The live row matches. dvp_alt is clear.
+; Clobber. AF, BC, DE, HL.
+cpm_commit:
+
+        xor a
+        ld (dvp_alt), a
+        call dvp_row
+        push hl
+        pop de
+        ld hl, xm_pkt
+        ld bc, 64
+        ldir
+        ret
+
 ; cpm_mark. Remember that this bank has a drive set.
 cpm_mark:
 
@@ -2959,14 +3062,8 @@ xmg:
 
         call armed_up
         jr c, xmg_to
-        call rx_clear_err
-; xmg_r. Packet byte. Accepts RDR after the error flags are clear.
-xmg_r:
-
-        in0 a, (STAT0)
-        and STAT0_RDRF
-        jr z, xmg
-        in0 a, (RDR0)
+        call rx_poll
+        jr nc, xmg
         pop de
         pop hl
         scf
@@ -3345,6 +3442,7 @@ bank_go:
         ld sp, (0x0035)
         ld a, STAT0_RIE
         out0 (STAT0), a
+        out0 (STAT1), a
         ei
         jp (hl)
 
@@ -3383,6 +3481,7 @@ cw_bbr:
         out0 (BBR), a
         ld a, STAT0_RIE
         out0 (STAT0), a
+        out0 (STAT1), a
         ei
         ld c, 0
         jp 0xE000
@@ -3666,6 +3765,7 @@ mon_break:
         di
         xor a
         out0 (STAT0), a
+        out0 (STAT1), a
         out0 (BBR), a
         ld (ls_fok), a
         ld sp, STACK_TOP
@@ -3781,6 +3881,20 @@ as_out:
         ei
         reti
 
+; asci1_isr. Second console. Same ring and the same break as ASCI0.
+; Call. Hardware interrupt. Return. reti. Clobber. AF, HL.
+asci1_isr:
+
+        push af
+        in0 a, (STAT1)
+        and STAT0_RDRF
+        jr z, as_out
+        in0 a, (RDR1)
+        cp 0x1E
+        jp z, mon_break
+        call rx_put
+        jr as_out
+
         INCLUDE "flash.asm"
 
 tick_count:     defw 0
@@ -3855,6 +3969,7 @@ pd_nz:          defb 0
 dec_num:        defs 6
 rx_head:        defb 0
 rx_tail:        defb 0
+rx_turn:        defb 0
 rx_buf:         defs 16
 cwd_clus:       defs 4
 cwd_depth:      defb 0
@@ -3869,6 +3984,7 @@ dir_sec:        defw 0
 dir_hop:        defb 0
 cpm_bank:       defb 0
 cpm_bbr:        defb 0
+dvp_alt:        defb 0
 drv_tab:        defs 512
 lck_tab:        defs LCK_N*24
 bd_fn:          defb 0
@@ -3922,7 +4038,7 @@ ENDIF
         defw spur_isr
         defw spur_isr
         defw asci0_isr
-        defw spur_isr
+        defw asci1_isr
 
         SECTION code_boot
 

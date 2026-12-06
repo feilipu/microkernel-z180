@@ -612,14 +612,34 @@ fcp_w:
         ld a, b
         or c
         jr nz, fcp_w
-        pop bc
-        pop af
-        ret
+        jr fcp_w1
 fcp_tx:
 
         pop bc
         pop af
+        push af
+        push bc
         out0 (TDR0), a
+fcp_w1:
+
+        ld bc, PUT_SPIN
+fcp_w1l:
+
+        in0 a, (STAT1)
+        and STAT0_TDRE
+        jr nz, fcp_tx1
+        dec bc
+        ld a, b
+        or c
+        jr nz, fcp_w1l
+        pop bc
+        pop af
+        ret
+fcp_tx1:
+
+        pop bc
+        pop af
+        out0 (TDR1), a
         ret
 
 fc_hex8:
