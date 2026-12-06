@@ -3502,7 +3502,8 @@ cw_bbr:
 ; the bank is mapped, runs bd_rom in ROM, then copies the result back.
 ; Function 18 keeps the FCB from function 17. The search cursor is
 ; bd_di. Call. C is the function, DE the parameter. Return. A and L
-; hold the result. H holds the login mask for function 24.
+; hold the result. H and B hold the high byte. Functions 24, 27, and
+; 31 use that high byte.
 bd_gate:
 
         di
@@ -3573,6 +3574,7 @@ bdg_ret:
 
         ld a, (bd_ret_h)
         ld h, a
+        ld b, a
         ld a, (bd_ret)
         ld l, a
         ei
@@ -3589,6 +3591,10 @@ bdg_fc:
         cp 18
         jr z, bdg_no
         cp 24
+        jr z, bdg_no
+        cp 27
+        jr z, bdg_no
+        cp 31
         jr z, bdg_no
         cp 33
         jr c, bdg_yes
@@ -3667,7 +3673,7 @@ ccp_patch:
         ret
 
 ; cpm_page0. Plant the CCP page zero in the selected bank.
-; 0x0000 is JP ccp_warm. 0x0005 is JP bdos. The word at 0x0035 is
+; 0x0000 is JP bios_wboot. 0x0005 is JP bdos. The word at 0x0035 is
 ; 0xF000. 0x0066 is RETN. Call. cpm_bbr set. Return. Planted.
 cpm_page0:
 
@@ -3679,7 +3685,7 @@ cpm_page0:
         ld hl, secbuf
         ld (hl), 0xC3
         inc hl
-        ld de, ccp_warm
+        ld de, bios_wboot
         ld (hl), e
         inc hl
         ld (hl), d
@@ -4012,6 +4018,7 @@ bd_usr_c:       defb 0
 bd_res:         defb 0
 bd_sp:          defw 0
 bd_di:          defw 0
+bd_xn:          defw 0
 bd_fcb:         defs 36
 bd_rec:         defs 128
 bd_off:         defs 4

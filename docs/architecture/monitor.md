@@ -70,14 +70,19 @@ A byte with no section stays `0x00`.
 | Section | Head | Tail | Contents |
 | --- | --- | --- | --- |
 | `code_boot` | `0x0000` | `0x0085` | Reset stub. `mon_done` and `fl_reset` stay in this sector. |
-| `code_shell` | `0x1000` | `0x4A97` | Shell, FAT, and the disk path. |
-| `rodata_lib` | `0xE000` | `0xE9F4` | CCP at `0xE000`. BDOS at `0xE820`. |
-| `code_common` | `0xF000` | `0xFF26` | Bank gate, console, and the flash program. |
+| `code_shell` | `0x1000` | `0x4E7E` | Shell, FAT, and the disk path. |
+| `rodata_lib` | `0xE000` | `0xED82` | CCP at `0xE000`. BDOS at `0xE820`. BIOS at `0xED00`. |
+| `code_common` | `0xF000` | `0xFF31` | Bank gate, console, and the flash program. |
 | `code_vectors` | `0xFFE0` | `0xFFF2` | Nine interrupt words. Same sector as common. |
 
 These tails are the shell file in the first table.
-Shell code ends at `0x4A97`.
-Bytes from `0x4A97` to `0xDFFF` are `0x00`.
+Shell code ends at `0x4E7E`.
+Bytes from `0x4E7E` to `0xDFFF` are `0x00`.
+The BIOS in the CCP window ends at `0xED82`.
+
+Common RAM ends at `0xFF31`.
+The lock table is eight slots.
+Do not add lock slots without a new measurement of that tail.
 
 `parse_bank` accepts one digit from 1 to 7.
 The token `0` returns carry clear and A holds 0.
@@ -88,7 +93,8 @@ The shell prints `Bank 1-7`.
 `cpm` enters through `ccp_warm`.
 That reload writes 256 bytes of page zero in the selected bank.
 It copies the CCP and sets the warm lock.
-Offset `0x0000` is `JP ccp_warm`.
+Offset `0x0000` is `JP bios_wboot`.
+That entry is at `0xED03` and jumps to `ccp_warm`.
 Offset `0x0005` is `JP bdos`.
 The word at `0x0035` is `0xF000`.
 `bank_go` loads `SP` from `0x0035`.
@@ -177,13 +183,18 @@ Function 0 reloads the CCP.
 Functions 1, 2, 6, 9, 10, 11, 12, 25, 26, and 32 serve the console, the drive, DMA, and the user number.
 An 8-bit result is in A and in L, and H is 0.
 Function 24 returns the login mask in HL.
-Functions 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 33, 34, and 35 call `bd_gate` in common RAM.
+Functions 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 27, 31, 33, 34, and 35 call `bd_gate` in common RAM.
 The gate runs the ROM disk code with bank 0 mapped.
 An open is a write lock for that bank, drive, and name.
 A second bank that opens the same file gets `0xFF`.
 The CCP treats `0xFF` as not found, so a name with no drive tries `A:` as well.
 Close, disk reset, and a return to the shell release the locks.
 A sequential read at the end of the file releases that lock.
+
+The FCB stores the start cluster and the size.
+A later read uses that chain when the lock is gone.
+
+![The file lock drops, and the FCB keeps the chain](../diagrams/file-lock.svg)
 Each bank keeps its own `A` through `P` cluster table.
 That table survives a warm boot.
 
@@ -191,9 +202,27 @@ That table survives a warm boot.
 Erase, make, write, and rename update the drive directory.
 Random read, random write, and file size use the same gate.
 
+Users 0 to 15 share one directory on each drive.
+A search entry carries that user number.
+A drive byte of `?` selects the current drive.
+A `?` in the extent returns every extent of the file.
+A number in the extent returns that extent only.
+The compiler drive has no `OPTIM.COM`, so a Hi-Tech run does not pass `-O`.
+
+Function 27 returns the allocation vector in HL.
+Function 31 returns the disk parameter block in HL.
+B returns the same high byte as H.
+Each letter uses one parameter block of 8 MB and 2 KB blocks.
+A clear bit is one free 2 KB block, and the vector holds 4096 bits.
+DMAP shows the same file count in each user column.
+
+The BIOS jump table is at `0xED00`.
+`WBOOT` is at `0xED03`.
+A program can use `LD L,n` from that entry and stay in the page.
+
 `ccp_warm` is the CCP reload.
 `cpm` enters through that reload.
-`ccp_warm` writes `JP ccp_warm` at `0x0000`.
+`ccp_warm` writes `JP bios_wboot` at `0x0000`.
 BDOS function 0 also jumps to `ccp_warm`.
 `ccp_patch` writes `JP ccp_warm` over the DRI return at `0xE75A`.
 
@@ -355,7 +384,7 @@ That byte still belongs to the counted sector.
 With no offset, the command compares sector 0 before `yes` and leaves it out of `N`.
 
 This image holds code in six sectors above sector 0.
-The shell uses `0x1000` through `0x489E`.
+The shell uses `0x1000` through `0x4E7E`.
 That span occupies four sectors.
 The CCP uses `0xE000`.
 Common code and the vectors share `0xF000`.
@@ -365,7 +394,7 @@ Programming this file onto the previous shell changed those six sectors.
 The four shell sectors changed with the shell.
 The CCP sector changed because it stores common-RAM addresses.
 The common sector changed because it stores shell addresses.
-`bd_gate` at `0xF0A5` calls `bd_rom` at `0x3C66`.
+`bd_gate` at `0xF0A5` calls `bd_rom` at `0x3E5C`.
 
 Six full sectors are 24576 bytes.
 This image programmed 24576 bytes.
@@ -436,20 +465,6 @@ Slot `0x30000`, BBR `0x30`, holds the MP/M II BDOS images.
 Slot `0x40000`, BBR `0x40`, holds the MP/M II CLI.
 `rom/sc131.bin` still holds the smoke image for a smoke burn.
 The yash pack does not keep that image in these four slots.
-
-## Open faults
-
-The file lock stores the cluster and the size. The FCB does not store a FAT chain. Function 13 drops every lock for that bank. A sequential read past the last record drops that file's lock. A later read of the same FCB then fails. CP/M 2.2 keeps the chain in the FCB, so that read still works there.
-
-![The file lock drops, and the FCB has no chain](../diagrams/file-lock.svg)
-
-Hi-Tech `C -V -IH: I:HELLO.C` stops after the line `0:P1`. The command file `$$EXEC.$$$` is 768 bytes and its six records read back. `P1.COM` reads back as 312 records. The next command-file read, after that load, returns to the CCP with no error text. This image does not repair that stop.
-
-A user number other than 0 is not found. `OPTIM.COM` is not on the compiler drive, so the run does not pass `-O`.
-
-DIR on bank 1 lists the files. SD reports each size as 0k and free space as 0k. SURVEY reports 0K bytes in 0 files, and 0K bytes remaining, on drives A through H. DMAP with no drive prints its usage text. The shell banner then returns. This image does not repair that report.
-
-Common RAM ends at `0xFF26`. Do not add lock slots without a new measurement of that tail.
 
 ## Proof
 

@@ -49,7 +49,7 @@ defc __Exit         = mon_break
         INCLUDE "cpm22ccp.asm"
 
 ; Console BDOS. Disk calls go to the ROM. Function 0 reloads the CCP.
-; An 8-bit result is in A and in L. H is 0, except function 24.
+; An 8-bit result is in A and in L. H is 0, except functions 24, 27, and 31.
 ; bdos. Shell CCP BDOS. Serves the console, the drive, and the disk calls.
 ; Call. C holds the function, DE the parameter. Return. Per function.
 bdos:
@@ -91,6 +91,10 @@ bdos:
         jr z, bd_drv
         cp 26
         jr z, bd_dma
+        cp 27
+        jp z, bd_gate
+        cp 31
+        jp z, bd_gate
         cp 32
         jr z, bd_usr
         cp 19
@@ -401,3 +405,146 @@ bdp_dn:
 bd_drive:       defb 0
 bd_user:        defb 0
 bd_dmaa:        defw 0
+
+; BIOS for one CP/M bank. WBOOT sits at xx03 so LD L,n stays in
+; this page. The guest copy is the copy programs call.
+; $ here is the offset from ORG 0xE000, not the absolute address.
+        IF $ > 0x0A00
+                ERROR "ccp image crosses the allocation vector"
+        ENDIF
+        defs 0x0A00 - $, 0
+
+bios_alv:       defs 512
+bios_dirbuf:    defs 128
+bios_dph:       defw 0
+                defw 0
+                defw 0
+                defw 0
+                defw bios_dirbuf
+                defw bios_dpb
+                defw 0
+                defw bios_alv
+bios_dpb:       defw 128
+                defb 4
+                defb 15
+                defb 0
+                defw 4095
+                defw 511
+                defb 0
+                defb 0
+                defw 0
+                defw 0
+        IF $ > 0x0D00
+                ERROR "disk parameter block crosses the BIOS"
+        ENDIF
+        defs 0x0D00 - $, 0
+
+bios_base:
+        jp ccp_warm
+bios_wboot:
+        jp ccp_warm
+        jp bd_stat
+        jp bd_in_ne
+        jp bios_out
+        jp bios_ret
+        jp bios_ret
+        jp bios_rdr
+        jp bios_ret
+        jp bios_sel
+        jp bios_ret
+        jp bios_ret
+        jp bios_ret
+        jp bios_io
+        jp bios_io
+        jp bios_lst
+        jp bios_trn
+
+bios_out:
+
+        ld a, c
+        jp bd_putc
+
+bios_rdr:
+
+        ld a, 0x1A
+        ret
+
+bios_ret:
+
+        ret
+
+bios_io:
+
+        ld a, 1
+        ret
+
+bios_lst:
+
+        ld a, 0xFF
+        ret
+
+; BC is the sector. DE is the translation table, which is empty.
+bios_trn:
+
+        ld h, b
+        ld l, c
+        ret
+
+; C is the drive. 0xFF asks for the current drive.
+; HL is bios_dph, or 0 when that letter has no cluster.
+bios_sel:
+
+        ld a, c
+        cp 0xFF
+        jr nz, bs_num
+        ld a, (bd_drive)
+bs_num:
+
+        cp 16
+        jr nc, bs_no
+        push af
+        ld a, (cpm_bank)
+        ld l, a
+        ld h, 0
+        add hl, hl
+        add hl, hl
+        add hl, hl
+        add hl, hl
+        add hl, hl
+        add hl, hl
+        pop af
+        add a, a
+        add a, a
+        ld e, a
+        ld d, 0
+        add hl, de
+        ld de, drv_tab
+        add hl, de
+        push hl
+        inc hl
+        ld a, (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        jr nz, bs_hi
+        pop hl
+        ld a, (hl)
+        cp 2
+        jr c, bs_no
+        jr bs_dph
+bs_hi:
+
+        pop hl
+bs_dph:
+
+        ld hl, bios_dph
+        ret
+bs_no:
+
+        ld hl, 0
+        ret
+
+        IF $ > 0x1000
+                ERROR "BIOS crosses common RAM"
+        ENDIF

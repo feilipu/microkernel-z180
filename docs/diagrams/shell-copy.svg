@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 860" width="1320" height="860" role="img" aria-labelledby="title desc">
   <title id="title">Microkernel Z180 code placement</title>
-  <desc id="desc">The reset stub at 0x0000 jumps to the shell at 0x1000. Shell code ends at 0x4802. Bytes from there to 0xE000 are 0x00. Both stay in flash. Reset copies the 4 KB common block from flash 0x0F000 to SRAM 0xFF000. cpm copies 0xE000-0xEFFF into the chosen bank and writes page zero. The transient program area at 0x0100 is not part of that copy.</desc>
+  <desc id="desc">The reset stub at 0x0000 jumps to the shell at 0x1000. Shell code ends at 0x4E7E. Bytes from there to 0xE000 are 0x00. Both stay in flash. Reset copies the 4 KB common block from flash 0x0F000 to SRAM 0xFF000. cpm copies 0xE000-0xEFFF into the chosen bank and writes page zero. The transient program area at 0x0100 is not part of that copy.</desc>
   <rect width="1320" height="860" fill="#f6f3ee"/>
   <text x="28" y="36" font-family="sans-serif" font-size="22" font-weight="700" fill="#1c2833">Microkernel Z180 — where the code sits</text>
   <text x="28" y="62" font-family="sans-serif" font-size="15" fill="#34495e">Flash is physical 0x00000–0x7FFFF. SRAM is physical 0x80000–0xFFFFF. CBAR is 0xF0.</text>
@@ -43,7 +43,7 @@
   <text x="900" y="148" font-family="sans-serif" font-size="14" fill="#1c2833">Bank 7 is BBR 0x80.</text>
   <text x="900" y="170" font-family="sans-serif" font-size="14" fill="#1c2833">Banks 1–6 are BBR 0x90–0xE0.</text>
   <text x="900" y="204" font-family="sans-serif" font-size="14" fill="#1c2833">0x0000–0x00FF page zero, written</text>
-  <text x="900" y="226" font-family="sans-serif" font-size="14" fill="#1c2833">JP ccp_warm at 0x0000.</text>
+  <text x="900" y="226" font-family="sans-serif" font-size="14" fill="#1c2833">JP bios_wboot at 0x0000.</text>
   <text x="900" y="248" font-family="sans-serif" font-size="14" fill="#1c2833">JP bdos at 0x0005.</text>
   <text x="900" y="270" font-family="sans-serif" font-size="14" fill="#1c2833">Word 0xF000 at 0x0035.</text>
   <text x="900" y="292" font-family="sans-serif" font-size="14" fill="#1c2833">retn at 0x0066.</text>
