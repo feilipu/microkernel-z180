@@ -216,9 +216,8 @@ sd_clock:
 ticks_hit:
 
         di
-        push hl
+        ld de, hl
         ld hl, (tick_count)
-        pop de
         ld (tick_now), hl
         ei
         ld hl, (tick_now)

@@ -2,7 +2,13 @@
 
 The SC131 shell in `src/monitor/` runs CP/M 2.2 in seven RAM banks. `flash` programs the 64 KB shell into U1. The shell file is `build/images/monitor/monitor.bin`.
 
-Each bank is one CP/M machine. Page zero, the TPA, and BDOS at `CALL 5` belong to that bank. The TPA runs from `0x0100` to `0xEAB4`. Common RAM is 4 KB. The shell stays in flash at bank 0. Banks 1 to 7 hold the clients.
+Each bank is one CP/M machine. Page zero, the TPA, and BDOS at `CALL 5` belong to that bank. The TPA runs from `0x0100` to `0xE900`. Common RAM is 4 KB. The shell stays in flash at bank 0. Banks 1 to 7 hold the clients.
+
+The program area is 59392 bytes. MP/M II keeps about 16 KB in common memory, so its program area is 48896 bytes.
+
+The mapped bank runs. The other warm banks keep their programs. Ctrl-[ steps to the lower warm bank. Ctrl-] steps to the higher warm bank. The shell is in that ring. A game can wait in one bank while `xget` receives a file.
+
+The CPM-IDE `ZORK.CPM` image holds the Zork programs. `SYS.CPM` holds `XMODEM.COM`. Start Zork in one bank. Return to the shell and receive a file with `xget`. A later step resumes Zork at the same place. `XMODEM.COM` can receive in a second bank.
 
 `docs/architecture/monitor.md` describes the commands and the image. The boards are `docs/architecture/targets.md`.
 

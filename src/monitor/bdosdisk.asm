@@ -503,15 +503,9 @@ bl_nx:
 lck_at:
 
         push bc
-        ld l, c
-        ld h, 0
-        add hl, hl
-        add hl, hl
-        add hl, hl
-        push hl
-        add hl, hl
-        pop de
-        add hl, de
+        ld h, c
+        ld l, 24
+        mlt hl
         ld de, lck_tab
         add hl, de
         pop bc
@@ -703,22 +697,14 @@ rec_off:
         ld hl, bd_off
         call u32_zero
         ld a, (bd_fcb+32)
-        ld l, a
-        ld h, 0
-        ld b, 7
-ro_sh:
-
-        add hl, hl
-        djnz ro_sh
+        ld h, a
+        ld l, 128
+        mlt hl
         ld (bd_off), hl
         ld a, (bd_fcb+12)
-        ld l, a
-        ld h, 0
-        ld b, 6
-ro_ex:
-
-        add hl, hl
-        djnz ro_ex
+        ld h, a
+        ld l, 64
+        mlt hl
         ld a, (bd_off+1)
         add a, l
         ld (bd_off+1), a
@@ -786,13 +772,9 @@ rl_set:
         ld hl, bd_bpc4
         call u32_zero
         ld a, (vol_csize)
-        ld l, a
-        ld h, 0
-        ld b, 9
-rl_bpc:
-
+        ld h, a
+        ld l, 0
         add hl, hl
-        djnz rl_bpc
         ld (bd_bpc), hl
         ld (bd_bpc4), hl
         ld hl, bd_skip
@@ -1638,13 +1620,9 @@ bdr_req:
 
         ld a, (bd_fcb+14)
         and 0x3F
-        ld l, a
-        ld h, 0
-        add hl, hl
-        add hl, hl
-        add hl, hl
-        add hl, hl
-        add hl, hl
+        ld h, a
+        ld l, 32
+        mlt hl
         ld a, (bd_fcb+12)
         and 0x1F
         ld e, a
@@ -2069,8 +2047,7 @@ ba_mix:
         sbc hl, de
         pop hl
         jr c, ba_bits
-        ld h, d
-        ld l, e
+        ld hl, de
         jr ba_bits
 ba_none:
 
@@ -2098,13 +2075,11 @@ ba_bits:
         jp ba_copy
 ba_some:
 
-        ld d, h
-        ld e, l
+        ld de, hl
         ld hl, 0x1000
         or a
         sbc hl, de
-        ld b, h
-        ld c, l
+        ld bc, hl
         ld a, c
         and 7
         ld e, a

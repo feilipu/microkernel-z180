@@ -193,13 +193,9 @@ dir_load:
         ld hl, (dir_i)
         ld a, l
         and 0x0F
-        ld l, a
-        ld h, 0
-        add hl, hl
-        add hl, hl
-        add hl, hl
-        add hl, hl
-        add hl, hl
+        ld h, a
+        ld l, 32
+        mlt hl
         ld de, secbuf
         add hl, de
         ld de, dirent
@@ -219,13 +215,9 @@ dir_store:
         ld hl, (dir_i)
         ld a, l
         and 0x0F
-        ld l, a
-        ld h, 0
-        add hl, hl
-        add hl, hl
-        add hl, hl
-        add hl, hl
-        add hl, hl
+        ld h, a
+        ld l, 32
+        mlt hl
         ld de, secbuf
         add hl, de
         ex de, hl
@@ -1213,13 +1205,9 @@ mk_apsl:
         ld a, (hl)
         cp 16
         jp nc, mk_apfull
-        ld l, a
-        ld h, 0
-        add hl, hl
-        add hl, hl
-        add hl, hl
-        add hl, hl
-        add hl, hl
+        ld h, a
+        ld l, 32
+        mlt hl
         ld de, secbuf
         add hl, de
         ld a, (hl)
@@ -1646,14 +1634,9 @@ dvp_row:
 dvr_live:
 
         ld a, (cpm_bank)
-        ld l, a
-        ld h, 0
-        add hl, hl
-        add hl, hl
-        add hl, hl
-        add hl, hl
-        add hl, hl
-        add hl, hl
+        ld h, a
+        ld l, 64
+        mlt hl
         ld de, drv_tab
         add hl, de
         ret
@@ -1683,8 +1666,7 @@ cpm_mount:
         ld a, 1
         ld (dvp_alt), a
         call dvp_row
-        ld d, h
-        ld e, l
+        ld de, hl
         inc de
         ld bc, 63
         ld (hl), 0

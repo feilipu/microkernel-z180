@@ -157,7 +157,7 @@ s_copy:
         defm "Microkernel Z180, Copyright 2026 feilipu, MIT", 10, 0
 s_hint:
         defm "Type help for commands.", 10
-        defm "Ctrl-[ lower bank, Ctrl-] higher bank, JP 0 resets", 10, 0
+        defm "Ctrl-[ lower bank, Ctrl-] higher bank, Ctrl-\\ detaches, JP 0 resets", 10, 0
 s_help_head:
         defm "SC131 yash - SC131 shell", 10
         defm "Commands:", 10
@@ -173,10 +173,11 @@ s_help_head:
         defm "  format yes - cold-format SD as MBR FAT32", 10
         defm "  mkcpm name - make CP/M drive tree name/A-P", 10
         defm "  flash name [hhhhh] - program a working directory file into the chip", 10
-        defm "  xget name - receive working directory file by XMODEM-128", 10
+        defm "  xget name - receive working directory file by XMODEM-128 CRC", 10
         defm "  banks - list banks 1-7 as W warm or C cold, and the directory", 10
         defm "  Ctrl-[ - lower warm bank, shell included", 10
         defm "  Ctrl-] - higher warm bank, shell included", 10
+        defm "  Ctrl-\\ - detach this CP/M port", 10
         defm "  halt - print HALT and stop", 10
         defm "  help - print this listing", 10, 0
 s_led:
@@ -591,6 +592,10 @@ rx_p0:
         and STAT0_RDRF
         ret z
         in0 a, (RDR0)
+        push af
+        xor a
+        ld (rx_port), a
+        pop af
         scf
         ret
 ; rx_p1. ASCI1 receiver. Carry when RDRF was set.
@@ -600,6 +605,10 @@ rx_p1:
         and STAT0_RDRF
         ret z
         in0 a, (RDR1)
+        push af
+        ld a, 1
+        ld (rx_port), a
+        pop af
         scf
         ret
 
@@ -1447,17 +1456,9 @@ pd_bad:
 path_push:
 
         ld a, (cwd_depth)
-        ld l, a
-        ld h, 0
-        add hl, hl
-        ld e, l
-        ld d, h
-        add hl, hl
-        add hl, hl
-        add hl, de
-        ld e, a
-        ld d, 0
-        add hl, de
+        ld h, a
+        ld l, 11
+        mlt hl
         ld de, cwd_path
         add hl, de
         ex de, hl
@@ -2300,6 +2301,12 @@ cpm_old:
         ld a, (hl)
         or a
         jr z, cpm_none
+        call led_bank
+        ld a, STAT0_RIE
+        out0 (STAT0), a
+        out0 (STAT1), a
+        ld a, (cpm_bbr)
+        call bank_back
         jr cpm_enter
 ; cpm_commit. Store the staged drive row. xm_pkt holds 16 clusters.
 ; Call. cpm_bank set. Return. The live row matches. dvp_alt is clear.
@@ -2309,8 +2316,7 @@ cpm_commit:
         xor a
         ld (dvp_alt), a
         call dvp_row
-        push hl
-        pop de
+        ld de, hl
         ld hl, xm_pkt
         ld bc, 64
         ldir
@@ -2427,7 +2433,8 @@ cs_7:
 ; Warm banks follow in ascending order. Ctrl-[ steps down.
 ; Ctrl-] steps up. The shell wraps to the highest warm bank.
 ; The highest warm bank wraps to the shell. No warm bank stays.
-; A move reloads that bank. It does not mount again.
+; A move resumes a saved stack, or reloads the CCP when the slot is empty.
+; It does not mount again.
 ; Entered by jp from bank_key. A holds 0x1B or 0x1D.
 ; B holds the captured BBR. HL holds the guest stack.
 ; BBR is 0. SP is STACK_TOP. A stay restores that stack.
@@ -2526,9 +2533,26 @@ bw_hit:
         ld a, e
 bw_go:
 
+        pop hl
+        ld e, a
+        ld a, d
+        or a
+        jr z, bg_nos
+        ld a, b
+        call bank_hold
+bg_nos:
+
+        ld a, e
         or a
         jp z, mon_break
         ld (cpm_bank), a
+        call cpm_setbn
+        call led_bank
+        ld a, STAT0_RIE
+        out0 (STAT0), a
+        out0 (STAT1), a
+        ld a, (cpm_bbr)
+        call bank_back
         ld sp, STACK_TOP
         ld hl, lck_tab
         ld de, lck_tab+1
@@ -2537,8 +2561,6 @@ bw_go:
         ldir
         xor a
         out0 (BBR), a
-        ld a, (cpm_bank)
-        call cpm_setbn
         jp cpm_enter
 ; bw_warm. A holds a bank 1-7. NZ when that warm lock is set.
 ; Preserves BC and DE. Call. A set. Return. Flags set.
@@ -3115,9 +3137,10 @@ s_flprog: defm "Programmed ", 0
 s_flto:   defm "flash timeout ", 0
 s_flvf:   defm "verify failed ", 0
 
-; do_xget. xget command. Receives one file by XMODEM into the working
-; directory. Timeouts, cancellations, and overruns print their text and
-; abort. Call. line holds 'xget name'. Return. Received and 'N bytes'.
+; do_xget. xget command. Receives one file by XMODEM-128 into the working
+; directory. The first try requests CRC-16. No answer falls back to the
+; one-byte sum. Timeouts, cancellations, and overruns print their text
+; and abort. Call. line holds 'xget name'. Return. Received and 'N bytes'.
 do_xget:
 
         ld hl, line
@@ -3134,18 +3157,20 @@ do_xget:
         jp nc, fmt_nd
         ld hl, s_wait
         call put_str
-        ld a, 0x15
+        ld a, 2
+        ld (xm_mode), a
+        ld a, 'C'
         call putc
         ld a, 1
         ld (xm_expect), a
         ld b, 30
-; xg_wait. XMODEM wait. Sends NAK until the first packet or timeout.
+; xg_wait. XMODEM wait. One byte, or a timeout, per pass.
 xg_wait:
 
         push bc
         call xm_getc
         pop bc
-        jr nc, xg_nak
+        jr nc, xg_to
         cp 0x04
         jr z, xg_eot
         cp 0x18
@@ -3167,6 +3192,14 @@ xg_ack:
         call putc
         ld b, 30
         jr xg_wait
+; xg_to. Startup timeout. A CRC request with no byte falls back to NAK.
+xg_to:
+
+        ld a, (xm_mode)
+        cp 2
+        jr nz, xg_nak
+        xor a
+        ld (xm_mode), a
 ; xg_nak. Packet bad. NAKs for a retry.
 xg_nak:
 
@@ -3211,7 +3244,8 @@ xg_eot:
         jp put_str
 
 ; C and A=0 new, A=1 duplicate. NC bad.
-; xm_packet. Packet read. Collects 133 bytes with a one-second watchdog.
+; xm_packet. Packet read. One-second watchdog per byte.
+; Checksum mode reads one sum byte. CRC mode reads the two CRC bytes.
 xm_packet:
 
         call xm_getc
@@ -3237,12 +3271,40 @@ xmp_d:
         ld e, a
         inc hl
         djnz xmp_d
+        ld a, (xm_mode)
+        or a
+        jr z, xmp_sum
+        push bc
+        ld hl, xm_pkt
+        ld bc, 128
+        call xm_crc16
+        pop bc
+        push hl
+        call xm_getc
+        pop hl
+        jr nc, xm_bad
+        cp h
+        jr nz, xm_bad
+        push hl
+        call xm_getc
+        pop hl
+        jr nc, xm_bad
+        cp l
+        jr nz, xm_bad
+        ld a, 1
+        ld (xm_mode), a
+        jr xmp_seq
+; xmp_sum. One-byte sum. Checksum mode only.
+xmp_sum:
+
         push de
         call xm_getc
         pop de
         jr nc, xm_bad
         cp e
         jr nz, xm_bad
+xmp_seq:
+
         ld a, c
         ld hl, xm_expect
         cp (hl)
@@ -3266,6 +3328,105 @@ xm_dup:
 
         ld a, 1
         scf
+        ret
+
+; xm_crc16. XMODEM CRC-16. Polynomial 0x1021. Initial value 0.
+; "123456789" yields 0x31C3. Call. HL holds the bytes. BC holds the count.
+; Return. HL holds the CRC. Clobber. AF, BC, DE.
+xm_crc16:
+
+        ld de, hl
+        ld hl, 0
+xmc_lp:
+
+        ld a, (de)
+        xor h
+        ld h, a
+        add hl, hl
+        jr nc, xmc_b6
+        ld a, h
+        xor 0x10
+        ld h, a
+        ld a, l
+        xor 0x21
+        ld l, a
+xmc_b6:
+
+        add hl, hl
+        jr nc, xmc_b5
+        ld a, h
+        xor 0x10
+        ld h, a
+        ld a, l
+        xor 0x21
+        ld l, a
+xmc_b5:
+
+        add hl, hl
+        jr nc, xmc_b4
+        ld a, h
+        xor 0x10
+        ld h, a
+        ld a, l
+        xor 0x21
+        ld l, a
+xmc_b4:
+
+        add hl, hl
+        jr nc, xmc_b3
+        ld a, h
+        xor 0x10
+        ld h, a
+        ld a, l
+        xor 0x21
+        ld l, a
+xmc_b3:
+
+        add hl, hl
+        jr nc, xmc_b2
+        ld a, h
+        xor 0x10
+        ld h, a
+        ld a, l
+        xor 0x21
+        ld l, a
+xmc_b2:
+
+        add hl, hl
+        jr nc, xmc_b1
+        ld a, h
+        xor 0x10
+        ld h, a
+        ld a, l
+        xor 0x21
+        ld l, a
+xmc_b1:
+
+        add hl, hl
+        jr nc, xmc_b0
+        ld a, h
+        xor 0x10
+        ld h, a
+        ld a, l
+        xor 0x21
+        ld l, a
+xmc_b0:
+
+        add hl, hl
+        jr nc, xmc_nx
+        ld a, h
+        xor 0x10
+        ld h, a
+        ld a, l
+        xor 0x21
+        ld l, a
+xmc_nx:
+
+        inc de
+        dec bc
+        ld a, b
+        or c
+        jr nz, xmc_lp
         ret
 
 ; xm_save. Store the packet. Copies 128 bytes to the bank image.
@@ -3664,9 +3825,10 @@ bank_go:
 ; ccp_warm. CCP warm entry. Enters the ROM CCP in cpm_bank.
 ; A zero cpm_bbr means bank 7. Reloads on JP 0, on BDOS function 0,
 ; and on TPA return. Drive rows and locks stay.
-; A client return keeps the logged user and drive. The shell and a
-; bank step enter on drive A, user 0. Call. cpm_bbr set.
-; Return. On CCP exit.
+; A client return keeps the logged user and drive, and the I/O byte.
+; The shell and a bank step enter on drive A, user 0, with I/O byte 0.
+; A zero cpm_bbr is bank 7 or the reset stub. That path does not read
+; address 3. Call. cpm_bbr set. Return. On CCP exit.
 ccp_warm:
 
         di
@@ -3676,7 +3838,9 @@ ccp_warm:
         in0 a, (BBR)
         ld hl, cpm_bbr
         cp (hl)
-        jr nz, cw_set
+        jr nz, cw_arm
+        or a
+        jr z, cw_arm
         ld a, (bd_user)
         and 0x0F
         add a, a
@@ -3688,6 +3852,12 @@ ccp_warm:
         and 0x0F
         or c
         ld (cw_log), a
+        ld a, (3)
+        ld (cw_io), a
+        jr cw_set
+cw_arm:
+
+        call io_arm
 cw_set:
 
         ld a, (cpm_bbr)
@@ -3703,8 +3873,14 @@ cw_bbr:
         call ccp_patch
         call cpm_page0
         xor a
-        ld (rx_head), a
-        ld (rx_tail), a
+        ld hl, rx_q
+        ld (hl), a
+        inc hl
+        ld (hl), a
+        inc hl
+        ld (hl), a
+        inc hl
+        ld (hl), a
         ld a, (cpm_bank)
         ld e, a
         ld d, 0
@@ -3746,8 +3922,7 @@ bd_gate:
         call bdg_fc
         jr nc, bdg_grab
         ld (bd_fptr), de
-        push de
-        pop hl
+        ld hl, de
         ld de, bd_fcb
         ld bc, 36
         ldir
@@ -3845,12 +4020,10 @@ cpm_load:
         ld hl, 0xE000
 cl_lp:
 
-        push hl
         ex de, hl
         ld hl, CPM_PATH
         or a
         sbc hl, de
-        pop de
         ret c
         ret z
         ld bc, 512
@@ -3858,8 +4031,7 @@ cl_lp:
         sbc hl, bc
         jr nc, cl_have
         add hl, bc
-        ld b, h
-        ld c, l
+        ld bc, hl
 cl_have:
 
         ex de, hl
@@ -3909,8 +4081,9 @@ cp_dn:
         ret
 
 ; cpm_page0. Plant the CCP page zero in the selected bank.
-; 0x0000 is JP bios_wboot. 0x0005 is JP bdos. The word at 0x0035 is
-; 0xF000. 0x0066 is RETN. Call. cpm_bbr set. Return. Planted.
+; 0x0000 is JP bios_wboot. 0x0003 is the I/O byte. 0x0005 is JP bdos.
+; The word at 0x0035 is 0xF000. 0x0066 is RETN. Call. cpm_bbr set.
+; Return. Planted.
 cpm_page0:
 
         ld hl, secbuf
@@ -3938,6 +4111,8 @@ cpm_page0:
         ld (hl), 0xED
         inc hl
         ld (hl), 0x45
+        ld a, (cw_io)
+        ld (secbuf+3), a
         ld hl, 0
         ld de, secbuf
         ld bc, 256
@@ -3945,58 +4120,6 @@ cpm_page0:
         ld a, (cpm_bbr)
         ld c, a
         jp copy_to_bank
-
-; C if the ring held a byte.
-; rx_take. Console take for the shell. Reads the ring without blocking.
-; Call. Shell input. Return. A holds the byte or Z when the ring is empty.
-rx_take:
-
-        ld a, (rx_head)
-        ld hl, rx_tail
-        cp (hl)
-        jr z, rx_empty
-        ld e, a
-        inc a
-        and 15
-        ld (rx_head), a
-        ld hl, rx_buf
-        ld d, 0
-        add hl, de
-        ld a, (hl)
-        scf
-        ret
-; rx_empty. Ring empty. Returns Z for the shell loop.
-rx_empty:
-
-        or a
-        ret
-
-; rx_put. Ring store. Queues the byte for the shell reader.
-rx_put:
-
-        push bc
-        push de
-        push hl
-        ld c, a
-        ld a, (rx_tail)
-        ld e, a
-        inc a
-        and 15
-        ld hl, rx_head
-        cp (hl)
-        jr z, rx_drop
-        ld (rx_tail), a
-        ld hl, rx_buf
-        ld d, 0
-        add hl, de
-        ld (hl), c
-; rx_drop. Ring full. Discards the byte and counts the drop.
-rx_drop:
-
-        pop hl
-        pop de
-        pop bc
-        ret
 
 ; bdos_unready. Guest BDOS trap. CALL 5 in a guest returns 0xFF at once;
 ; there is no BDOS and no CCP in this image. Call. Guest CALL 5.
@@ -4109,9 +4232,9 @@ prt_out:
         ei
         reti
 
-; asci0_isr. Shell console stub. Stores the byte for rx_take.
-; Ctrl-[ and Ctrl-] step the warm ring and do not enter the ring buffer.
-; Call. Hardware interrupt. Return. reti. Clobber. AF, HL.
+; asci0_isr. One received byte. A rotation key steps the warm ring.
+; Any other byte goes to the shell router. Call. Hardware interrupt.
+; Return. reti.
 asci0_isr:
 
         push af
@@ -4119,16 +4242,10 @@ asci0_isr:
         and STAT0_RDRF
         jr z, as_out
         in0 a, (RDR0)
-        jr rx_key
-; as_out. Console ISR exit. Common return.
-as_out:
-
-        pop af
-        ei
-        reti
-
-; asci1_isr. Second console. Same ring and the same keys as ASCI0.
-; Call. Hardware interrupt. Return. reti. Clobber. AF, HL.
+        push bc
+        ld c, 0
+        jr as_feed
+; asci1_isr. Second port. Same path as ASCI0.
 asci1_isr:
 
         push af
@@ -4136,21 +4253,22 @@ asci1_isr:
         and STAT0_RDRF
         jr z, as_out
         in0 a, (RDR1)
-        jr rx_key
-; rx_key. Byte in A. A rotation key steps the ring. Any other byte
-; is stored. Call. Either console ISR. Return. as_out.
-rx_key:
+        push bc
+        ld c, 1
+as_feed:
 
-        cp 0x1B
-        jr z, rx_rot
-        cp 0x1D
-        jr z, rx_rot
-        call rx_put
-        jr as_out
-rx_rot:
+        push de
+        push hl
+        call io_feed
+        pop hl
+        pop de
+        pop bc
+; as_out. Console ISR exit. Common return.
+as_out:
 
-        call bank_key
-        jr as_out
+        pop af
+        ei
+        reti
 ; bank_eat. A holds a console byte. A rotation key steps the ring.
 ; Carry is set when that key stayed. Carry is clear for any other byte.
 ; A move does not return. Call. Byte in A. Return. As above.
@@ -4260,10 +4378,14 @@ room:           defw 0
 sec_left:       defb 0
 xm_pkt:         defs 128
 xm_expect:      defb 0
+xm_mode:        defb 0
 pd_nz:          defb 0
 dec_num:        defs 6
-rx_head:        defb 0
-rx_tail:        defb 0
+rx_q:           defs 4
+rx_port:        defb 0
+io_tty:         defb 0xFF
+io_crt:         defb 0xFF
+cw_io:          defb 0
 rx_turn:        defb 0
 rx_buf:         defs 16
 cwd_clus:       defs 4

@@ -59,17 +59,17 @@ A byte with no section stays `0x00`.
 | Section | Head | Tail | Contents |
 | --- | --- | --- | --- |
 | `code_boot` | `0x0000` | `0x0085` | Reset stub. `mon_done` and `fl_reset` stay in this sector. |
-| `code_shell` | `0x1000` | `0x5023` | Shell, FAT, and the disk path. |
-| `rodata_lib` | `0xE000` | `0xEF7E` | CCP at `0xE000`. BDOS at `0xEAB4`. BIOS at `0xEF00`. |
-| `code_common` | `0xF000` | `0xFF5B` | Bank gate, console, and the flash program. |
+| `code_shell` | `0x1000` | `0x510C` | Shell, FAT, and the disk path. |
+| `rodata_lib` | `0xE000` | `0xEF7E` | CCP at `0xE000`. BDOS at `0xE900`. BIOS at `0xEF00`. |
+| `code_common` | `0xF000` | `0xFF38` | Bank gate, console, and the flash program. |
 | `code_vectors` | `0xFFE0` | `0xFFF2` | Nine interrupt words. Same sector as common. |
 
 These tails are the shell file in the first table.
-Shell code ends at `0x5023`.
-Bytes from `0x5023` to `0xDFFF` are `0x00`.
+Shell code ends at `0x510C`.
+Bytes from `0x510C` to `0xDFFF` are `0x00`.
 The CCP image ends at `0xEF7E`.
 
-Common RAM ends at `0xFF5B`.
+Common RAM ends at `0xFF38`.
 The lock table is eight slots.
 Do not add lock slots without a new measurement of that tail.
 
@@ -91,12 +91,19 @@ Offset `0x0066` is `retn`.
 `rmb` clears the warm lock only.
 The drive clusters for that bank stay.
 
-Each bank keeps its own TPA from `0x0100` to `0xEAB4`.
+Each bank keeps its own TPA from `0x0100` to `0xE900`.
 That address is the BDOS entry at `CALL 5`.
 A warm boot copies from `0xE000` up to `0xEF7E`.
 It does not clear the TPA below `0xE000`.
 Common RAM cannot hold the resident BDOS.
 The directory record at `0xEF7E` stays across that copy.
+
+The dispatch starts at `0xE906`.
+The console router occupies `0xEAA7` to `0xEC10`.
+A console byte stays in the mapped bank.
+The resume stack is the word at `0xEC10`.
+The resume routines end at `0xEC3B`.
+The bytes from `0xEC3B` to `0xEC61` stay blank.
 
 A command with no bank takes the lowest bank from 1 to 7 with an empty drive set.
 When all seven banks have drives, the shell prints `no bank`.
@@ -130,7 +137,7 @@ The prompt is LF, `>`, space. The names are the commands in the table below.
 | `cpm path [n]` | Mount that directory on bank `n`, or on the next free bank when `n` is absent. `.` is the working directory. `..` is the parent. A warm bank prints `warm bank N` and keeps its drives. `rmb n` clears the warm lock so a later mount can replace the drives. A missing `A` prints `A: not mounted`. |
 | `cpm n` | Enter bank `n` with its saved drives. The shell prints `Bank N`. A cleared warm lock is set again. A bank that has never mounted prints `no drives`. |
 | `format yes` | Cold-format the SD card as one MBR FAT32 partition of type `0x0C`. A protective MBR demands a retyped `yes` before any write. Any other second token prints usage and does not write. |
-| `xget name` | Receive one file into the working directory, XMODEM-128 checksum. A name may contain digits. |
+| `xget name` | Receive one file into the working directory by XMODEM-128 CRC. A name may contain digits. |
 | `banks` | Print banks 1–7 as warm (`W`) or cold (`C`). A saved tree also prints its directory. |
 | `halt` | Print `HALT` and stop. |
 | `help` | Print the commands, the machine line, the copyright line, and the LED line. |
@@ -167,12 +174,12 @@ The shell still prints each fault when the command runs.
 The startup banner is `SC131 yash`, that machine line, the copyright line, and a `Type help` hint.
 The help heading is `SC131 yash - SC131 shell`.
 
-ASCI0 and ASCI1 are one console.
-Each port is 115200 8N2.
-A byte from either port is a key.
-Each printed byte goes to both ports.
-ASCI1 does not wait on CTS.
-A port that does not empty drops its byte and the other port still sends.
+The shell prints each byte on ASCI0 and on ASCI1.
+In a CP/M bank the creator port is TTY and the second port joins as CRT.
+The I/O byte selects the console, the reader, the punch, and the list.
+BAT: reads the reader and writes the list.
+A missing console port uses the other attached port.
+Ctrl-\ detaches the port that sent it.
 
 `CALL 5` in a guest bank with no CCP is `ld a,0xFF` / `ret`.
 
@@ -180,7 +187,7 @@ A port that does not empty drops its byte and the other port still sends.
 `ccp_warm` copies the ROM CCP into the selected bank.
 `CALL 5` there is the BDOS in `src/monitor/ccpimage.asm`.
 Function 0 reloads the CCP.
-Functions 1, 2, 6, 9, 10, 11, 12, 25, 26, and 32 serve the console, the drive, DMA, and the user number.
+Functions 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, and 11 serve the console and the I/O byte.
 An 8-bit result is in A and in L, and H is 0.
 Function 24 returns the login mask in HL.
 Functions 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 27, 31, 33, 34, and 35 call `bd_gate` in common RAM.
@@ -190,6 +197,13 @@ A second bank that opens the same file gets `0xFF`.
 The CCP treats `0xFF` as not found, so a name with no drive tries `A:` as well.
 Close, disk reset, and a return to the shell release the locks.
 A sequential read at the end of the file releases that lock.
+
+Functions 12, 25, 26, and 32 serve the drive, DMA, and the user number.
+Function 7 reads the I/O byte and function 8 stores E and returns 0.
+BAT: takes console input from the reader and console output from the list.
+UC1 follows CRT.
+A reader that is not TTY returns Ctrl-Z.
+LPT:, UL1:, and a punch that is not TTY discard the byte.
 
 The FCB stores the start cluster and the size.
 A later read uses that chain when the lock is gone.
@@ -231,7 +245,7 @@ That return follows `CALL 0100`.
 Each reload copies the ROM image and writes page zero.
 The copy clears `bd_drive`, `bd_user`, and `bd_dmaa`.
 A client return passes the logged user and drive in `C`.
-A shell entry and a bank step pass `C` as 0.
+A shell entry and a bank step with no saved stack pass `C` as 0.
 `exit` returns to the shell prompt.
 
 `cpm` stores the bank number in `cpm_bank` and the `BBR` value in `cpm_bbr`.
@@ -246,7 +260,7 @@ With no warm bank, both keys stay at the shell.
 
 The shell does not take Ctrl-^ as a break.
 A terminal can capture that chord.
-XMODEM still stores `0x1B` and `0x1D` as file data.
+XMODEM still stores `0x1B`, `0x1C`, and `0x1D` as file data.
 
 `asci0_isr` and `asci1_isr` take both keys.
 The CP/M console reader takes them too.
@@ -257,9 +271,11 @@ Reset still enters the shell.
 
 A guest that runs with interrupts disabled does not see these keys.
 Console output does not poll the receiver.
-A step into a warm bank reloads that CCP.
-It does not mount the drives again.
-The shell prints `Bank N`.
+
+A step into a bank with a saved stack returns to that program.
+The rotation key is not delivered to the program.
+A step into a bank with no saved stack reloads the CCP and prints `Bank N`.
+That reload does not mount the drives again.
 A step back to the shell prints `Returned`.
 
 ## Disk
@@ -319,7 +335,11 @@ The shell stores the FAT start, the cluster size, and the root LBA.
 `ls` of a pattern that matches nothing prints `no file`.
 `no disk` means the card or the volume is not ready.
 
-`xget` speaks XMODEM-128 checksum. The receiver sends `NAK` (`0x15`) to start checksum mode. A block is `SOH`, the block number, its complement, 128 data bytes, and the sum. A duplicate block is acknowledged and not written. `CAN` (`0x18`) cancels. Thirty `NAK`s, then the transfer stops. The host side is `sx`. Names are 8.3 in the working directory. A name may contain digits. A directory walk follows the cluster chain. Replacing a name frees the old cluster chain, including an end mark of `0x0FFFFFF8`–`0x0FFFFFFF` (`src/monitor/fatfile.asm`).
+`xget` speaks XMODEM-128 with CRC-16. The receiver sends `C` to request that CRC. A block is `SOH`, the block number, its complement, 128 data bytes, and the CRC.
+
+The polynomial is `0x1021` and the start value is 0. No answer selects `NAK` and a one-byte sum.
+
+A duplicate block is acknowledged and not written. `CAN` (`0x18`) cancels. Thirty `NAK`s, then the transfer stops. The host side is `sx`. Names are 8.3 in the working directory. A name may contain digits. A directory walk follows the cluster chain. Replacing a name frees the old cluster chain, including an end mark of `0x0FFFFFF8`–`0x0FFFFFFF` (`src/monitor/fatfile.asm`).
 
 `mkcpm` makes a drive tree in the volume root. The tree is the named directory plus `A` through `P`, each with dot entries. The chain grows when one cluster is not enough (`mk_cpm_tree` in `src/monitor/fatfile.asm`). An existing name is refused. The command stays in the shell because the shell owns the card.
 
@@ -411,13 +431,13 @@ That byte still belongs to the counted sector.
 With no offset, the command compares sector 0 before `yes` and leaves it out of `N`.
 
 This image holds code in seven sectors above sector 0.
-The shell uses `0x1000` through `0x5023`.
+The shell uses `0x1000` through `0x510C`.
 That span occupies five sectors.
 The CCP uses `0xE000`.
 Common code and the vectors share `0xF000`.
-Bytes from `0x5023` to `0xDFFF` are `0x00`.
+Bytes from `0x510C` to `0xDFFF` are `0x00`.
 
-`bd_gate` at `0xF0AA` calls `bd_rom` at `0x4001`.
+`bd_gate` at `0xF0BC` calls `bd_rom` at `0x40D2`.
 The CCP sector stores common-RAM addresses.
 The common sector stores shell addresses.
 A differing sector adds 4096 to the programmed count.
@@ -493,6 +513,13 @@ Slot `0x30000`, BBR `0x30`, holds the MP/M II BDOS images.
 Slot `0x40000`, BBR `0x40`, holds the MP/M II CLI.
 The yash pack fills these four slots with `0xFF`. It does not leave the smoke file there.
 
+MP/M II places the resident system in common memory of about 13 KB to 16 KB.
+A 16 KB common region on a 64 KB machine starts at `0xC000`.
+The program area below that base is 48896 bytes.
+This shell uses 4096 bytes of common memory and a program area of 59392 bytes.
+The larger area holds one program, and the other warm banks keep theirs.
+MP/M II uses the common memory so several programs can run.
+
 The SC130 and the SC126 use this flash and RAM map. The IDE driver is not in this image. `docs/architecture/targets.md` names the planned disk and the other Workshop boards.
 
 ## Host check
@@ -520,10 +547,9 @@ The ROM bytes at `0xE75A` are `C3 5A E3`.
 
 The host check then mounts `SYS` on bank 2.
 Ctrl-^ stays in that bank and the CCP prints `?`.
-Ctrl-[ enters bank 1 and Ctrl-] returns to bank 2.
-The next Ctrl-] returns to the shell.
-Ctrl-[ from the shell enters bank 2.
-Ctrl-[ from bank 1 returns to the shell.
+Ctrl-[ enters bank 1, which has no saved program, so the CCP starts.
+Ctrl-] resumes bank 2 at its command line, then Ctrl-] returns to the shell.
+Ctrl-[ from the shell resumes bank 2, then bank 1, then returns to the shell.
 
 The card holds `MD5.COM` in `A` with size 128 and first byte `C9`.
 
@@ -535,9 +561,9 @@ The final card dump must hold the `HELLO`, `SPIN`, and `RET` bodies.
 The `SYS` tree must hold all 16 letter directories, dot entries, and the grown parent cluster.
 
 The model reads the first shell line on ASCI1.
-It reads the first CP/M `B:` on ASCI1.
-Each printed byte also leaves on ASCI1.
-The checker requires those three results and the 115200 8N2 program line.
+It reads a join byte on ASCI1 while CP/M runs.
+The CP/M prompt stays on the creator port.
+The checker requires the mirror line, the join read, the TTY line, and the 115200 8N2 program line.
 
 The script also sends `cpm 0`, `cpm SYS 8`, `cpm 1`, `zzz`, and `ls NOSUCH.COM`.
 The transcript must show `Bank 0 refused`, `Bank 1-7`, `no drives`, `yash: unknown command`, and `no file`.

@@ -26,19 +26,19 @@ The shell keeps seven CP/M 2.2 banks. Bank 0 is `BBR` `0x00` and stays in flash.
 
 `BBR` `0xF0` aliases common RAM. It is not a CP/M bank.
 
-Common RAM is the 4 KB window at `0xF000`. In this shell it ends at `0xFF5B`. ASCI0 and ASCI1 are one console. Each port is 115200 8N2. The clock is 36.864 MHz.
+Common RAM is the 4 KB window at `0xF000`. In this shell it ends at `0xFF38`. The shell prints on both ports. A CP/M bank splits them into TTY and CRT. Each port is 115200 8N2. The clock is 36.864 MHz.
 
 Ctrl-[ steps to the lower warm bank. Ctrl-] steps to the higher warm bank. The shell is in that ring. The shell does not use Ctrl-^ as a break.
 
 The card is FAT32 on the SC131 SD port. `cpm` mounts `A` through `P` from letter directories. Users 0 to 15 share one directory on each drive. The FCB stores the start cluster and the size. A later read uses that chain when the lock is gone.
 
-Function 27 returns the allocation vector. Function 31 returns one disk parameter block for every letter. That block is 8 MB with 2 KB blocks. The BIOS jump table is at `0xEF00`. `WBOOT` is at `0xEF03`. The TPA runs from `0x0100` to `0xEAB4`.
+Function 27 returns the allocation vector. Function 31 returns one disk parameter block for every letter. That block is 8 MB with 2 KB blocks. The BIOS jump table is at `0xEF00`. `WBOOT` is at `0xEF03`. The TPA runs from `0x0100` to `0xE900`.
 
 `flash` programs the shell in place. It compares 4096-byte sectors. It does not erase sector 0. `fl_reset` stays at `0x007B`.
 
 ## Risks
 
-The lock table is eight slots. Do not add a slot without a new measurement of the tail at `0xFF5B`.
+The lock table is eight slots. Do not add a slot without a new measurement of the tail at `0xFF38`.
 
 Compare sector 0 with the seated image before a flash. Abort the flash when those bytes differ or when `fl_reset` has moved. A differing sector 0 is left in place, and the command still programs the sectors above it.
 

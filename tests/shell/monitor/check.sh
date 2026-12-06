@@ -103,6 +103,7 @@ need("ASCI1 PROG 65 01" in err, "asci1 prog")
 need("ASCI1 MIRROR OK" in err, "asci1 mirror")
 need("ASCI1 RX OK" in err, "asci1 rx")
 need("ASCI1 CPM OK" in err, "asci1 cpm")
+need("IOBYTE TTY OK" in err, "iobyte tty")
 need("CSI/O SD" in banner, "csio")
 need("\ntimeout\n" not in banner, "xmodem timeout")
 need("\ncancelled\n" not in banner, "xmodem cancel")
@@ -176,11 +177,8 @@ if len(sys2) == 2:
     marks = [
         "Bank 2\n",
         "A>Bank 1\n",
-        "A>Bank 2\n",
         "A>Returned\n",
-        "> Bank 2\n",
-        "A>Bank 1\n",
-        "A>Returned\n",
+        "> Returned\n",
     ]
     order_ok = tail.startswith(marks[0])
     pos = len(marks[0]) if order_ok else 0

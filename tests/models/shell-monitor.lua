@@ -169,16 +169,42 @@ local function sum_of(s)
     return n
 end
 
+local function crc16_xmodem(s)
+    local crc = 0
+    for i = 1, #s do
+        crc = crc ~ (string.byte(s, i) << 8)
+        for _ = 1, 8 do
+            local top = (crc & 0x8000) ~= 0
+            crc = (crc << 1) & 0xFFFF
+            if top then
+                crc = crc ~ 0x1021
+            end
+        end
+    end
+    return crc
+end
+
 local function packet(data)
     local body = data .. string.rep("\0", 128 - #data)
     local sum = sum_of(body)
     return string.char(1, 1, 0xFE) .. body .. string.char(sum)
 end
 
+local function packet_crc(data)
+    local body = data .. string.rep("\0", 128 - #data)
+    local crc = crc16_xmodem(body)
+    return string.char(1, 1, 0xFE) .. body
+        .. string.char((crc >> 8) & 255, crc & 255)
+end
+
 local hello_pkt = packet(string.char(0xC3, 0x00, 0x00))
 local spin_pkt = packet(string.char(0xFB, 0x18, 0xFE))
 local ret_pkt = packet(string.char(0xC9))
 local md5_pkt = packet(string.char(0xC9))
+local hello_crc = packet_crc(string.char(0xC3, 0x00, 0x00))
+local spin_crc = packet_crc(string.char(0xFB, 0x18, 0xFE))
+local ret_crc = packet_crc(string.char(0xC9))
+local md5_crc = packet_crc(string.char(0xC9))
 
 local function be32(b1, b2, b3, b4)
     return ((b1 << 24) | (b2 << 16) | (b3 << 8) | b4) & 0xFFFFFFFF
@@ -369,6 +395,16 @@ local function note_tx(value)
         xstate = "sent"
         return
     end
+    if value == 0x43 and (xstate == "idle" or xstate == "need")
+            and tail_is("Waiting for XMODEM\nC") then
+        local pkts = { hello_crc, spin_crc, hello_crc, ret_crc, md5_crc }
+        local pkt = pkts[xgot + 1] or hello_crc
+        for i = 1, #pkt do
+            push_rx(string.byte(pkt, i))
+        end
+        xstate = "sent"
+        return
+    end
     if value == 0x06 and xstate == "sent" then
         push_rx(0x04)
         xstate = "eot"
@@ -384,7 +420,28 @@ local function note_tx(value)
         if letter == string.byte("A") or letter == string.byte("B") then
             if cpm_stage == 0 then
                 cpm_stage = 1
-                queue_line1("B:")
+                local n1 = #tx1
+                local split = true
+                if n1 >= 3 and tx1[n1 - 2] == 10 and tx1[n1] == string.byte(">") then
+                    local letter = tx1[n1 - 1]
+                    if letter == string.byte("A") or letter == string.byte("B") then
+                        split = false
+                    end
+                end
+                if n1 >= 2 and tx1[n1 - 1] == 10 then
+                    local letter = tx1[n1]
+                    if letter == string.byte("A") or letter == string.byte("B") then
+                        split = false
+                    end
+                end
+                if split then
+                    io.stderr:write("IOBYTE TTY OK\n")
+                else
+                    io.stderr:write("IOBYTE TTY FAIL\n")
+                end
+                queue_line("B:")
+                push_rx1(0x20)
+                push_rx1(0x1C)
             elseif cpm_stage == 1 then
                 cpm_stage = 2
                 queue_line("MD5")
@@ -408,22 +465,25 @@ local function note_tx(value)
                     rot = 1
                     push_rx(0x1E)
                     push_rx(0x0D)
-                elseif rot == 1 or rot == 5 then
-                    rot = rot + 1
+                elseif rot == 1 then
+                    rot = 2
                     push_rx(0x1B)
-                elseif rot == 2 or rot == 3 then
-                    rot = rot + 1
+                elseif rot == 2 then
+                    -- Bank 1 has no saved stack, so it prints a prompt.
+                    -- Bank 2 resumes on the first 0x1D and reads the second.
+                    rot = 4
                     push_rx(0x1D)
-                elseif rot == 6 then
-                    rot = 7
-                    push_rx(0x1B)
+                    push_rx(0x1D)
                 end
             end
         end
     end
     if n >= 3 and tx[n - 2] == 10 and tx[n - 1] == string.byte(">") and tx[n] == string.byte(" ") then
         if rot == 4 then
-            rot = 5
+            -- Resume bank 2, then bank 1, then return to the shell.
+            rot = 8
+            push_rx(0x1B)
+            push_rx(0x1B)
             push_rx(0x1B)
             return
         end
@@ -498,11 +558,15 @@ function io_out(port, value, cycles)
     end
     if port == 0xC7 then
         tx1[#tx1 + 1] = value
-        if not asci1_mirror_logged and #tx1 >= 5 then
+        if not asci1_mirror_logged and #tx1 >= 8 then
             local n = #tx1
-            if tx1[n - 4] == string.byte("H") and tx1[n - 3] == string.byte("A")
-                and tx1[n - 2] == string.byte("L") and tx1[n - 1] == string.byte("T")
-                and tx1[n] == 10 then
+            if tx1[n] == 10 and tx1[n - 1] == string.byte("1")
+                and tx1[n - 2] == string.byte(" ")
+                and tx1[n - 3] == string.byte("k")
+                and tx1[n - 4] == string.byte("n")
+                and tx1[n - 5] == string.byte("a")
+                and tx1[n - 6] == string.byte("B")
+                and tx1[n - 7] == 10 then
                 local same = #tx == #tx1
                 if same then
                     for i = 1, #tx do
