@@ -6,38 +6,25 @@ Three images are easy to mix up.
 
 | What | Where | Reset does |
 | --- | --- | --- |
-| Shell file | `build/images/monitor/monitor.bin`, 65536 bytes, sha256 `7f7c2927a5c3bf4ae8a80db8315e2efbc731f16a97055094b5cb33844b1c15cc`. `flash` writes this file into U1. | `SC131 yash`, then `>`. |
-| Socket shell | `build/images/monitor/sc131-yash.bin`, 524288 bytes, sha256 `5148719a74ed81920bed52e515a8f8347053c6e923d6a94378d050862f0eb5b4`. | Same banner. Bytes from `0x10000` come from `rom/sc131.bin`. |
-| Committed ROM | `rom/sc131.bin`, sha256 `d3a63d69fec458e647b80e07d32fc86c74cff930eca02fb61589a5b8b51c99e5` | The smoke image. It halts. It does not enter the shell (`docs/rom/rom-layout.md`). |
+| Shell file | `build/images/monitor/monitor.bin`, 65536 bytes. `flash` writes this file into U1. | `SC131 yash`, then `>`. |
+| Socket pack | `build/images/monitor/sc131-yash.bin`, 524288 bytes. `src/monitor/pack.py` builds it. | Do not burn this pack unless a socket burn was asked for. |
+| Smoke file | `rom/sc131.bin`. The layout is `docs/rom/rom-layout.md`. | It halts. It is not this shell. |
 
-The shell image is the 64 KB monitor at address 0.
+The shell image is the 64 KB file at address 0.
 `flash` writes that file. It does not erase sector 0 when the sector matches, and it does not write at or above `0x80000`.
-`src/monitor/pack.py` copies `rom/sc131.bin` from `0x10000`, then fills four reserved slots with `0xFF`.
-A socket burn of `sc131-yash.bin` replaces the whole chip.
-Do not burn it unless that was asked for.
-The rollback for the chip that is in U1 is `rom-backups/known-good-romwbw.bin`, sha256 `8d743d54c1e88dd363e5688f78fb8815e4f4a347fa0d33b5f427d7389abdbb55`.
+`src/monitor/pack.py` copies `rom/sc131.bin` after the shell, then fills four reserved slots with `0xFF`.
+A socket burn of the pack replaces the whole chip.
+The named rollback image is `rom-backups/known-good-romwbw.bin`.
 
 ## For an agent
 
-Build and prove on the Ubuntu container. The repository is `/data/microkernel-z180` there and `/Users/phillip/Container/ubuntu-data/microkernel-z180` on the Mac. Programmer and serial stay on the Mac.
+The agent file is `AGENTS.md`. Build and the host check run on the Ubuntu container. Programmer and serial stay on the Mac.
 
-```
-hc exec --on ubuntu --timeout 200 -- bash -lc 'cd /data/microkernel-z180 && make monitor-check'
-```
+`z88dk-ticks -mz180` keeps the built-in Z180 MMU. The host model must not define `memory_read`. `io_out` returns `-1` for the MMU ports `0x38`, `0x39`, `0x3A`, and `0x3F`. The model is `tests/models/shell-monitor.lua`.
 
-The last line is `PASS`. This proof is not part of `make check`.
+Use the existing `rc-screen` session. Do not open a second screen on the FTDI. Do not use `rc-screen --stuff` for raw bytes. Write host-to-board bytes to the PTY slave. Lines from the board end in LF. Take a transcript with `rc-screen --hardcopy`. On macOS, `cat -v` shows the bytes.
 
-`z88dk-ticks -mz180` keeps the built-in Z180 MMU. The host model must not define `memory_read`. `io_out` returns `-1` for the MMU ports (`0x38`, `0x39`, `0x3A`, `0x3F`) so the emulator still sees `CBR`, `BBR`, `CBAR`, and `ICR` (`tests/models/shell-monitor.lua`).
-
-The console holder is the existing `rc-screen` session. Do not open a second screen on the FTDI. Do not use `rc-screen --stuff` for raw bytes. Write host-to-board bytes to the PTY slave. Lines from the board end in LF. Take a transcript with `rc-screen --hardcopy`. On macOS, `cat -v` shows the bytes. `cat -A` does not.
-
-Programmer, when a burn has been asked for:
-
-- Part name for minipro 0.7.4 is `SST39SF040`. `SST39SF040@DIP32` is not in that database.
-- `rc-burn` with no `-p` selects `SST27SF256@DIP28`. That is the wrong part.
-- `rc-burn` passes `-y`. A wrong ID does not stop the erase. Read the ID first. `0xBFB7` is this flash. `0xFFFF` is an empty socket. Overcurrent protection means the chip is in backwards. Power the programmer down and reseat it. Do not retry the same seating.
-- A `.bin` must be 524288 bytes. A short file is rejected, and a write erases the whole device.
-- Seat the 32-pin DIP in the 40-pin ZIF with the notch toward the lever. The 32 pins are the ones farthest from the lever. The 8 positions nearest the lever stay empty.
+The part name for minipro 0.7.4 is `SST39SF040`. `SST39SF040@DIP32` is not in that database. Read the identifier before a socket erase. `0xBFB7` is this flash. A socket file must be 524288 bytes. In-situ `flash` uses the 64 KB shell and does not erase sector 0.
 
 ## Banks
 
@@ -463,10 +450,13 @@ This shell has 4096 bytes of common RAM.
 Do not start MP/M II until a later common size is chosen.
 Slot `0x30000`, BBR `0x30`, holds the MP/M II BDOS images.
 Slot `0x40000`, BBR `0x40`, holds the MP/M II CLI.
-`rom/sc131.bin` still holds the smoke image for a smoke burn.
-The yash pack does not keep that image in these four slots.
+The yash pack fills these four slots with `0xFF`. It does not leave the smoke file there.
 
-## Proof
+The SC130 and the SC126 use this flash and RAM map. The IDE driver is not in this image. `docs/architecture/targets.md` names the planned disk and the other Workshop boards.
+
+## Host check
+
+This is the contract of `make monitor-check`. It is not a record of one run.
 
 `tests/shell/monitor/check.sh` assembles the image, runs it under `z88dk-ticks` to `mon_done`, and checks the transcript and the card dump. The scripted card carries a protective MBR, so `format yes` runs the gate four times: an empty retype aborts, a mistyped retype aborts, a retyped `yes` formats, and the next plain run finds that MBR and formats without asking. The model dumps the card at the last refusal; that dump must still show the protective MBR at LBA 0, the `EFI PART` header at LBA 1, and none of the format's boot or FAT sectors written. The card then receives `HELLO.COM`, receives `SPIN.COM`, replaces `HELLO.COM`, and receives `RET.COM` (`C9`, return). `mkcpm SYS` builds the drive tree. The shell enters `SYS`, `P`, the parent, and `A`, and `pwd` prints those paths. It receives `MD5.COM` in `A`. `ls` prints `----A 128  MD5.COM`. `cd ../..` returns to `/`. `cd /SYS/B` enters `B`. `cd ../a` returns to `A`. From `/SYS`, `cpm . 1` prints `warm bank 1` after that bank already has drives.
 

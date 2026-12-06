@@ -1,6 +1,6 @@
 # Method of operation
 
-This is the machine in `src/`.
+This is the machine in `src/`. It is not the SC131 shell. The shell is `docs/architecture/monitor.md`.
 
 ![System image: common memory, the system bank, and a user bank](../diagrams/components.svg)
 

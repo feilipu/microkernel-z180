@@ -1,10 +1,29 @@
 # Burner-machine handoff
 
-You are on the machine with the ROM programmer and the SC131. The image to burn is already in the repository. Build it again only to prove the file, or to make the two-wait fallback. The layout is `docs/rom/rom-layout.md`. The socket steps are `docs/bench/burner-instructions.md`. The first-power banner is `docs/bench/first-burn.md`. The bench gate is `docs/bench/bench-inventory.md`: clock **GO**, oscillator 18.432 MHz, PHI 36.864 MHz, before any erase. The image always writes the doubler.
+The chip that runs the shell is updated in place. The file is `build/images/monitor/monitor.bin`. The command is `flash`. The shell document states the sector rules. Do not socket-burn while that chip is in the board.
+
+`rom/sc131.bin` is the smoke file. It halts. Do not burn it over the shell. The socket pages describe that file and a socket erase. They are not the operating image.
+
+The clock gate still applies before any socket erase. The oscillator can is 18.432 MHz. PHI is 36.864 MHz. The sheet is `docs/bench/bench-inventory.md`.
+
+## Operating image
+
+Build the shell on the Ubuntu container. The tree there is `/data/microkernel-z180`. Enter it with `hc exec --on ubuntu`. The tools are `z88dk-z80asm`, `z88dk-ticks`, and `python3`. The CCP source is `/home/phillip/src/CPM-IDE`.
+
+From the repository root:
+
+```
+make -C src/monitor
+make monitor-check
+```
+
+`make -C src/monitor` writes `build/images/monitor/monitor.bin`. That file is 65536 bytes. `make monitor-check` runs `tests/shell/monitor/check.sh`. The contract is the Host check section of `docs/architecture/monitor.md`. `make check` does not build this file.
+
+Seat the chip and use `flash` for a later update. Compare sector 0 before that command. Abort when sector 0 differs or when `fl_reset` has moved. `fl_reset` stays at `0x007B`. Do not socket-burn `build/images/monitor/sc131-yash.bin` unless a socket burn was asked for.
 
 ## What to pull
 
-The repository, at a commit that contains `rom/sc131.bin`. The files you use are:
+The repository. For a socket session the files are:
 
 | File | Role |
 | --- | --- |
@@ -17,9 +36,11 @@ The repository, at a commit that contains `rom/sc131.bin`. The files you use are
 
 If the bench sheet is **NO-GO**, do not erase a device. Fill `docs/handoff/report.md` with that and stop.
 
-## What to build or download
+## Smoke file session
 
-Prefer the committed `rom/sc131.bin`. Check it before you erase:
+This rebuild checks the smoke file. It does not build the shell. The shell command is `make monitor-check`.
+
+Prefer the committed `rom/sc131.bin` only when a smoke session was asked for. Check it before you erase:
 
 ```
 sha256sum rom/sc131.bin

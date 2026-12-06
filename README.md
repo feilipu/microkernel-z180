@@ -2,7 +2,9 @@
 
 The SC131 shell in `src/monitor/` runs CP/M 2.2 in seven RAM banks. `flash` programs the 64 KB shell into U1. The shell file is `build/images/monitor/monitor.bin`.
 
-Each bank is one CP/M machine. Page zero, the TPA, and BDOS at `CALL 5` belong to that bank. Common RAM is 4 KB. The shell stays in flash at bank 0. Banks 1 to 7 hold the clients. `docs/architecture/monitor.md` describes the commands and the image. The boards are `docs/architecture/targets.md`.
+Each bank is one CP/M machine. Page zero, the TPA, and BDOS at `CALL 5` belong to that bank. Common RAM is 4 KB. The shell stays in flash at bank 0. Banks 1 to 7 hold the clients.
+
+`docs/architecture/monitor.md` describes the commands and the image. The boards are `docs/architecture/targets.md`.
 
 ## Commands
 
@@ -20,15 +22,16 @@ The prompt is `>`.
 
 The shell prints `Bank N` before CP/M starts. A warm bank keeps its drives.
 
-## How to test
+## How to build
 
-From the repository root:
+Build on the Ubuntu container. From the repository root:
 
 ```
+make -C src/monitor
 make monitor-check
 ```
 
-The proof runs the shell under `z88dk-ticks`. The last line is `PASS`.
+The first command writes the 64 KB shell file. The second command runs the host check. That check is not `make check`. `make check` builds the nucleus. `AGENTS.md` names the tools, the risks, and the later clients.
 
 ## Hardware
 
@@ -38,6 +41,7 @@ The proof runs the shell under `z88dk-ticks`. The last line is `PASS`.
 
 ## Documents
 
+- `AGENTS.md` — how to build the shell, the limits, and the later clients.
 - `docs/architecture/monitor.md` — the shell, the image, and the disk calls.
 - `docs/architecture/targets.md` — the Workshop boards.
 - `docs/README.md` — the document index.

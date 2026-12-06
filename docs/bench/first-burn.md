@@ -1,5 +1,7 @@
 # First burn — startup smoke image
 
+This page is the smoke image in `src/boot/smoke.asm`. It is not the shell. The shell is `docs/architecture/monitor.md`. Do not burn this image over the chip that runs the shell.
+
 Burn this only after `docs/bench/bench-inventory.md` says **GO** and the oscillator can says 18.432 MHz. The image writes the doubler (`src/boot/smoke.asm`). PHI is 36.864 MHz. A 20 MHz part is not a target (`docs/architecture/targets.md`).
 
 The image is a custom startup. It writes `CBAR = 0xF0` once and leaves `BBR` at `0x00` so execution stays in flash (`src/boot/smoke.asm:27–37`, `src/boot/smoke.asm:101–106`). The stock `+scz180` block is not in the binary (`tests/boot/smoke/check.sh:133`).

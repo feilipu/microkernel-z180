@@ -1,5 +1,7 @@
 # Section placement
 
+The shell section table is in `docs/architecture/monitor.md`. This page is the placement rule for every image in the tree.
+
 Every image is placed by `SECTION` and `ORG`. `tools/section_image.py` only copies the files `z88dk-z80asm -b` already wrote. The map symbols `__head`, `__size`, and `__tail` are the linker's span from address 0 through the highest byte. They are not a section and they are not code. An `addr` symbol with an empty section field is unsectioned. The maps from this tree have none.
 
 Inside a section, `$` in `defs` is the section offset at assemble time. `ORG` is added at link time for labels. A pad of the form `defs ABS - $` is valid only in a section whose `ORG` is 0. Bridging pads that existed only to reach the next region's address were removed. The stitch writes zeros in the hole.

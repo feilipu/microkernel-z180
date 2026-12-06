@@ -1,6 +1,6 @@
 # Small Computer Workshop targets
 
-The product targets are Small Computer Workshop Z180 boards. YAZ180 is not a target. This file is the board list, the clock, and the disk split. The nucleus is `docs/architecture/method-of-operation.md`.
+The product targets are Small Computer Workshop Z180 boards. YAZ180 is not a target. This file is the board list, the clock, and the disk split. The operating image is the shell in `docs/architecture/monitor.md`. The nucleus document describes a different machine.
 
 ## Clock
 
@@ -20,17 +20,19 @@ The Z180 supplies the 20-bit address. Flash occupies physical `0x00000`–`0x7FF
 
 ![Physical flash and SRAM, and the logical window](../diagrams/physical-map.svg)
 
-The system bank is `BBR` `0x80`. The shipped user banks are `0x90`, `0xA0`, `0xB0`, and the spare `0xC0`. Hardware pages `0xD0`, `0xE0`, and `0xF0` are free. The lower 60 KB of the common page does not alias common memory.
+The shell banks are in the shell document. Bank 0 is `BBR` `0x00` and stays the shell in flash. Banks 1 to 6 are `BBR` `0x90` through `0xE0`. Bank 7 is `BBR` `0x80`.
 
-The design count is 7 CP/M banks plus the system bank. The system page stays the system bank. `CBAR` stays `0xF0`.
+`BBR` `0xF0` aliases common RAM. It is not a CP/M bank. `CBAR` stays `0xF0`.
 
-A second flash socket is a select. It is not eight more banks. The kernel requires ROM at the bottom of the address space and RAM at the top.
+The nucleus document names a different set. There the system bank is `BBR` `0x80`, and the user banks stop at `0xC0`. Do not apply that set to the shell.
+
+A second flash socket is a select. It is not eight more banks. The shell requires ROM at the bottom of the address space and RAM at the top.
 
 ## Packed prototype
 
 The SC131 is the pocket computer and the packed ROM. It has no expansion bus. It has one `SST39SF040` and one SD card. The SD card uses CSI/O. The select port is `0x0C`. `CNTR` is `0xCA`. `TRDR` is `0xCB`.
 
-The socket shell is `build/images/monitor/sc131-yash.bin`. `rom/sc131.bin` is the smoke image. SD is the only disk.
+The operating file is `build/images/monitor/monitor.bin`. `flash` writes that file. `rom/sc131.bin` is the smoke file. It halts. SD is the only disk in this image.
 
 ## Bus boards
 
@@ -61,7 +63,7 @@ These products do not run this kernel.
 - PPIDE at I/O `0x20` as the main disk.
 - YAZ180.
 
-An expansion UART, a real-time clock, and I2C stay out of the nucleus.
+An expansion UART, a real-time clock, and I2C stay out of this image.
 
 ## Disk
 

@@ -20,17 +20,19 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 #
-# Top-level build and proof interface for microkernel-z180.
+# Top-level build interface.
+# The default target is the nucleus suite. It is not the shell.
 #
 # Targets:
-#   make / make check     run the ten host proofs in manifest order
-#   make check-<case>     run one proof case
-#   make image-<case>     build one image without running its proof
-#   make rom              pack rom/sc131.bin from src/ images
-#   make rom-check        rebuild ROM twice and verify against rom/sc131.bin
-#   make monitor-check    build and prove the monitor shell
-#   make verify           check + rom-check + monitor-check
-#   make list             print the ordered case manifest
+#   make / make check     ten nucleus host proofs, in manifest order
+#   make -C src/monitor   write build/images/monitor/monitor.bin
+#   make monitor-check    build the shell and run its host check
+#   make check-<case>     run one nucleus proof case
+#   make image-<case>     build one nucleus image without its proof
+#   make rom              pack the smoke file rom/sc131.bin
+#   make rom-check        rebuild that smoke file and compare it
+#   make verify           nucleus suite, smoke rebuild, and shell check
+#   make list             print the ordered nucleus case manifest
 #   make clean            remove build/ and rom/build/
 
 HERE := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))

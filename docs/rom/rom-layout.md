@@ -1,6 +1,6 @@
 # SC131 ROM layout
 
-This page describes the committed file `rom/sc131.bin`. The device in U1, and the packed shell image, are `docs/architecture/monitor.md`. Reset of this committed file is the smoke image. It does not enter the shell.
+This page describes the committed file `rom/sc131.bin`. That file is the smoke image. It halts. It is not the shell in U1. The shell is `docs/architecture/monitor.md`.
 
 The file is 524288 bytes, the whole `SST39SF040` (`docs/design/microkernel-z180-design.md:377`). Physical addresses and file offsets are the same numbers. `make rom` builds it (top-level `Makefile`, `rom/Makefile`). `rom/pack.py` is the only writer. It copies three built images, one slice of the loader, and `0xFF` padding, then writes a directory. It does not assemble code and it does not edit a byte inside a landed image.
 

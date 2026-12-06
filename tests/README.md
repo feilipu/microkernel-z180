@@ -1,8 +1,10 @@
 # Host proofs
 
-Ten cases prove the software paths the socket image runs. Each case builds one complete image and runs it under `z88dk-ticks`. The proof is the build: every `check.sh` assembles the image itself from the same sources its `Makefile` names, then runs the emulator and a static checker over the image, the map, and the transcript. `make check` runs the cases in manifest order (`tests/cases.mk`) and stops at the first failure.
+The operating image is the shell. Build it with `make -C src/monitor`. Run the host check with `make monitor-check`. The contract is the Host check section of `docs/architecture/monitor.md`.
 
-The shell (`tests/shell/monitor`) and the ROM rebuild (`tests/rom`) are proved separately: `make monitor-check`, `make rom-check`. `make verify` runs all three and ends with `VERIFY PASS`.
+`make check` runs ten nucleus cases. Those cases are a different machine. Do not apply their bank numbers to the shell. `make rom-check` rebuilds the smoke file `rom/sc131.bin`. That file halts. Do not burn it over the shell.
+
+Each nucleus case builds one image and runs it under `z88dk-ticks`. Every `check.sh` assembles that image from the sources its `Makefile` names. `make check` follows `tests/cases.mk` and stops at the first failure. `make verify` runs the nucleus suite, the smoke rebuild, and the shell check.
 
 ## How to add a case
 
@@ -11,9 +13,11 @@ The shell (`tests/shell/monitor`) and the ROM rebuild (`tests/rom`) are proved s
 3. Add `check.sh` beside the case (or beside `image/`, for stages). It must assemble with `z88dk-z80asm -mz180`, write every artifact under `$PROOF` (default `$BUILD_ROOT/proofs/<case>`), read every model path from the environment with a relative fallback, and exit 0 printing the manifest success line only when every assertion holds.
 4. Add the case slug, directory, and success line to `tests/cases.mk`, and a `check-<case>` / `image-<case>` chain link in the top-level `Makefile`.
 
-## What PASS means
+## Nucleus checker lines
 
-A proof has passed when its `check.sh` exits 0. The script prints `FAIL` and exits 1 when any check misses. `z88dk-ticks` appends a cycle count as the last stdout line unless the command passes `-no-cycles`; the boot cases pass `-no-cycles` and the later cases treat that last line as an integer and check the program lines above it.
+These lines belong to the nucleus cases. They are not the shell. A nucleus `check.sh` has passed when it exits 0.
+
+The script prints `FAIL` and exits 1 when any check misses. `z88dk-ticks` appends a cycle count as the last stdout line unless the command passes `-no-cycles`. The boot cases pass `-no-cycles`. The later cases treat that last line as an integer and check the program lines above it.
 
 Transcript artifacts, per case, under `build/proofs/<case>/`:
 
@@ -127,8 +131,6 @@ EVTS=2,1,4,5 SHELL=1 STARTED=5 G_COUNT=32 A_COUNT=64 B_COUNT=16
 
 `EVTS` is the roam sequence: away to bank 2, back to bank 1, drop to the shell bank 4, attach the started guest bank 5. `SHELL=1` is the shell prompt seen after the drop; `STARTED=5` is the bank `FN_START` returned. `G_COUNT=32` is the guest's full run after attach, and `PASS` in `tx0.bin` is its report. `A_COUNT` equals `LAST_AS` (64): the per-bank task output with the shell and guest report strings (`ROAM> `, `START 5`, `PASS`) excluded from the count. `B_COUNT=16` is the full bank-2 run, all delivered while attached: the model waits for the sixteenth `B` before roaming back. The checker's success line is `ROAM_OK`.
 
-## Bench, then the first socket
+## Bench
 
-Increment 0 is filled in at the board before any chip is burned: `docs/bench/bench-inventory.md`.
-
-The smoke image is the first burn: `docs/bench/first-burn.md`. Host proofs do not program a device. A green `make check` is the software line. The socket, the 70 ns fetch, a real overrun, a pulled card, and a power cycle stay on the bench (`docs/design/microkernel-z180-design.md:574`).
+The clock gate before a socket erase is `docs/bench/bench-inventory.md`. The smoke file and its socket steps are `docs/bench/first-burn.md`. Do not burn that file over the shell. The shell update is `flash` of `build/images/monitor/monitor.bin`. Host checks do not program a device.

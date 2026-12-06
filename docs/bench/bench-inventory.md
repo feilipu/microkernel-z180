@@ -1,5 +1,7 @@
 # Increment 0 — bench inventory
 
+The operating image is the shell in `docs/architecture/monitor.md`. This sheet is the clock gate before a socket erase. It is not a description of the shell.
+
 No code. Fill this sheet at the SC131 before anyone burns a chip (`docs/design/microkernel-z180-design.md:584–586`). Five minutes, power off for the chip readings, one cable in your hand.
 
 The board the design names is the SC131 (`docs/design/microkernel-z180-design.md:3`, `docs/design/microkernel-z180-design.md:693`). On that board the parts are:

@@ -1,41 +1,36 @@
 # Documentation index
 
-The product is the SC131 shell. It runs CP/M 2.2 in seven RAM banks. `flash` programs the 64 KB image in place. Start with `architecture/monitor.md` and `architecture/targets.md`.
+The product is the SC131 shell. It runs CP/M 2.2 in seven RAM banks. `flash` programs the 64 KB image in place. Start with `../AGENTS.md`, `architecture/monitor.md`, and `architecture/targets.md`.
 
-The wiki holds the same pages, with an index and links back to these documents: https://github.com/feilipu/microkernel-z180/wiki
+The wiki holds the same shell pages, with an index and links back to these documents: https://github.com/feilipu/microkernel-z180/wiki
 
-## Architecture — how the current machine works
+## Shell — the operating image
 
-- `architecture/targets.md` — the Small Computer Workshop boards, the 36.864 MHz clock, and the disk split.
-- `architecture/method-of-operation.md` — the procedure: boot, task life cycle, syscall, interrupt, disk.
-- `architecture/sections.md` — the section map: what sits in common memory, `BANK_0`, and a user bank.
-- `architecture/ei-landing.md` — the critical sections: every enable site, then and now.
-- `architecture/reuse.md` — what this tree reuses from z88dk and CPM-IDE, and what it carries itself.
-- `architecture/console-and-disks.md` — consoles, drive letters, and the one-writer rule.
-- `architecture/monitor.md` — the shell: what it is and what packed image carries it. The bank, path, drive, and flash diagrams are in that page.
+- `architecture/monitor.md` — commands, banks, disk calls, in-situ `flash`, and the host-check contract.
+- `architecture/targets.md` — the Workshop boards, the 36.864 MHz clock, and the disk split.
+- `architecture/sections.md` — how `SECTION` and `ORG` place an image. The shell table is in the shell document.
 - `diagrams/` — the SVG files. Each architecture page shows the diagram next to the text it supports.
 
-## Design — why it is shaped this way
+## Nucleus — a different machine
 
+These pages describe `src/` and the host proofs under `tests/`. They are not the shell. Do not apply their bank numbers to the shell.
+
+- `architecture/method-of-operation.md` — boot, task life cycle, syscall, interrupt, and disk for that machine.
+- `architecture/ei-landing.md` — the enable sites in that machine.
+- `architecture/console-and-disks.md` — the bank-switch proof. There, digit 7 is `BBR` `0xF0`.
+- `architecture/reuse.md` — what this tree reuses from z88dk and CPM-IDE.
 - `design/microkernel-z180-design.md` — the design argument.
-- `design/microkernel-z180-review.md` — the adjudicated review.
+- `design/microkernel-z180-review.md` — the review of that argument.
 - `design/history.md` — the increment history and the former directory names.
 
-## Bench — operator and bench
+## Smoke file — not the shell
 
-- `bench/bench-inventory.md` — the GO / NO-GO sheet. Fill it at the board before any erase.
-- `bench/first-burn.md` — the first burn and the first-power banner.
+`rom/sc131.bin` halts. Do not burn it over the chip that runs the shell.
+
+- `rom/rom-layout.md` — the layout of that committed file.
+- `bench/bench-inventory.md` — the clock gate before a socket erase.
+- `bench/first-burn.md` — the smoke image and its banner.
 - `bench/burner-instructions.md` — the programmer profile and the socket steps.
-
-## ROM — the burn record
-
-- `rom/rom-layout.md` — offsets, checksums, SHA-256, and the rebuild procedure.
-
-## Upstream — gaps filed upstream
-
-- `upstream/z88dk-additions.md` — where a z88dk target cannot serve the image.
-
-## Handoff — the burner machine
-
-- `handoff/README.md` — what to pull, what to burn, what to send back.
+- `handoff/README.md` — what to pull for a socket session, and what not to burn.
 - `handoff/report.md` — the report form.
+- `upstream/z88dk-additions.md` — where a z88dk target cannot serve an image.

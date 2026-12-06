@@ -1,6 +1,6 @@
 # Console switch, drive map, and one-bank relog
 
-This is the operator path proved in `tests/consoles/bank-switch/`. The socket image stays the `src/` system. `rom/sc131.bin` does not pack this stage (`docs/rom/rom-layout.md`). The procedure of the machine underneath is `docs/architecture/method-of-operation.md`.
+This page is the bank-switch proof in `tests/consoles/bank-switch/`. It is not the SC131 shell. In the shell, bank 7 is `BBR` `0x80`. The procedure of the nucleus is `docs/architecture/method-of-operation.md`.
 
 Seven application banks (`BANK_SLOTS`, `tests/consoles/bank-switch/image/z180.inc:206`). Bank `n` is `BBR` `0x90 + (n - 1) * 0x10` (`index_bbr`, `tests/consoles/bank-switch/image/policy.asm:772–779`). Digit `1` is `0x90`. Digit `7` is `0xF0`. This image installs the system bank and banks 1–3. Banks 4–7 have an entry word of zero (`tests/consoles/bank-switch/image/policy.asm:814–821`).
 
