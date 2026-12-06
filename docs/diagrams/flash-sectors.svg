@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 460" width="1100" height="460" role="img" aria-labelledby="title desc">
   <title id="title">Flash sectors in the 64 KB shell</title>
-  <desc id="desc">Sector 0 is the reset stub and is left out of the program count when it matches. Five shell sectors, the CCP sector, and the common sector hold this image. The shell ends at 0x5FEE inside sector 5. Eight sectors from 0x6000 through 0xDFFF are 0x00. The seated update programmed 8192 bytes.</desc>
+  <desc id="desc">Sector 0 is the reset stub and is left out of the program count when it matches. Six shell sectors, the CCP sector, and the common sector hold this image. The shell ends at 0x603C inside sector 6. Seven sectors from 0x7000 through 0xDFFF are 0x00. The seated update programmed 28672 bytes.</desc>
   <rect width="1100" height="460" fill="#f6f3ee"/>
   <text x="28" y="36" font-family="sans-serif" font-size="22" font-weight="700" fill="#1c2833">Sectors in the 64 KB shell file</text>
   <text x="28" y="62" font-family="sans-serif" font-size="15" fill="#34495e">Each cell is 4096 bytes. A match is not erased. A differ adds 4096 to the count.</text>
@@ -30,12 +30,16 @@
 
     <rect x="338" y="100" width="58" height="92" fill="#e7f0f8" stroke="#1f4e79"/>
     <text x="367" y="128" text-anchor="middle" font-weight="700">5</text>
-    <text x="367" y="148" text-anchor="middle">shell</text>
-    <text x="367" y="168" text-anchor="middle">to 5023</text>
+    <text x="367" y="152" text-anchor="middle">shell</text>
 
-    <rect x="400" y="100" width="338" height="92" fill="#f6f3ee" stroke="#7f8c8d"/>
-    <text x="569" y="140" text-anchor="middle" font-weight="700">6–13</text>
-    <text x="569" y="164" text-anchor="middle">0x6000–0xDFFF is 0x00. Eight sectors match.</text>
+    <rect x="400" y="100" width="58" height="92" fill="#e7f0f8" stroke="#1f4e79"/>
+    <text x="429" y="128" text-anchor="middle" font-weight="700">6</text>
+    <text x="429" y="148" text-anchor="middle">shell</text>
+    <text x="429" y="168" text-anchor="middle">0x603C</text>
+
+    <rect x="462" y="100" width="276" height="92" fill="#f6f3ee" stroke="#7f8c8d"/>
+    <text x="600" y="140" text-anchor="middle" font-weight="700">7–13</text>
+    <text x="600" y="164" text-anchor="middle">0x7000–0xDFFF is 0x00.</text>
 
     <rect x="742" y="100" width="150" height="92" fill="#e7f6f1" stroke="#0f6e56"/>
     <text x="817" y="136" text-anchor="middle" font-weight="700">14 · 0xE000</text>
@@ -55,10 +59,10 @@
   <text x="48" y="390" font-family="sans-serif" font-size="14" fill="#1c2833">This image matched. No extra line.</text>
 
   <rect x="384" y="230" width="688" height="180" rx="10" fill="#e7f0f8" stroke="#1f4e79" stroke-width="2"/>
-  <text x="404" y="264" font-family="sans-serif" font-size="16" font-weight="700" fill="#1f4e79">This image uses seven sectors</text>
-  <text x="404" y="294" font-family="sans-serif" font-size="14" fill="#1c2833">Five shell sectors, the CCP sector, and the common sector.</text>
-  <text x="404" y="318" font-family="sans-serif" font-size="14" fill="#1c2833">The shell ends at 0x5FEE, inside the fifth shell sector.</text>
-  <text x="404" y="342" font-family="sans-serif" font-size="14" fill="#1c2833">Bytes from 0x5FEE to 0xDFFF stay 0x00.</text>
+  <text x="404" y="264" font-family="sans-serif" font-size="16" font-weight="700" fill="#1f4e79">This image uses eight sectors</text>
+  <text x="404" y="294" font-family="sans-serif" font-size="14" fill="#1c2833">Six shell sectors, the CCP sector, and the common sector.</text>
+  <text x="404" y="318" font-family="sans-serif" font-size="14" fill="#1c2833">The shell ends at 0x603C, inside sector 6.</text>
+  <text x="404" y="342" font-family="sans-serif" font-size="14" fill="#1c2833">Bytes from 0x603C to 0xDFFF stay 0x00.</text>
   <text x="404" y="366" font-family="sans-serif" font-size="14" fill="#1c2833">A differing sector adds 4096 to the count.</text>
-  <text x="404" y="390" font-family="sans-serif" font-size="14" fill="#1c2833">This update programmed 8192 bytes.</text>
+  <text x="404" y="390" font-family="sans-serif" font-size="14" fill="#1c2833">This update programmed 28672 bytes.</text>
 </svg>

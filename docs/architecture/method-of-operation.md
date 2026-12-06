@@ -10,6 +10,104 @@ The processor is a Z8S180. Internal I/O is relocated to `0xC0`. The clock is a p
 
 Both ASCI channels are 115200 baud, 8 data bits, no parity, 2 stop bits. The bit clock is `36864000 / 10 / 2 / 16`: PS = 0 is `/10`, `SS_DIV_2` is `/2`, DR = 0 is `/16`, so `CNTLB` is `0x01` on both ports. The frame is 11 bit times, `36864000 / 115200 * 11` = 3520 T-states (`src/kernel/z180.inc:62`, `CHAR_T`). The adapted init writes `CNTLA_MODE_8N2` (`0x05`). ASCI1's shipped init still loads the 9600 divisor; the image overwrites `CNTLB1` with `0x01` after that call.
 
+## Sizes and times
+
+The clock is 36.864 MHz.
+The PRT counts that clock divided by 20.
+Reload 7199 makes one tick 7200 counts.
+That period is 144000 T-states and 256 Hz.
+One tick is 3.90625 ms.
+`TICK_T` and `TICK_HZ` are in `src/kernel/z180.inc`.
+
+One character is 11 bit times.
+That frame is 3520 T-states, which is 95.5 µs.
+The receive holding register holds one byte.
+Service must take that byte inside one character time.
+`CHAR_T` is 3520.
+The shell image programs this same reload.
+
+| Priority | Band | Who runs |
+| --- | --- | --- |
+| 3 | Highest task | The monitor. Hardware service stays above every task. |
+| 2 | Disk | The one disk thread. |
+| 1 | Client | CP/M tasks. Round-robin stays inside this list. |
+| 0 | Idle | Idle executes `HALT`. |
+
+`nu_decision` walks `READY3` down to `READY0`.
+The first list with a non-zero count runs.
+`select_next` advances `LIST_INDEX` by one owner.
+The index wraps when the next pointer is the end marker.
+That marker value is `0xFFFF`.
+A blocked task leaves its list, and a wake inserts it at the tail.
+
+Each ready list is `LIST_SIZE` 10 bytes.
+`KDATA` is `0x0200`.
+
+| List | Address | Fields |
+| --- | --- | --- |
+| `READY0` | `0x0200` | Count at +0, index at +2, end marker at +4. |
+| `READY1` | `0x020A` | Same ten bytes. |
+| `READY2` | `0x0214` | Same ten bytes. |
+| `READY3` | `0x021E` | Same ten bytes. The monitor is inserted here. |
+
+A list item is 10 bytes.
+Value is +0, next is +2, previous is +4, owner is +6, and list is +8.
+Each of those fields is 2 bytes.
+
+A TCB is `TCB_BYTES` 18.
+SP is 2 bytes.
+`BBR`, `I`, priority, state, the syscall flag, and the result are one byte each.
+The list item occupies the last 10 bytes.
+Ready state is 0.
+Blocked state is 1.
+
+| TCB | Address | Bank |
+| --- | --- | --- |
+| Disk | `0x0300` | System, `BBR` `0x80`. |
+| A | `0x0312` | `0x90`. ASCI0 is bound here. |
+| B | `0x0324` | `0xA0`. ASCI1 is bound here. |
+| C | `0x0336` | `0xB0`. |
+| Idle | `0x0348` | System bank. |
+| Shell | `0x035A` | Spare bank `0xC0`. |
+
+The disk queue lives in the system bank after the shell words.
+`q_count` is `0x0373`.
+`q_head` is `0x0374`.
+`q_tail` is `0x0375`.
+`q_waiters` is 4 bytes at `0x0376`.
+`Q_SLOTS` is 2, so two callers can wait.
+`disk_waiter` is the request in service, 2 bytes at `0x037A`.
+
+A further caller stops in `fail_queue`.
+Disk arguments stay with the caller.
+There is no copied message queue.
+The ISR does not walk this queue.
+
+Each port has one receive waiter and one transmit waiter.
+`wait0` is `0x037C` and `wait1` is `0x037D`.
+`wait_tx0` is `0x0383` and `wait_tx1` is `0x0384`.
+The last byte of this block is `tx_pend1` at `0x038A`.
+`CODE_ORIGIN` is `0x0400`.
+
+Each receive ring is 256 bytes.
+Each transmit ring is 128 bytes.
+ASCI0 sets `/RTS` at count `0xF0` and clears it at count `0x08`.
+Those sizes are the constants in `tools/adapt/cpm_personality.py`.
+
+The kernel stack is 128 bytes and grows down from `0xFFDE`.
+`STACK_LIMIT` is `0xFF5E`.
+The kernel canary is `0x5A` at `0xFF5D`.
+A task canary is `0xA5`.
+`NEST_LIMIT` is 8.
+The saved register image is `FRAME_BYTES` 22.
+
+The shell card waits use this same 256 Hz tick.
+`SD_TICKS_4S` is 1024 and `SD_TICKS_1S` is 256.
+1024 ticks are 4 seconds.
+256 ticks are 1 second.
+The symbols are in `src/monitor/z180.inc`.
+The storage-disk proof uses the same two counts.
+
 ## 1. Address space
 
 `CBAR = 0xF0` splits the 64 KB logical space into two pieces (`src/kernel/system.asm:26–34`, `src/kernel/z180.inc:40–42`):
@@ -170,7 +268,7 @@ A kernel enable runs only after the kernel stack is the live stack and `in_kerne
 
 ## 6. Disk path
 
-One disk thread owns the filesystem. Its body is `disk_thread` in `src/disk/disk.asm`. It is priority 2, so a ready disk thread runs ahead of users and behind nobody in this image (list 3 exists and stays empty). The comment at the top of that file is the rule: this thread is the only caller of mini-FAT, it runs one request at a time, and it does not take record locks.
+One disk thread owns the filesystem. Its body is `disk_thread` in `src/disk/disk.asm`. It is priority 2. A ready monitor at priority 3 runs first. A ready disk thread runs before a client at priority 1. The comment at the top of that file is the rule: this thread is the only caller of mini-FAT, it runs one request at a time, and it does not take record locks.
 
 ### 6.1 From the user bank
 

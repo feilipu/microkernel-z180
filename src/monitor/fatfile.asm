@@ -740,8 +740,10 @@ ac_no:
         ret
 
 ; Free the chain at clus. Stop on a cluster below 2 or an end mark.
-; free_chain. Free a cluster chain. Walks the links zeroing each.
-; Call. Head staged. Return. Freed. Clobber. AF, HL.
+; free_chain. Free a cluster chain. Each link is read, then stored as zero.
+; fat_put reuses work. The next link stays on the stack until that write returns.
+; Call. clus holds the head. Return. Carry set when the chain is freed.
+; Carry clear when the card read or write fails. Clobber. AF, DE, HL.
 free_chain:
 
         ld hl, 0
@@ -772,29 +774,19 @@ fc_go:
 
         call fat_get
         ret nc
-        ld hl, fatent
-        ld de, work
-        ld a, (de)
-        ld (hl), a
-        inc hl
-        inc de
-        ld a, (de)
-        ld (hl), a
-        inc hl
-        inc de
-        ld a, (de)
-        ld (hl), a
-        inc hl
-        inc de
-        ld a, (de)
-        ld (hl), a
-        inc hl
-        inc de
+        ld hl, (fatent)
+        push hl
+        ld hl, (fatent+2)
+        push hl
         ld hl, fatent
         call u32_zero
         call fat_put
-        ret nc
+        jr nc, fc_drop
         call fsi_give
+        pop hl
+        ld (work+2), hl
+        pop hl
+        ld (work), hl
         ld a, (work+3)
         and 0xF0
         jr nz, fc_end
@@ -851,6 +843,13 @@ fc_more:
 fc_end:
 
         scf
+        ret
+; fc_drop. Card write failed. Drops the saved link and returns clear.
+fc_drop:
+
+        pop hl
+        pop hl
+        or a
         ret
 
 ; Create or replace name11. C leaves file_putc ready.
@@ -1076,8 +1075,13 @@ file_advance:
         scf
         ret
 ; fa_new. New cluster path. Allocates and links one.
+; xm_pkt keeps the filled cluster. file_end frees the new cluster
+; when the file ends on this boundary and no byte arrives.
 fa_new:
 
+        ld hl, xm_pkt
+        ld de, file_clus
+        call dw_copy
         ld hl, clus
         ld de, file_clus
         ld a, (de)
@@ -1196,8 +1200,27 @@ file_end:
         ld hl, (file_pos)
         ld a, h
         or l
-        jr z, fe_dir
+        jr z, fe_empty
         call sd_write
+        ret nc
+        jr fe_dir
+; fe_empty. No bytes in the window. A new cluster with a non-zero
+; size has no data. Release that cluster. A zero size keeps its cluster.
+fe_empty:
+
+        ld a, (file_sec)
+        or a
+        jr nz, fe_dir
+        ld hl, file_size
+        ld a, (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        jr z, fe_dir
+        call fe_trim
         ret nc
 ; fe_dir. Entry writeback. Stores the final entry.
 fe_dir:
@@ -1217,6 +1240,30 @@ fe_s:
         djnz fe_s
         call dir_store
         ret
+
+; fe_trim. Drop the empty cluster opened at the last cluster boundary.
+; xm_pkt holds the filled cluster. file_clus holds the empty cluster.
+; Call. Both staged. Return. Carry set when the empty cluster is free.
+; Clobber. AF, BC, DE, HL.
+fe_trim:
+
+        ld hl, clus
+        ld de, xm_pkt
+        call dw_copy
+        ld hl, fatent
+        ld (hl), 0xFF
+        inc hl
+        ld (hl), 0xFF
+        inc hl
+        ld (hl), 0xFF
+        inc hl
+        ld (hl), 0x0F
+        call fat_put
+        ret nc
+        ld hl, clus
+        ld de, file_clus
+        call dw_copy
+        jp free_chain
 
 ; Read the open name into bank BBR C at HL, stopping at 0xF000.
 ; file_size ends as the count copied.

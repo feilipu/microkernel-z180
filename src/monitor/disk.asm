@@ -1107,21 +1107,30 @@ vm_keep:
         ret
 
 ; C when a usable FAT32 BPB is mounted. Does not init the card again
-; when vol_ok is already set. Call. Shell. Return. Carry set on a mount.
+; when vol_ok is already set. The first mount calls sd_init. HL stays.
+; Call. Shell. Return. Carry set on a mount. Clobber. AF, BC, DE.
 ensure_vol:
 
+        push hl
         ld a, (vol_ok)
         or a
         jr nz, ev_yes
         call sd_init
-        ret nc
+        jr nc, ev_fail
         call disk_fs
         ld a, (vol_ok)
         or a
-        ret z
+        jr z, ev_fail
 ev_yes:
 
+        pop hl
         scf
+        ret
+; ev_fail. Mount failed. HL is restored. Carry is clear.
+ev_fail:
+
+        pop hl
+        or a
         ret
 
 ; Protective MBR. Header is LBA 1. work keeps the entry-array LBA.

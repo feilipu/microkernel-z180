@@ -59,14 +59,14 @@ A byte with no section stays `0x00`.
 | Section | Head | Tail | Contents |
 | --- | --- | --- | --- |
 | `code_boot` | `0x0000` | `0x0085` | Reset stub. `mon_done` and `fl_reset` stay in this sector. |
-| `code_shell` | `0x1000` | `0x5FEE` | Shell, FAT, and the disk path. |
+| `code_shell` | `0x1000` | `0x603C` | Shell, FAT, and the disk path. |
 | `rodata_lib` | `0xE000` | `0xEF7E` | CCP at `0xE000`. BDOS at `0xE900`. BIOS at `0xEF00`. |
 | `code_common` | `0xF000` | `0xFF5B` | Bank gate, console, and the flash program. |
 | `code_vectors` | `0xFFE0` | `0xFFF2` | Nine interrupt words. Same sector as common. |
 
 These tails are the shell file in the first table.
-Shell code ends at `0x5FEE`.
-Bytes from `0x5FEE` to `0xDFFF` are `0x00`.
+Shell code ends at `0x603C`.
+Bytes from `0x603C` to `0xDFFF` are `0x00`.
 The CCP image ends at `0xEF7E`.
 
 Common RAM ends at `0xFF5B`.
@@ -138,7 +138,7 @@ The prompt is LF, `>`, space. The names are the commands in the table below.
 | `cd [path]` | Set the working directory. No name returns to the volume root. `.` is the current directory. `..` is the parent. A slash separates components. `cd ../..` climbs two levels. A failed step leaves the directory unchanged. |
 | `pwd` | Print the working directory. The root prints `/`. A child prints `/NAME`. |
 | `ls [path]` | List a directory. No token lists the working directory. `.`, `..`, and a slash select a directory, then list every name. Any other token is a pattern. Each line prints the attribute marks, the size, and the name. A dash replaces a clear mark. A match prints the file count, the byte total, the directory count, and the free bytes. No match prints `no file`. |
-| `rm name` | Delete one file. A directory is refused. The entry is marked deleted and the cluster chain is freed. |
+| `rm name` | Delete one file. A directory or a read-only file is refused. The entry is marked deleted and the cluster chain is freed. |
 | `cp src dst` | Copy one file. The chain is copied first. An existing file takes the new chain and the old chain is freed. The same name in the same directory does nothing. |
 | `mv src dst` | Rename or move one file. The chain is not copied. The same directory rewrites the name. Another directory writes a new entry and deletes the old name. An existing destination is refused. |
 | `md n hex` | Print 16 bytes from the bank. |
@@ -170,6 +170,66 @@ A failed step restores the old directory.
 ![Path walk for cd, ls, and cpm](../diagrams/path-walk.svg)
 
 `cd` keeps the new directory. `ls` and `cpm` restore the old directory after they use the result.
+
+`ensure_vol` keeps `HL` across the first card mount.
+`cd`, `ls`, and `cpm` pass the path in `HL`.
+A later command finds the volume already mounted.
+
+## File commands
+
+`rm`, `cp`, and `mv` follow `ya_rm`, `ya_cp`, and `ya_mv` in CPM-IDE `common/yash.c`.
+A directory is refused.
+`rm` also refuses a read-only file.
+The attribute test is `AM_DIR` or `AM_RDO` (`0x11`).
+`rm` stores `0xE5` in the name and then frees the chain when the start cluster is at least 2.
+Success prints nothing.
+
+`free_chain` reads each link with `fat_get`.
+It keeps the next link on the stack.
+`fat_put` stores zero in that entry and reuses `work`.
+`fsi_give` runs before the saved link returns to `work`.
+A card failure drops both saved words and returns with carry clear.
+The walk stops on a cluster below 2 or on an end mark.
+
+`cp` copies one sector at a time through `secbuf`.
+A sector is 512 bytes.
+A remaining size of 512 bytes stops after that sector.
+The copy does not allocate a cluster past the file size.
+The cluster length is `vol_csize` sectors from the mounted BPB.
+The new chain is complete before an old chain is freed.
+
+The same name in the same directory does nothing.
+A directory destination frees the new chain and prints `denied`.
+`mv` in the same directory rewrites the 11-byte name.
+That rename does not allocate a cluster and does not free the chain.
+A move to another directory writes a new entry with the old cluster, size, and attribute.
+It then marks the source name `0xE5`.
+
+An existing file prints `exists`.
+A relative destination is resolved from the directory saved before the source walk.
+`path_restore` returns to that directory.
+`path_save` then keeps it while the destination is walked.
+
+`file_advance` allocates the next cluster when `file_sec` reaches `vol_csize`.
+`fa_new` copies the filled cluster into `xm_pkt` before that allocation.
+`file_end` calls `fe_trim` when the sector window is empty, `file_sec` is 0, and the size is not zero.
+`fe_trim` stores an end mark on the filled cluster and frees the empty cluster.
+A file of size zero keeps its first cluster.
+A partial last sector is written and is not trimmed.
+
+The shell defects were local to `src/monitor/fatfile.asm`.
+CPM-IDE `common/fatfs.asm` `remove_chain` saves the next link in `fat_work+12` and `fat_work+14` before `put_fat`.
+`common/fatfs_85.asm` does the same save.
+z88dk `libsrc/classic/minifat/z80/fatfs.asm` `remove_chain` does the same save.
+The `vm1`, `8080`, `8085`, and `gbz80` copies do the same save.
+FatFs `f_write` in z88dk `src/appmake/ff.c` calls `create_chain` only while bytes remain.
+
+No change is required in those repositories.
+The nucleus links the z80 copy.
+`remove_chain` in the z80 file starts near line 1565.
+`remove_chain` in CPM-IDE `common/fatfs.asm` starts near line 1853.
+The `f_write` loop starts near line 4127.
+`ensure_vol` in `src/monitor/disk.asm` is the path-pointer fix and is not a mini-FAT change.
 
 `help` prints the commands, the machine line, the copyright line, and the LED line.
 The copyright line is `Microkernel Z180, Copyright 2026 feilipu, MIT`.
@@ -372,6 +432,11 @@ The orange LED is external port `0x0E` bit 2 on SC130 and SC131.
 The bit is active low.
 A clear bit turns the lamp on.
 The 256 Hz tick drives the lamp.
+Reload 7199 gives that rate from the 36.864 MHz clock.
+One tick is 3.90625 ms.
+A card-ready wait of 1024 ticks is 4 seconds.
+A wait of 256 ticks is 1 second.
+The symbols are `SD_TICKS_4S` and `SD_TICKS_1S` in `src/monitor/z180.inc`.
 
 The shell holds the lamp on.
 A guest bank holds the lamp off.
@@ -445,22 +510,22 @@ The command does not write a file byte of `0xFF` when the chip byte is already `
 That byte still belongs to the counted sector.
 With no offset, the command compares sector 0 before `yes` and leaves it out of `N`.
 
-This image holds code in seven sectors above sector 0.
-The shell uses `0x1000` through `0x5FEE`.
-That span occupies five sectors.
+This image holds code in eight sectors above sector 0.
+The shell uses `0x1000` through `0x603C`.
+That span occupies six sectors.
 The CCP uses `0xE000`.
 Common code and the vectors share `0xF000`.
-Bytes from `0x5FEE` to `0xDFFF` are `0x00`.
+Bytes from `0x603C` to `0xDFFF` are `0x00`.
 
-`bd_gate` at `0xF0B5` calls `bd_rom` at `0x4756`.
+`bd_gate` at `0xF0B5` calls `bd_rom` at `0x47A4`.
 The CCP sector stores common-RAM addresses.
 The common sector stores shell addresses.
 A differing sector adds 4096 to the programmed count.
 Sector 0 of this file matches the previous shell.
 The command leaves that sector in place when the bytes match.
 
-The seated update printed `Programmed 8192 bytes`.
-That count is seven sectors.
+The seated update printed `Programmed 28672 bytes`.
+That count is seven sectors of 4096 bytes.
 Sector 0 matched, so the command printed no `sector 0 kept` line.
 
 ![Sectors in the 64 KB shell file](../diagrams/flash-sectors.svg)

@@ -132,6 +132,14 @@ local script = {
     "pwd",
     "cd",
     "pwd",
+    "xget BIG.BIN",
+    "ls BIG.BIN",
+    "rm BIG.BIN",
+    "ls HELLO.COM",
+    "xget EXACT.BIN",
+    "ls EXACT.BIN",
+    "rm EXACT.BIN",
+    "ls RET.COM",
     "cpm SYS 1",
     "md 1 0",
     "md 1 66",
@@ -201,17 +209,51 @@ local function crc16_xmodem(s)
     return crc
 end
 
-local function packet_crc(data)
+local function packet_seq(data, seq)
     local body = data .. string.rep("\0", 128 - #data)
     local crc = crc16_xmodem(body)
-    return string.char(1, 1, 0xFE) .. body
+    local comp = (255 - seq) & 255
+    return string.char(1, seq & 255, comp) .. body
         .. string.char((crc >> 8) & 255, crc & 255)
+end
+
+local function packet_crc(data)
+    return packet_seq(data, 1)
 end
 
 local hello_crc = packet_crc(string.char(0xC3, 0x00, 0x00))
 local spin_crc = packet_crc(string.char(0xFB, 0x18, 0xFE))
 local ret_crc = packet_crc(string.char(0xC9))
 local md5_crc = packet_crc(string.char(0xC9))
+local xfers = {
+    { hello_crc },
+    { spin_crc },
+    { hello_crc },
+    { ret_crc },
+    { md5_crc },
+}
+local big = {}
+for seq = 1, 5 do
+    local bytes = {}
+    for i = 0, 127 do
+        local n = (seq - 1) * 128 + i
+        bytes[#bytes + 1] = string.char((n * 137 + 17) & 255)
+    end
+    big[seq] = packet_seq(table.concat(bytes), seq)
+end
+xfers[6] = big
+local exact = {}
+for seq = 1, 4 do
+    local bytes = {}
+    for i = 0, 127 do
+        local n = (seq - 1) * 128 + i
+        bytes[#bytes + 1] = string.char((n * 137 + 17) & 255)
+    end
+    exact[seq] = packet_seq(table.concat(bytes), seq)
+end
+xfers[7] = exact
+local xfer = nil
+local xfer_i = 1
 
 local function be32(b1, b2, b3, b4)
     return ((b1 << 24) | (b2 << 16) | (b3 << 8) | b4) & 0xFFFFFFFF
@@ -394,10 +436,12 @@ local function note_tx(value)
         end
     end
     -- CRC only. A NAK does not start a checksum block.
+    -- One transfer is a list of packets. The sequence byte starts at 1.
     if value == 0x43 and (xstate == "idle" or xstate == "need")
             and tail_is("Waiting for XMODEM\nC") then
-        local pkts = { hello_crc, spin_crc, hello_crc, ret_crc, md5_crc }
-        local pkt = pkts[xgot + 1] or hello_crc
+        xfer = xfers[xgot + 1] or xfers[1]
+        xfer_i = 1
+        local pkt = xfer[xfer_i]
         for i = 1, #pkt do
             push_rx(string.byte(pkt, i))
         end
@@ -405,6 +449,14 @@ local function note_tx(value)
         return
     end
     if value == 0x06 and xstate == "sent" then
+        if xfer_i < #xfer then
+            xfer_i = xfer_i + 1
+            local pkt = xfer[xfer_i]
+            for i = 1, #pkt do
+                push_rx(string.byte(pkt, i))
+            end
+            return
+        end
         push_rx(0x04)
         xstate = "eot"
         return

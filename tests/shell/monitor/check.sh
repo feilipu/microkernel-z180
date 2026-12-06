@@ -134,6 +134,39 @@ need("  mv src dst -" in banner, "help mv")
 need(banner.count("----A 128  MD5B.COM") == 1, "cp file")
 need(banner.count("----A 128  MD5C.COM") == 1, "mv file")
 need(banner.count("----A 128  MD5D.COM") == 1, "cp across")
+need("\n640 bytes\n" in banner, "xget two clusters")
+need(banner.count("----A 640  BIG.BIN") == 1, "ls two clusters")
+
+def free_after(cmd):
+    i = banner.find(cmd)
+    if i < 0:
+        return None
+    j = banner.find(" bytes free", i)
+    if j < 0 or j - i > 500:
+        return None
+    line = banner[banner.rfind("\n", i, j) + 1:j]
+    digits = ""
+    for ch in reversed(line):
+        if ch.isdigit():
+            digits = ch + digits
+        elif digits:
+            break
+    return int(digits) if digits else None
+
+big_free = free_after("> ls BIG.BIN\n")
+back_free = free_after("> ls HELLO.COM\n")
+# 640 bytes on a 1-sector cluster uses two clusters, 1024 bytes.
+need(big_free is not None and back_free is not None
+     and back_free - big_free == 1024,
+     f"rm two clusters {big_free} {back_free}")
+need("\n512 bytes\n" in banner, "xget one cluster")
+exact_free = free_after("> ls EXACT.BIN\n")
+ret_free = free_after("> ls RET.COM\n")
+# 512 bytes fills one cluster. The close must not keep a second cluster.
+need(exact_free is not None and back_free is not None
+     and back_free - exact_free == 512,
+     f"exact cluster {back_free} {exact_free}")
+need(ret_free == back_free, f"exact rm {ret_free} {back_free}")
 need("  cpm -" in banner, "help cpm")
 need("  cpm n -" in banner, "help cpm bank")
 need("\nBank 1\n" in banner, "bank report")
@@ -378,6 +411,55 @@ if b"SYS        " in names and 0 in card:
             need(int.from_bytes(me[28:32], "little") == 128, "MD5 size")
             mbody = card.get(root_lba + (clus_of(me) - 2) * csize, b"")
             need(mbody[:1] == b"\xC9", "MD5 bytes")
+
+    def fat_link(cl):
+        off = cl * 4
+        sec = card.get(fat0 + (off // 512), b"")
+        if len(sec) < 512:
+            sec = sec.ljust(512, b"\x00")
+        o = off % 512
+        return int.from_bytes(sec[o:o + 4], "little") & 0x0FFFFFFF
+
+    def chain_of(start):
+        out = []
+        seen = set()
+        c = start & 0x0FFFFFFF
+        while 2 <= c < 0x0FFFFFF8 and c not in seen and len(out) < 64:
+            seen.add(c)
+            out.append(c)
+            c = fat_link(c)
+        return out
+
+    live = set()
+
+    def walk_dir(start):
+        clusters = chain_of(start)
+        for c in clusters:
+            live.add(c)
+        for c in clusters:
+            for s in range(csize):
+                lba = root_lba + (c - 2) * csize + s
+                sec = card.get(lba, b"")
+                for i in range(0, len(sec) - 31, 32):
+                    e = sec[i:i + 32]
+                    if e[0] in (0, 0xE5) or (e[11] & 0x08):
+                        continue
+                    sub = clus_of(e)
+                    if e[11] & 0x10:
+                        if sub >= 2 and sub not in live:
+                            walk_dir(sub)
+                    else:
+                        for fc in chain_of(sub):
+                            live.add(fc)
+
+    walk_dir(2)
+    orphans = []
+    for cl in range(2, nclst + 2):
+        if fat_link(cl) != 0 and cl not in live:
+            orphans.append(cl)
+            if len(orphans) == 8:
+                break
+    need(not orphans, f"orphan clusters {orphans}")
 
 if fail:
     print("FAIL")

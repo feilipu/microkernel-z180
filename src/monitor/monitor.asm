@@ -1276,6 +1276,7 @@ do_disk:
 ; do_cd. cd command. No name returns to the volume root.
 ; A path may contain /. . is here. .. is the parent.
 ; cd ../.. climbs two levels. A failed step leaves the directory unchanged.
+; ensure_vol keeps the path in HL across the first mount.
 ; Call. line holds the text. Return. cwd updated, or no file.
 do_cd:
 
@@ -4378,6 +4379,8 @@ fm_2048:  defb 0, 8, 0, 0
 ; chain through secbuf and then replaces an existing file. mv renames
 ; in the same directory, or plants the old cluster in the new directory
 ; and deletes the old name without freeing the chain.
+; A relative destination uses the directory saved before the source walk.
+; Success prints nothing.
 ; Call. line holds the text. Return. Done, or a message.
 ; Clobber. AF, BC, DE, HL.
 
@@ -4737,7 +4740,9 @@ cpi_l:
 ; cp_chain. Copy file_size bytes from file_clus into a new chain.
 ; One sector moves through secbuf. clus_lba does not use secbuf, so the
 ; destination sector is addressed after the source read. fat_get runs
-; after the write. Call. Source staged. Return. Carry set, mk_dc is the
+; after the write. A remaining size of 512 bytes ends the copy.
+; The copy does not allocate a cluster past the file size.
+; Call. Source staged. Return. Carry set, mk_dc is the
 ; first cluster. Carry clear and A = 0 on a card failure.
 ; Clobber. AF, BC, DE, HL.
 cp_chain:
