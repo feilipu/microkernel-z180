@@ -3137,10 +3137,12 @@ s_flprog: defm "Programmed ", 0
 s_flto:   defm "flash timeout ", 0
 s_flvf:   defm "verify failed ", 0
 
-; do_xget. xget command. Receives one file by XMODEM-128 into the working
-; directory. The first try requests CRC-16. No answer falls back to the
-; one-byte sum. Timeouts, cancellations, and overruns print their text
-; and abort. Call. line holds 'xget name'. Return. Received and 'N bytes'.
+; do_xget. Receive one file by XMODEM-128 CRC-16.
+; The poll character is C. No byte before the first block sends C again.
+; A bad block sends NAK. There is no checksum path.
+; CR replaces C before the result text.
+; Call. line holds 'xget name'. Return. 'N bytes' or an error line.
+; Clobber. AF, BC, DE, HL.
 do_xget:
 
         ld hl, line
@@ -3157,13 +3159,21 @@ do_xget:
         jp nc, fmt_nd
         ld hl, s_wait
         call put_str
-        ld a, 2
+        xor a
         ld (xm_mode), a
-        ld a, 'C'
-        call putc
         ld a, 1
         ld (xm_expect), a
         ld b, 30
+        jr xg_c
+; xg_poll. Poll again. CR keeps a single C on the screen.
+xg_poll:
+
+        call xm_wipe
+; xg_c. CRC poll. C asks the sender for a CRC block.
+xg_c:
+
+        ld a, 'C'
+        call putc
 ; xg_wait. XMODEM wait. One byte, or a timeout, per pass.
 xg_wait:
 
@@ -3177,30 +3187,35 @@ xg_wait:
         jr z, xg_can
         cp 0x01
         jr nz, xg_wait
+        ld a, 1
+        ld (xm_mode), a
+        push bc
         call xm_packet
+        pop bc
         jr nc, xg_nak
         or a
         jr nz, xg_ack
         call xm_save
-        jp nc, fmt_nd
+        jp nc, xg_fmt
         ld hl, xm_expect
         inc (hl)
-; xg_ack. Packet accepted. ACKs and stores the 128 bytes.
+; xg_ack. Packet accepted. ACKs and waits for the next block.
 xg_ack:
 
         ld a, 0x06
         call putc
         ld b, 30
         jr xg_wait
-; xg_to. Startup timeout. A CRC request with no byte falls back to NAK.
+; xg_to. Startup timeout. No block yet sends C again. A started
+; transfer NAKs the block. B is the tries still left.
 xg_to:
 
         ld a, (xm_mode)
-        cp 2
+        or a
         jr nz, xg_nak
-        xor a
-        ld (xm_mode), a
-; xg_nak. Packet bad. NAKs for a retry.
+        djnz xg_poll
+        jr xg_stop
+; xg_nak. Packet bad. NAKs for a retry. B is the tries still left.
 xg_nak:
 
         djnz xg_retry
@@ -3215,6 +3230,7 @@ xg_stop:
         call rx_clear_err
         call led_leave
         call file_end
+        call xm_wipe
         ld hl, s_to
         jp put_str
 ; xg_retry. Retry limit. Too many NAKs aborts the transfer.
@@ -3229,23 +3245,32 @@ xg_can:
         call rx_clear_err
         call led_leave
         call file_end
+        call xm_wipe
         ld hl, s_can
         jp put_str
-; xg_eot. End of transfer. ACKs EOT and closes.
+; xg_eot. End of transfer. ACKs EOT, erases C, and prints the count.
 xg_eot:
 
         ld a, 0x06
         call putc
         call file_end
-        jp nc, fmt_nd
+        jp nc, xg_fmt
+        call xm_wipe
         ld de, file_size
         call put_u32
         ld hl, s_bytes
         jp put_str
+; xg_fmt. Card error after the poll. Erases C, then prints no disk.
+xg_fmt:
 
-; C and A=0 new, A=1 duplicate. NC bad.
-; xm_packet. Packet read. One-second watchdog per byte.
-; Checksum mode reads one sum byte. CRC mode reads the two CRC bytes.
+        call xm_wipe
+        jp fmt_nd
+
+; xm_packet. Read one CRC-16 block. The two CRC bytes follow the data.
+; Call. xm_expect holds the next sequence. The caller saves BC.
+; Return. Carry set and A = 0 for a new block. Carry set and A = 1
+; for a duplicate. Carry clear when the block is bad or timed out.
+; Clobber. AF, BC, DE, HL.
 xm_packet:
 
         call xm_getc
@@ -3258,22 +3283,14 @@ xm_packet:
         jr nz, xm_bad
         ld hl, xm_pkt
         ld b, 128
-        ld e, 0
-; xmp_d. Packet data. One byte per pass with timeout.
+; xmp_d. Packet data. One byte per pass. xm_getc keeps BC and HL.
 xmp_d:
 
-        push bc
         call xm_getc
-        pop bc
         jr nc, xm_bad
         ld (hl), a
-        add a, e
-        ld e, a
         inc hl
         djnz xmp_d
-        ld a, (xm_mode)
-        or a
-        jr z, xmp_sum
         push bc
         ld hl, xm_pkt
         ld bc, 128
@@ -3291,18 +3308,7 @@ xmp_d:
         jr nc, xm_bad
         cp l
         jr nz, xm_bad
-        ld a, 1
-        ld (xm_mode), a
-        jr xmp_seq
-; xmp_sum. One-byte sum. Checksum mode only.
-xmp_sum:
-
-        push de
-        call xm_getc
-        pop de
-        jr nc, xm_bad
-        cp e
-        jr nz, xm_bad
+; xmp_seq. Sequence check. C holds the block number.
 xmp_seq:
 
         ld a, c
@@ -3312,18 +3318,18 @@ xmp_seq:
         dec a
         cp (hl)
         jr z, xm_dup
-; xm_bad. Bad packet. Wrong sequence or checksum; NAK.
+; xm_bad. Bad packet. Wrong sequence or CRC. NAK.
 xm_bad:
 
         or a
         ret
-; xm_new. New packet. In-sequence data; stores it.
+; xm_new. New packet. In-sequence data. The caller stores it.
 xm_new:
 
         xor a
         scf
         ret
-; xm_dup. Duplicate packet. ACKs without storing.
+; xm_dup. Duplicate packet. The caller ACKs and does not store.
 xm_dup:
 
         ld a, 1
@@ -3429,29 +3435,77 @@ xmc_nx:
         jr nz, xmc_lp
         ret
 
-; xm_save. Store the packet. Copies 128 bytes to the bank image.
+; xm_save. Store one 128-byte block in the sector window.
+; Four blocks fill the sector, and the fifth starts the next one.
+; Call. xm_pkt holds the block. file_pos is the window offset.
+; Return. Carry set when the bytes are stored. Carry clear when
+; the window or the card refuses.
+; Clobber. AF, BC, DE, HL.
 xm_save:
 
-        ld hl, xm_pkt
-        ld b, 128
-; xms_l. Store loop. One byte per pass.
-xms_l:
+        ld hl, (file_pos)
+        ld a, h
+        cp 2
+        jr c, xms_go
+        or a
+        ret
+; xms_go. Window store. One ldir moves the block.
+xms_go:
 
-        push bc
+        ld de, secbuf
+        add hl, de
+        ex de, hl
+        ld hl, xm_pkt
+        ld bc, 128
+        ldir
+        ld hl, (file_pos)
+        ld bc, 128
+        add hl, bc
+        ld (file_pos), hl
+        ld hl, file_size
         ld a, (hl)
-        push hl
-        call file_putc
-        pop hl
-        pop bc
-        ret nc
+        add a, 128
+        ld (hl), a
         inc hl
-        djnz xms_l
+        ld a, (hl)
+        adc a, 0
+        ld (hl), a
+        inc hl
+        ld a, (hl)
+        adc a, 0
+        ld (hl), a
+        inc hl
+        ld a, (hl)
+        adc a, 0
+        ld (hl), a
+        ld hl, (file_pos)
+        ld a, h
+        cp 2
+        jr c, xms_ok
+        ld a, l
+        or a
+        jr nz, xms_ok
+        jp file_advance
+; xms_ok. Block stored. The sector is not full yet.
+xms_ok:
+
         scf
         ret
 
-; One second, then NC. arm_ticks uses HL, so the caller's HL stays.
+; xm_wipe. Erase the poll character. CR returns the cursor to column 0
+; so the next text replaces C. The sender ignores CR before a block.
+; Call. The poll character is on the screen. Return. Cursor at column 0.
+; Clobber. AF.
+xm_wipe:
+
+        ld a, 0x0D
+        jp putc
+
 ; xm_getc. Timed byte in. One-second watchdog per byte.
 ; A sticky OVRN used to discard every byte until the watchdog fired.
+; Call. Receivers polled. RIE is off. Return. Carry set and A holds
+; the byte. Carry clear on timeout.
+; Clobber. AF. BC, DE, and HL stay.
 xm_getc:
 
         push hl
@@ -3765,7 +3819,8 @@ fm_2048:  defb 0, 8, 0, 0
 ; C = BBR, HL = dest in that bank, DE = source, copy_n = count.
 ; Restores BBR 0. A count of 0 copies nothing. LDIR would copy 65536.
 ; copy_to_bank. Copy into a bank. HL is the destination. DE is the source.
-; Call. C holds the BBR. Return. BBR is 0.
+; Call. C holds the BBR. copy_n holds the count. Return. BBR is 0.
+; Clobber. AF, BC, DE, HL.
 copy_to_bank:
 
         di
@@ -3786,7 +3841,9 @@ ct_dn:
 
 ; C = BBR, HL = source in that bank, DE = dest, copy_n = count.
 ; copy_from_bank. Copy out of a bank. HL is the source. DE is the destination.
-; A count of 0 copies nothing. Call. C holds the BBR. Return. BBR is 0.
+; A count of 0 copies nothing.
+; Call. C holds the BBR. copy_n holds the count. Return. BBR is 0.
+; Clobber. AF, BC, DE, HL.
 copy_from_bank:
 
         di
@@ -3904,6 +3961,7 @@ cw_bbr:
 ; bd_di. Call. C is the function, DE the parameter. Return. A and L
 ; hold the result. H and B hold the high byte. Functions 24, 27, and
 ; 31 use that high byte.
+; Clobber. AF, BC, DE, HL.
 bd_gate:
 
         di
@@ -4013,7 +4071,8 @@ bdg_yes:
 ; cpm_load. Load the ROM CCP into the selected bank.
 ; Copies 0xE000 up to CPM_PATH. The directory record stays.
 ; One pass moves at most 512 bytes, the size of secbuf.
-; Call. Shell. Return. Staged.
+; Call. Shell. cpm_bbr set. Return. Image staged.
+; Clobber. AF, BC, DE, HL.
 defc CPM_PATH_N          = 89
 cpm_load:
 
@@ -4082,8 +4141,9 @@ cp_dn:
 
 ; cpm_page0. Plant the CCP page zero in the selected bank.
 ; 0x0000 is JP bios_wboot. 0x0003 is the I/O byte. 0x0005 is JP bdos.
-; The word at 0x0035 is 0xF000. 0x0066 is RETN. Call. cpm_bbr set.
-; Return. Planted.
+; The word at 0x0035 is 0xF000. 0x0066 is RETN.
+; Call. cpm_bbr set. Return. Page zero planted.
+; Clobber. AF, BC, DE, HL.
 cpm_page0:
 
         ld hl, secbuf
@@ -4378,6 +4438,7 @@ room:           defw 0
 sec_left:       defb 0
 xm_pkt:         defs 128
 xm_expect:      defb 0
+; xm_mode. 0 polls with C. 1 means a block has started. CRC only.
 xm_mode:        defb 0
 pd_nz:          defb 0
 dec_num:        defs 6

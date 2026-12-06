@@ -117,6 +117,8 @@ bdr_e2:
         jr bdr_out
 
 ; bdr_out_h. Function 24. H and L are the login mask. A returns L.
+; Call. bd_fn and the staged arguments are set.
+; Clobber. AF, BC, DE, HL.
 bdr_out_h:
 
         ld a, h
@@ -166,6 +168,8 @@ bdr_dir:
         ret
 
 ; bdr_reset. Function 13. Drops this bank's locks. Returns 0.
+; Call. bd_fn and the staged arguments are set.
+; Clobber. AF, BC, DE, HL.
 bdr_reset:
 
         ld c, 0
@@ -195,6 +199,8 @@ brs_nx:
         jp bdr_out
 
 ; bdr_select. Function 14. E is the drive. 0 when that letter is mounted.
+; Call. bd_fn and the staged arguments are set.
+; Clobber. AF, BC, DE, HL.
 bdr_select:
 
         ld a, (bd_param)
@@ -208,6 +214,8 @@ bdr_select:
 
 ; bdr_open. Function 15. Locks the name. Returns 0, or 0xFF when
 ; the name is missing or another bank holds the lock.
+; Call. bd_fn and the staged arguments are set.
+; Clobber. AF, BC, DE, HL.
 bdr_open:
 
         call bdr_dir
@@ -269,6 +277,8 @@ brc_full:
         ret
 
 ; bdr_close. Function 16. Drops a matching lock. Returns 0 anyway.
+; Call. bd_fn and the staged arguments are set.
+; Clobber. AF, BC, DE, HL.
 bdr_close:
 
         call bdr_drive
@@ -329,6 +339,8 @@ lfr_nx:
         ret
 
 ; bdr_first. Function 17. Search from the start of the drive.
+; Call. bd_fn and the staged arguments are set.
+; Clobber. AF, BC, DE, HL.
 bdr_first:
 
         ld hl, 0
@@ -337,6 +349,8 @@ bdr_first:
 ; bdr_next. Function 18. The FCB stays from function 17.
 ; A '?' extent returns every extent. A number returns that extent.
 ; A is 0 and the 32-byte entry sits at the DMA start.
+; Call. bd_fn and the staged arguments are set.
+; Clobber. AF, BC, DE, HL.
 bdr_next:
 
         call bdr_dir
@@ -444,6 +458,8 @@ bm_nx:
 
 ; bdr_read. Function 20. The FCB or the lock supplies the chain.
 ; A is 0 with bd_dmacopy set, 1 at end of file, or 2 on a bad read.
+; Call. bd_fn and the staged arguments are set.
+; Clobber. AF, BC, DE, HL.
 bdr_read:
 
         call bdr_hold
@@ -464,6 +480,8 @@ brd_body:
         jp bdr_out
 
 ; bdr_login. Function 24. HL is a bit per mounted drive. A returns L.
+; Call. bd_fn and the staged arguments are set.
+; Clobber. AF, BC, DE, HL.
 bdr_login:
 
         ld hl, 0
@@ -974,6 +992,8 @@ brf_sh:
 
 ; bdr_rrd. Function 33. Reads the random record into the DMA buffer.
 ; A is 0, 1 past the end, or 2 when the chain is broken.
+; Call. bd_fn and the staged arguments are set.
+; Clobber. AF, BC, DE, HL.
 bdr_rrd:
 
         call bdr_hold
@@ -990,6 +1010,8 @@ bdr_rrd:
 
 ; bdr_write. Function 21. Writes the next sequential record.
 ; A is 0, or 1 when the card refuses.
+; Call. bd_fn and the staged arguments are set.
+; Clobber. AF, BC, DE, HL.
 bdr_write:
 
         call bdr_hold
@@ -999,6 +1021,8 @@ bdr_write:
 
 ; bdr_wran. Function 34. Writes the random record.
 ; A is 0, or 1 when the card refuses.
+; Call. bd_fn and the staged arguments are set.
+; Clobber. AF, BC, DE, HL.
 bdr_wran:
 
         call bdr_hold
@@ -1022,6 +1046,8 @@ bwr_com:
 
 ; bdr_size. Function 35. Stores the record count in the random field.
 ; A is 0, or 0xFF when the name is missing.
+; Call. bd_fn and the staged arguments are set.
+; Clobber. AF, BC, DE, HL.
 bdr_size:
 
         call bdr_dir
@@ -1055,6 +1081,8 @@ bsz_sh:
 
 ; bdr_make. Function 22. Creates or replaces the name and locks it.
 ; A is 0, or 0xFF when the drive, the name, or the card refuses.
+; Call. bd_fn and the staged arguments are set.
+; Clobber. AF, BC, DE, HL.
 bdr_make:
 
         call bdr_dir
@@ -1105,6 +1133,8 @@ bq_yes:
 
 ; bdr_del. Function 19. Erases one name, or every wildcard match.
 ; A is 0 when a file was erased, or 0xFF when none was.
+; Call. bd_fn and the staged arguments are set.
+; Clobber. AF, BC, DE, HL.
 bdr_del:
 
         call bdr_dir
@@ -1186,6 +1216,8 @@ bdr_kill:
 
 ; bdr_ren. Function 23. The new name starts at FCB+16.
 ; A is 0, or 0xFF when either name is refused.
+; Call. bd_fn and the staged arguments are set.
+; Clobber. AF, BC, DE, HL.
 bdr_ren:
 
         call bdr_dir
@@ -1896,6 +1928,8 @@ fcb_take:
 ; A clear bit is a free 2 KB block. At most 4096 blocks.
 ; Used bits start at block 0. An absent drive is fully used.
 ; The vector is copied into the guest image.
+; Call. bd_fn and the staged arguments are set.
+; Clobber. AF, BC, DE, HL.
 bdr_alv:
 
         ld a, (bd_drv_c)
@@ -2136,6 +2170,8 @@ ba_bbr:
         jp bdr_ptr
 
 ; bdr_dpb. Function 31. One disk parameter block for every letter.
+; Call. bd_fn and the staged arguments are set.
+; Clobber. AF, BC, DE, HL.
 bdr_dpb:
 
         ld hl, bios_dpb

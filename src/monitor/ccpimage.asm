@@ -53,7 +53,8 @@ defc __Exit         = mon_break
 ; An 8-bit result is in A and in L. H is 0, except functions 24, 27, and 31.
 ; bdos. Head at 0xE900. CALL 5 lands here. The dispatch is at 0xE906.
 ; C above 35 returns 0xFF. Call. C is the function. DE is the argument.
-; The table walk keeps BC and DE.
+; Return. A and L hold the result. H is 0, except functions 24, 27, and 31.
+; Clobber. AF, HL. The table walk keeps BC and DE.
 bdos:
 
         jp bd_go
@@ -372,7 +373,9 @@ bdl_cr:
         jp bd_putc
 
 ; bd_putc. Send A on the console selected by the I/O byte.
-; Preserves BC, DE, and HL. A stuck port drops its byte.
+; A stuck port drops its byte.
+; Call. A holds the byte. Return. Sent or dropped.
+; Clobber. AF. BC, DE, and HL stay.
 bd_putc:
 
         push bc
@@ -841,9 +844,12 @@ ip_dn:
 
         ret
 
-; io_feed. A holds the byte. C holds the port.
+; io_feed. Deliver one console byte in the mapped bank.
 ; 0x1B and 0x1D step the bank on this stack. A move does not return.
 ; Any other byte, including Ctrl-\, goes to the router in this bank.
+; Call. A holds the byte. C holds the port.
+; Return. Only when the byte did not step the bank.
+; Clobber. AF, BC, DE, HL.
 io_feed:
 
         push af
@@ -888,38 +894,52 @@ bios_wboot:
         jp bios_lst
         jp bios_trn
 
+; bios_out. CONOUT. Sends C on the console selected by the I/O byte.
+; Call. C holds the byte. Return. Sent or dropped.
+; Clobber. AF. BC, DE, and HL stay.
 bios_out:
 
         ld a, c
         jp bd_putc
 
+; bios_rdr. Reader stub. Not in the jump table. The table uses bd_rdr.
+; Call. None. Return. A holds Ctrl-Z. Clobber. AF.
 bios_rdr:
 
         ld a, 0x1A
         ret
 
+; bios_ret. Unused BIOS slot. Call. None. Return. Immediate.
+; Clobber. None.
 bios_ret:
 
         ret
 
+; bios_io. HOME and SETIO stubs. Call. None. Return. A holds 1.
+; Clobber. AF.
 bios_io:
 
         ld a, 1
         ret
 
+; bios_lst. LISTST. Call. None. Return. A holds 0xFF. Clobber. AF.
 bios_lst:
 
         ld a, 0xFF
         ret
 
-; BC is the sector. DE is the translation table, which is empty.
+; bios_trn. SECTRAN. The translation table is empty.
+; Call. BC holds the sector. DE holds the table.
+; Return. HL holds the same sector. Clobber. HL.
 bios_trn:
 
         ld hl, bc
         ret
 
-; C is the drive. 0xFF asks for the current drive.
-; HL is bios_dph, or 0 when that letter has no cluster.
+; bios_sel. SELDSK. 0xFF asks for the current drive.
+; Call. C holds the drive, or 0xFF.
+; Return. HL is bios_dph, or 0 when that letter has no cluster.
+; Clobber. AF, BC, DE.
 bios_sel:
 
         ld a, c

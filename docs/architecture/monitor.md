@@ -59,19 +59,26 @@ A byte with no section stays `0x00`.
 | Section | Head | Tail | Contents |
 | --- | --- | --- | --- |
 | `code_boot` | `0x0000` | `0x0085` | Reset stub. `mon_done` and `fl_reset` stay in this sector. |
-| `code_shell` | `0x1000` | `0x510C` | Shell, FAT, and the disk path. |
+| `code_shell` | `0x1000` | `0x5142` | Shell, FAT, and the disk path. |
 | `rodata_lib` | `0xE000` | `0xEF7E` | CCP at `0xE000`. BDOS at `0xE900`. BIOS at `0xEF00`. |
 | `code_common` | `0xF000` | `0xFF38` | Bank gate, console, and the flash program. |
 | `code_vectors` | `0xFFE0` | `0xFFF2` | Nine interrupt words. Same sector as common. |
 
 These tails are the shell file in the first table.
-Shell code ends at `0x510C`.
-Bytes from `0x510C` to `0xDFFF` are `0x00`.
+Shell code ends at `0x5142`.
+Bytes from `0x5142` to `0xDFFF` are `0x00`.
 The CCP image ends at `0xEF7E`.
 
 Common RAM ends at `0xFF38`.
 The lock table is eight slots.
 Do not add lock slots without a new measurement of that tail.
+
+The BIOS jump page stays at `0xEF00` in the bank image.
+`LD L,n` keeps every BIOS jump in that page.
+The page is banked RAM.
+Common RAM starts at `0xF000`.
+The shell window is flash, so writable kernel data stays in common RAM.
+A disk call switches bank once in `bd_gate`, then copies 128 bytes with `ldir`.
 
 `parse_bank` accepts one digit from 1 to 7.
 The token `0` returns carry clear and A holds 0.
@@ -337,7 +344,11 @@ The shell stores the FAT start, the cluster size, and the root LBA.
 
 `xget` speaks XMODEM-128 with CRC-16. The receiver sends `C` to request that CRC. A block is `SOH`, the block number, its complement, 128 data bytes, and the CRC.
 
-The polynomial is `0x1021` and the start value is 0. No answer selects `NAK` and a one-byte sum.
+The polynomial is `0x1021` and the start value is 0.
+A timeout sends `C` again.
+The receiver stays on CRC-16.
+A carriage return replaces `C` before the byte count.
+The count line starts with the size.
 
 A duplicate block is acknowledged and not written. `CAN` (`0x18`) cancels. Thirty `NAK`s, then the transfer stops. The host side is `sx`. Names are 8.3 in the working directory. A name may contain digits. A directory walk follows the cluster chain. Replacing a name frees the old cluster chain, including an end mark of `0x0FFFFFF8`–`0x0FFFFFFF` (`src/monitor/fatfile.asm`).
 
@@ -431,13 +442,13 @@ That byte still belongs to the counted sector.
 With no offset, the command compares sector 0 before `yes` and leaves it out of `N`.
 
 This image holds code in seven sectors above sector 0.
-The shell uses `0x1000` through `0x510C`.
+The shell uses `0x1000` through `0x5142`.
 That span occupies five sectors.
 The CCP uses `0xE000`.
 Common code and the vectors share `0xF000`.
-Bytes from `0x510C` to `0xDFFF` are `0x00`.
+Bytes from `0x5142` to `0xDFFF` are `0x00`.
 
-`bd_gate` at `0xF0BC` calls `bd_rom` at `0x40D2`.
+`bd_gate` at `0xF0BC` calls `bd_rom` at `0x4132`.
 The CCP sector stores common-RAM addresses.
 The common sector stores shell addresses.
 A differing sector adds 4096 to the programmed count.

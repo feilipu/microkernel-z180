@@ -24,7 +24,7 @@ The prompt is `>`.
 - `cpm path n` mounts that directory on bank `n` when the bank is cold. `.` is the working directory. `..` is the parent.
 - `rmb n` clears the warm lock. A later `cpm` can mount a new directory on that bank.
 - `mkcpm name` makes the drive tree `name/A` through `name/P`.
-- `format yes` writes one MBR FAT32 partition. `xget` receives one file. `flash` programs a file into the chip.
+- `format yes` writes one MBR FAT32 partition. `xget` receives one file by XMODEM-128 CRC. `flash` programs a file into the chip.
 
 The shell prints `Bank N` before CP/M starts. A warm bank keeps its drives.
 

@@ -725,9 +725,11 @@ fb_x:
         or a
         ret
 
-; A = next file byte. NC if the card refuses.
 ; file_putc. Append one byte. Writes through the sector window, advancing
-; the cluster on fill. Call. A holds the byte. Return. Stored.
+; the cluster on fill.
+; Call. A holds the byte. Return. Carry set when stored. Carry clear
+; when the card refuses.
+; Clobber. AF, BC, DE, HL.
 file_putc:
 
         push af
@@ -760,9 +762,11 @@ fp_fit:
         call file_advance
         ret
 
-; Write the full sector and step to the next one.
-; file_advance. Advance to the next cluster. Allocates on fill, updates
-; size and the hint. Call. End of cluster. Return. Advanced.
+; file_advance. Write the full sector and step to the next one.
+; A full cluster allocates and links the next cluster.
+; Call. The sector window is full. Return. Carry set when the step
+; is stored. Carry clear when the card refuses.
+; Clobber. AF, BC, DE, HL.
 file_advance:
 
         call sd_write
@@ -816,9 +820,11 @@ fa_new:
         ld (file_sec), a
         jp clus_lba
 
-; Flush a short sector and write the size back.
 ; file_end. Close the file. Flushes the window and writes the directory
-; entry with the final size. Call. File open. Return. Closed.
+; entry with the final size.
+; Call. File open. Return. Carry set when the entry is stored.
+; Carry clear when the card refuses.
+; Clobber. AF, BC, DE, HL.
 file_end:
 
         ld hl, (file_pos)

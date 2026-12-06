@@ -161,14 +161,6 @@ local function queue_line1(text)
     push_rx1(10)
 end
 
-local function sum_of(s)
-    local n = 0
-    for i = 1, #s do
-        n = (n + string.byte(s, i)) & 255
-    end
-    return n
-end
-
 local function crc16_xmodem(s)
     local crc = 0
     for i = 1, #s do
@@ -184,12 +176,6 @@ local function crc16_xmodem(s)
     return crc
 end
 
-local function packet(data)
-    local body = data .. string.rep("\0", 128 - #data)
-    local sum = sum_of(body)
-    return string.char(1, 1, 0xFE) .. body .. string.char(sum)
-end
-
 local function packet_crc(data)
     local body = data .. string.rep("\0", 128 - #data)
     local crc = crc16_xmodem(body)
@@ -197,10 +183,6 @@ local function packet_crc(data)
         .. string.char((crc >> 8) & 255, crc & 255)
 end
 
-local hello_pkt = packet(string.char(0xC3, 0x00, 0x00))
-local spin_pkt = packet(string.char(0xFB, 0x18, 0xFE))
-local ret_pkt = packet(string.char(0xC9))
-local md5_pkt = packet(string.char(0xC9))
 local hello_crc = packet_crc(string.char(0xC3, 0x00, 0x00))
 local spin_crc = packet_crc(string.char(0xFB, 0x18, 0xFE))
 local ret_crc = packet_crc(string.char(0xC9))
@@ -386,15 +368,7 @@ local function note_tx(value)
             dump_card_abort()
         end
     end
-    if value == 0x15 and (xstate == "idle" or xstate == "need") then
-        local pkts = { hello_pkt, spin_pkt, hello_pkt, ret_pkt, md5_pkt }
-        local pkt = pkts[xgot + 1] or hello_pkt
-        for i = 1, #pkt do
-            push_rx(string.byte(pkt, i))
-        end
-        xstate = "sent"
-        return
-    end
+    -- CRC only. A NAK does not start a checksum block.
     if value == 0x43 and (xstate == "idle" or xstate == "need")
             and tail_is("Waiting for XMODEM\nC") then
         local pkts = { hello_crc, spin_crc, hello_crc, ret_crc, md5_crc }

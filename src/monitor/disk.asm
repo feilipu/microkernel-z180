@@ -237,8 +237,10 @@ arm_ticks:
         ld (tick_lim), de
         ret
 
-; C if the armed wait has expired.
-; armed_up. Armed. Records the deadline and returns.
+; armed_up. Test the armed wait.
+; Call. arm_ticks has stored the start and the limit.
+; Return. Carry set when the wait has expired.
+; Clobber. AF, DE, HL. BC stays.
 armed_up:
 
         ld hl, (tick_arm)
@@ -1067,7 +1069,9 @@ dg_next:
         jp c, dg_ent
         jp dfs_no
 
-; DEHL is not used. lba is little-endian. Buffer is secbuf.
+; sd_read. Read the sector at lba into secbuf.
+; Call. lba set. Return. Carry set when the sector is stored.
+; Carry clear when the card refuses. Clobber. AF, BC, DE, HL.
 sd_read:
         ld a, LED_SLOW
         call led_enter
@@ -1127,6 +1131,10 @@ sdr_x:
         or a
         ret
 
+; sd_write. Write secbuf to the sector at lba.
+; Call. lba set. secbuf holds the sector.
+; Return. Carry set when the card accepts the sector.
+; Carry clear when the card refuses. Clobber. AF, BC, DE, HL.
 sd_write:
         ld a, LED_FAST
         call led_enter
@@ -1194,7 +1202,9 @@ sdw_x:
 ; u32_* helpers. The monitor links no minifat (reuse.md), so the
 ; display path carries its own dword arithmetic beside the walker's.
 ; Load-bearing duplication by architecture; do not unify.
-; (hl) += 1
+; u32_inc. Add 1 to the dword at HL.
+; Call. HL points at the low byte. Return. Value plus 1.
+; Clobber. AF, HL. BC and DE stay.
 u32_inc:
         push bc
         ld b, 4
@@ -1208,6 +1218,9 @@ u32i:
         pop bc
         ret
 
+; u32_shl1. Shift the dword at HL left one bit.
+; Call. HL points at the low byte. Return. Shifted.
+; Clobber. AF, HL. BC and DE stay.
 u32_shl1:
         push bc
         or a
@@ -1221,6 +1234,9 @@ u32s:
         pop bc
         ret
 
+; u32_shr1. Shift the dword at HL right one bit.
+; Call. HL points at the low byte. Return. Shifted.
+; Clobber. AF, HL. BC and DE stay.
 u32_shr1:
         push bc
         inc hl
@@ -1237,7 +1253,10 @@ u32r:
         pop bc
         ret
 
-; (hl) = (hl) - (de). C on borrow.
+; u32_sub. Subtract the dword at DE from the dword at HL.
+; Call. HL and DE point at the low bytes. Return. Carry set on borrow.
+; HL stays. DE moves past the dword.
+; Clobber. AF, DE. BC and HL stay.
 u32_sub:
         push bc
         push hl
@@ -1256,7 +1275,10 @@ u32sb:
         pop bc
         ret
 
-; Copy 4 bytes DE <- wait, HL dest, DE src.
+; u32_copy. Copy four bytes from DE to HL.
+; Call. HL is the destination. DE is the source.
+; Return. Both pointers move past the dword.
+; Clobber. AF, DE, HL. BC stays.
 u32_copy:
         push bc
         ld b, 4
@@ -1269,7 +1291,10 @@ u32c:
         pop bc
         ret
 
-; C if (hl) < (de). Z if equal. Both point at the low byte.
+; u32_cmp. Compare the dword at HL with the dword at DE.
+; Call. Both point at the low byte.
+; Return. Carry set when (HL) < (DE). Z when equal.
+; Clobber. AF. BC, DE, and HL stay.
 u32_cmp:
         push bc
         push hl
@@ -1299,6 +1324,9 @@ u32kd:
         pop bc
         ret
 
+; u32_zero. Store 0 in the dword at HL.
+; Call. HL points at the low byte. Return. Cleared. HL stays.
+; Clobber. AF. BC, DE, and HL stay.
 u32_zero:
         xor a
         ld (hl), a
@@ -1457,7 +1485,10 @@ geom_take:
         scf
         ret
 
-; (hl) += (de)
+; u32_add. Add the dword at DE to the dword at HL.
+; Call. Both point at the low bytes. Return. Sum stored at HL.
+; HL stays. DE moves past the dword.
+; Clobber. AF, DE. BC and HL stay.
 u32_add:
         push bc
         ld b, 4
