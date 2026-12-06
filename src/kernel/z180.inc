@@ -98,6 +98,9 @@ defc READY_LISTS        = 4
 defc PRIO_IDLE          = 0
 defc PRIO_USER          = 1
 defc PRIO_DISK          = 2
+; Monitor task. Highest task priority. Hardware interrupt service
+; stays above every task. Boot inserts this task ready.
+defc PRIO_SHELL         = 3
 defc READY0             = KDATA
 defc READY1             = READY0 + LIST_SIZE
 defc READY2             = READY1 + LIST_SIZE
@@ -122,11 +125,18 @@ defc TCB_A              = TCB_DISK + TCB_BYTES
 defc TCB_B              = TCB_A + TCB_BYTES
 defc TCB_C              = TCB_B + TCB_BYTES
 defc TCB_IDLE           = TCB_C + TCB_BYTES
+defc TCB_SHELL          = TCB_IDLE + TCB_BYTES
+; Port binding and the taker. System-bank RAM, after the last TCB.
+defc PORT_TASK0         = TCB_SHELL + TCB_BYTES
+defc PORT_TASK1         = PORT_TASK0 + 2
+defc SHELL_FROM         = PORT_TASK1 + 2
+defc SHELL_RAN          = SHELL_FROM + 2
 defc TCB_DISK_ITEM      = TCB_DISK + TCB_ITEM
 defc TCB_A_ITEM         = TCB_A + TCB_ITEM
 defc TCB_B_ITEM         = TCB_B + TCB_ITEM
 defc TCB_C_ITEM         = TCB_C + TCB_ITEM
 defc TCB_IDLE_ITEM      = TCB_IDLE + TCB_ITEM
+defc TCB_SHELL_ITEM     = TCB_SHELL + TCB_ITEM
 
 defc VEC_PRT0           = 0xE4
 defc VEC_ASCI0          = 0xEE
@@ -155,6 +165,15 @@ defc FN_PAUSE           = 9
 defc FN_KILL            = 10
 ; Copy the COM at com_image into banks B and C and ready those tasks.
 defc FN_COM             = 11
+; The caller is the task bound to a serial port. Block it and ready
+; the monitor. Any other caller is refused with A = 0xFF.
+defc FN_SHELL           = 12
+; Monitor only. Block the monitor and ready the task that took it.
+; A release with no taker only blocks the monitor.
+defc FN_RELEASE         = 13
+; Monitor only. Create one client task. E is 0, 1, or 2 for banks
+; A, B, and C. Bank A binds ASCI0. Bank B binds ASCI1.
+defc FN_CLIENT          = 14
 
 defc FRAME_BYTES        = 22
 defc FRAME_A            = 21
@@ -182,3 +201,24 @@ defc PHASE_FLOOD        = 2
 
 ; Waiters besides the one disk_waiter currently in service.
 defc Q_SLOTS            = 2
+
+; Disk queue and serial waiter lists. System-bank RAM, after the
+; monitor words. The tick maps this bank before the decision walks
+; them. A client bank does not map them. The ISR does not touch
+; them. It writes the rings and the wake flags, which stay common.
+defc q_count            = SHELL_RAN + 1
+defc q_head             = q_count + 1
+defc q_tail             = q_head + 1
+defc q_waiters          = q_tail + 1
+defc disk_waiter        = q_waiters + (Q_SLOTS * 2)
+defc wait0              = disk_waiter + 2
+defc wait1              = wait0 + 1
+defc wait_tcb0          = wait1 + 1
+defc wait_tcb1          = wait_tcb0 + 2
+defc conin_port         = wait_tcb1 + 2
+defc wait_tx0           = conin_port + 1
+defc wait_tx1           = wait_tx0 + 1
+defc wait_tcb_tx0       = wait_tx1 + 1
+defc wait_tcb_tx1       = wait_tcb_tx0 + 2
+defc tx_pend0           = wait_tcb_tx1 + 2
+defc tx_pend1           = tx_pend0 + 1

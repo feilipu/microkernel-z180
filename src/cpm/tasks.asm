@@ -24,9 +24,15 @@
 ; drive-letter, search, file, grow, pair, and COM phases, then reports.
 ; Three user tasks run one copy in every bank; shared flags live in
 ; common and each task's FCB and DMA buffer live in its own bank.
-; Call. Framed once at boot. Return. Never returns; ends via com_done.
+; Call. The monitor creates this task. Return. Never returns; ends via com_done.
 task_a:
 
+        ; The monitor bound ASCI0 to this task, then blocked. Taking the
+        ; monitor readies it. It runs and then returns here.
+        ld c, FN_SHELL
+        call syscall
+        or a
+        jp nz, fail_p
         ; A task can write IL. The resume path puts 0xE0 back before
         ; the enable, so the next tick still vectors at the common table.
         di
@@ -564,7 +570,7 @@ com_done:
 
 ; task_b. Proof task B (bank 0xA0, console ASCI1). Drives the second
 ; console, the pair overlap, the TRAP kill path, and the COM launch.
-; Call. Framed once at boot. Return. Never returns.
+; Call. The monitor creates this task. Return. Never returns.
 task_b:
 
         ld a, 1
@@ -624,7 +630,7 @@ task_b:
         ld (b_phase), a
 ; b_count_lp. Task B counter loop. Runs the pair half once pair_go is
 ; set, then the share half once it is staged, then counts to b_snap.
-; Call. Framed once at boot. Return. Never; parks in b_hang.
+; Call. The monitor creates this task. Return. Never; parks in b_hang.
 ; Clobber. AF, BC, DE, HL.
 b_count_lp:
 
@@ -926,7 +932,7 @@ ps_go:
 
 ; task_c. Proof task C (bank 0xB0). Spins a counter; on trap_go raises
 ; the TRAP bit in ITC and warm-boots through JP 0 to prove the trap path.
-; Call. Framed once at boot. Return. Never returns.
+; Call. The monitor creates this task. Return. Never returns.
 task_c:
 
         ld a, (trap_go)
@@ -1208,6 +1214,198 @@ bdos_call:
 
         call 0x0005
         ret
+
+; shell_bind. Frame the monitor and insert it ready. Ports stay
+; unbound until the monitor creates the client tasks.
+; Call. System bank mapped, IFF off, frame helpers live. Return. Inserted.
+; Clobber. AF, BC, DE, HL, IX, IY.
+shell_bind:
+
+        ld hl, shell_task
+        ld (frame_pc), hl
+        ld c, BBR_SPARE
+        ld hl, CCP_ORG
+        ld de, TCB_SHELL
+        call build_frame
+        ld a, PRIO_SHELL
+        ld (TCB_SHELL + TCB_PRIO), a
+        ld a, STATE_READY
+        ld (TCB_SHELL + TCB_STATE), a
+        ld hl, 0
+        ld (PORT_TASK0), hl
+        ld (PORT_TASK1), hl
+        ld (SHELL_FROM), hl
+        xor a
+        ld (SHELL_RAN), a
+        ld iy, READY3
+        ld ix, TCB_SHELL_ITEM
+        ld de, TCB_SHELL
+        call insert_end
+        ret
+
+; shell_svc. Shell syscall fan-out. Lives in the system bank so the
+; common area stays inside its ceiling. Call. svc_slot holds FN_.
+; Return. Never returns.
+shell_svc:
+
+        ld a, (svc_slot)
+        cp FN_CLIENT
+        jp z, sys_client
+        cp FN_SHELL
+        jp z, sys_shell
+        cp FN_RELEASE
+        jp z, sys_release
+        jp fail_svc
+
+; sys_client. Create one client task. The monitor is the only caller.
+; E is 0, 1, or 2. A second create of the same bank stops in fail_svc.
+; Call. System bank mapped. Return. A = 0.
+sys_client:
+
+        ld hl, (pxCurrentTCB)
+        ld de, TCB_SHELL
+        or a
+        sbc hl, de
+        jp nz, fail_svc
+        ld a, (svc_arg)
+        or a
+        jr z, client_a
+        cp 1
+        jr z, client_b
+        cp 2
+        jp nz, fail_svc
+        ld hl, task_c
+        ld (frame_pc), hl
+        ld c, BBR_C
+        ld de, TCB_C
+        jr client_new
+client_a:
+
+        ld hl, task_a
+        ld (frame_pc), hl
+        ld c, BBR_A
+        ld de, TCB_A
+        jr client_new
+client_b:
+
+        ld hl, task_b
+        ld (frame_pc), hl
+        ld c, BBR_B
+        ld de, TCB_B
+client_new:
+
+        ld hl, TCB_ITEM + ITEM_LIST
+        add hl, de
+        ld a, (hl)
+        inc hl
+        or (hl)
+        jp nz, fail_svc
+        di
+        ld hl, CCP_ORG
+        call build_frame
+        ld hl, (frame_tcb)
+        ld de, TCB_PRIO
+        add hl, de
+        ld (hl), PRIO_USER
+        inc hl
+        ld (hl), STATE_READY
+        ld a, (frame_bbr)
+        cp BBR_A
+        jr nz, client_port_b
+        ld hl, (frame_tcb)
+        ld (PORT_TASK0), hl
+        jr client_link
+client_port_b:
+
+        cp BBR_B
+        jr nz, client_link
+        ld hl, (frame_tcb)
+        ld (PORT_TASK1), hl
+client_link:
+
+        ld iy, READY1
+        ld hl, (frame_tcb)
+        ld de, TCB_ITEM
+        add hl, de
+        push hl
+        pop ix
+        ld de, (frame_tcb)
+        call insert_end
+        xor a
+        jp return_a
+
+; sys_shell. Take the shell. The caller must be the task bound to a
+; serial port. That caller blocks. The shell is readied at priority 3.
+; Call. System bank mapped, dispatch enabled. Return. A = 0xFF if refused.
+sys_shell:
+
+        ld hl, (pxCurrentTCB)
+        ld de, (PORT_TASK0)
+        or a
+        sbc hl, de
+        jr z, shell_grant
+        ld hl, (pxCurrentTCB)
+        ld de, (PORT_TASK1)
+        or a
+        sbc hl, de
+        jr z, shell_grant
+        ld a, 0xFF
+        jp return_a
+; shell_grant. Connected task. Remember it, block it, ready the shell.
+shell_grant:
+
+        ld hl, (pxCurrentTCB)
+        ld (SHELL_FROM), hl
+        xor a
+        call set_result
+        call mark_blocked
+        ld hl, TCB_SHELL
+        call wake_ready
+        jp nu_decision
+
+; sys_release. Shell returns the machine to the task that took it.
+; Call. System bank mapped. Return. Never returns.
+sys_release:
+
+        ld hl, (pxCurrentTCB)
+        ld de, TCB_SHELL
+        or a
+        sbc hl, de
+        jp nz, fail_svc
+        ld a, 1
+        ld (SHELL_RAN), a
+        call mark_blocked
+        ld hl, (SHELL_FROM)
+        ld a, h
+        or l
+        jp z, nu_decision
+        call wake_ready
+        jp nu_decision
+
+; shell_task. Monitor task in the spare bank. Highest task priority.
+; Hardware interrupts stay above it. Boot inserts this task ready.
+; The first three calls are the cpm create for banks A, B, and C.
+; The task then blocks. The rmb command is the clear.
+; A connected serial task can take it. FN_RELEASE returns to that task.
+; The yash command loop is the program this task runs once that loop
+; is linked here.
+; Call. Framed at boot and inserted. Return. Never returns.
+shell_task:
+
+        ld c, FN_CLIENT
+        ld e, 0
+        call syscall
+        ld c, FN_CLIENT
+        ld e, 1
+        call syscall
+        ld c, FN_CLIENT
+        ld e, 2
+        call syscall
+shell_wait:
+
+        ld c, FN_RELEASE
+        call syscall
+        jr shell_wait
 
 ; yield. Yield the CPU. Issues FN_YIELD and returns on resume.
 ; Call. Any task. Return. Resumed. Clobber. AF, BC.

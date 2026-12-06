@@ -20,7 +20,7 @@ The named rollback image is `rom-backups/known-good-romwbw.bin`.
 
 The agent file is `AGENTS.md`. Build and the host check run on the Ubuntu container. Programmer and serial stay on the Mac.
 
-`z88dk-ticks -mz180` keeps the built-in Z180 MMU. The host model must not define `memory_read`. `io_out` returns `-1` for the MMU ports `0x38`, `0x39`, `0x3A`, and `0x3F`. The model is `tests/models/shell-monitor.lua`.
+`z88dk-ticks` does not run Z180 DMA0. The host model owns memory and copies on a DMA0 start. `io_out` still returns `-1` for the MMU ports `0x38`, `0x39`, `0x3A`, and `0x3F`. The model is `tests/models/shell-monitor.lua`.
 
 Use the existing `rc-screen` session. Do not open a second screen on the FTDI. Do not use `rc-screen --stuff` for raw bytes. Write host-to-board bytes to the PTY slave. Lines from the board end in LF. Take a transcript with `rc-screen --hardcopy`. On macOS, `cat -v` shows the bytes.
 
@@ -59,17 +59,17 @@ A byte with no section stays `0x00`.
 | Section | Head | Tail | Contents |
 | --- | --- | --- | --- |
 | `code_boot` | `0x0000` | `0x0085` | Reset stub. `mon_done` and `fl_reset` stay in this sector. |
-| `code_shell` | `0x1000` | `0x5142` | Shell, FAT, and the disk path. |
+| `code_shell` | `0x1000` | `0x5FEE` | Shell, FAT, and the disk path. |
 | `rodata_lib` | `0xE000` | `0xEF7E` | CCP at `0xE000`. BDOS at `0xE900`. BIOS at `0xEF00`. |
-| `code_common` | `0xF000` | `0xFF38` | Bank gate, console, and the flash program. |
+| `code_common` | `0xF000` | `0xFF5B` | Bank gate, console, and the flash program. |
 | `code_vectors` | `0xFFE0` | `0xFFF2` | Nine interrupt words. Same sector as common. |
 
 These tails are the shell file in the first table.
-Shell code ends at `0x5142`.
-Bytes from `0x5142` to `0xDFFF` are `0x00`.
+Shell code ends at `0x5FEE`.
+Bytes from `0x5FEE` to `0xDFFF` are `0x00`.
 The CCP image ends at `0xEF7E`.
 
-Common RAM ends at `0xFF38`.
+Common RAM ends at `0xFF5B`.
 The lock table is eight slots.
 Do not add lock slots without a new measurement of that tail.
 
@@ -78,7 +78,7 @@ The BIOS jump page stays at `0xEF00` in the bank image.
 The page is banked RAM.
 Common RAM starts at `0xF000`.
 The shell window is flash, so writable kernel data stays in common RAM.
-A disk call switches bank once in `bd_gate`, then copies 128 bytes with `ldir`.
+A disk call switches bank once in `bd_gate`. A 128-byte record write uses DMA0.
 
 `parse_bank` accepts one digit from 1 to 7.
 The token `0` returns carry clear and A holds 0.
@@ -88,14 +88,14 @@ The shell prints `Bank 1-7`.
 
 `cpm` enters through `ccp_warm`.
 That reload writes 256 bytes of page zero in the selected bank.
-It copies the CCP and sets the warm lock.
+It copies the CCP, sets the warm lock, and marks that bank running.
 Offset `0x0000` is `JP bios_wboot`.
 That entry is at `0xEF03` and jumps to `ccp_warm`.
 Offset `0x0005` is `JP bdos`.
 The word at `0x0035` is `0xF000`.
 `bank_go` loads `SP` from `0x0035`.
 Offset `0x0066` is `retn`.
-`rmb` clears the warm lock only.
+`rmb` clears the task.
 The drive clusters for that bank stay.
 
 Each bank keeps its own TPA from `0x0100` to `0xE900`.
@@ -109,8 +109,8 @@ The dispatch starts at `0xE906`.
 The console router occupies `0xEAA7` to `0xEC10`.
 A console byte stays in the mapped bank.
 The resume stack is the word at `0xEC10`.
-The resume routines end at `0xEC3B`.
-The bytes from `0xEC3B` to `0xEC61` stay blank.
+The resume routines end at `0xEC4A`.
+The bytes from `0xEC4A` to `0xEC61` stay blank.
 
 A command with no bank takes the lowest bank from 1 to 7 with an empty drive set.
 When all seven banks have drives, the shell prints `no bank`.
@@ -119,7 +119,7 @@ The shell prints `Bank N` before it enters.
 `cpm name n` replaces the drives only when the warm lock is clear.
 A warm bank prints `warm bank N` and keeps its drives.
 
-`banks` prints that directory after `W` or `C`.
+`banks` prints that directory after cold, warm, stopped, or running.
 The record is 89 bytes at `0xEF7E` in the bank.
 The CCP copy stops at `0xEF7E` and leaves the record.
 
@@ -134,18 +134,21 @@ The prompt is LF, `>`, space. The names are the commands in the table below.
 
 | Command | What it does |
 | --- | --- |
-| `rmb n` | Clear the warm lock. Prints `Deleted Bank: n`. The saved drives for that bank stay. |
+| `rmb n` | Clear the task. Prints `Deleted Bank: n`. The saved drives for that bank stay. |
 | `cd [path]` | Set the working directory. No name returns to the volume root. `.` is the current directory. `..` is the parent. A slash separates components. `cd ../..` climbs two levels. A failed step leaves the directory unchanged. |
 | `pwd` | Print the working directory. The root prints `/`. A child prints `/NAME`. |
 | `ls [path]` | List a directory. No token lists the working directory. `.`, `..`, and a slash select a directory, then list every name. Any other token is a pattern. Each line prints the attribute marks, the size, and the name. A dash replaces a clear mark. A match prints the file count, the byte total, the directory count, and the free bytes. No match prints `no file`. |
+| `rm name` | Delete one file. A directory is refused. The entry is marked deleted and the cluster chain is freed. |
+| `cp src dst` | Copy one file. The chain is copied first. An existing file takes the new chain and the old chain is freed. The same name in the same directory does nothing. |
+| `mv src dst` | Rename or move one file. The chain is not copied. The same directory rewrites the name. Another directory writes a new entry and deletes the old name. An existing destination is refused. |
 | `md n hex` | Print 16 bytes from the bank. |
 | `disk` | Show card sectors and bytes. Mount a FAT32 volume when the FAT size is not zero. |
 | `cpm` | Mount `A` through `P` of the working directory on the next free bank and enter the CCP. The shell prints `Bank N`. When every bank already has drives, the shell prints `no bank`. |
-| `cpm path [n]` | Mount that directory on bank `n`, or on the next free bank when `n` is absent. `.` is the working directory. `..` is the parent. A warm bank prints `warm bank N` and keeps its drives. `rmb n` clears the warm lock so a later mount can replace the drives. A missing `A` prints `A: not mounted`. |
+| `cpm path [n]` | Mount that directory on bank `n`, or on the next free bank when `n` is absent. `.` is the working directory. `..` is the parent. A warm bank prints `warm bank N` and keeps its drives. `rmb n` clears the task so a later mount can replace the drives. A missing `A` prints `A: not mounted`. |
 | `cpm n` | Enter bank `n` with its saved drives. The shell prints `Bank N`. A cleared warm lock is set again. A bank that has never mounted prints `no drives`. |
 | `format yes` | Cold-format the SD card as one MBR FAT32 partition of type `0x0C`. A protective MBR demands a retyped `yes` before any write. Any other second token prints usage and does not write. |
 | `xget name` | Receive one file into the working directory by XMODEM-128 CRC. A name may contain digits. |
-| `banks` | Print banks 1–7 as warm (`W`) or cold (`C`). A saved tree also prints its directory. |
+| `banks` | Print banks 1–7 as cold, warm, stopped, or running. A saved tree also prints its directory. |
 | `halt` | Print `HALT` and stop. |
 | `help` | Print the commands, the machine line, the copyright line, and the LED line. |
 | `mkcpm name` | Make CP/M drive tree `name/A`–`name/P`. Prints `Initialised CP/M: name`, or `exists` when the name is taken, or usage with no name. |
@@ -349,6 +352,7 @@ A timeout sends `C` again.
 The receiver stays on CRC-16.
 A carriage return replaces `C` before the byte count.
 The count line starts with the size.
+DMA0 cycle steal copies each accepted block into the sector buffer.
 
 A duplicate block is acknowledged and not written. `CAN` (`0x18`) cancels. Thirty `NAK`s, then the transfer stops. The host side is `sx`. Names are 8.3 in the working directory. A name may contain digits. A directory walk follows the cluster chain. Replacing a name frees the old cluster chain, including an end mark of `0x0FFFFFF8`–`0x0FFFFFFF` (`src/monitor/fatfile.asm`).
 
@@ -407,7 +411,7 @@ The program routine runs from common RAM.
 Interrupts stay off for one command.
 The shell leaves refresh off.
 A `BBR` write unmaps the shell for that bus cycle.
-The shell does not use Z180 DMA.
+The program routine does not use Z180 DMA.
 `ICR` stays `0xC0`.
 Each write pulse sets three memory waits.
 The command then restores `DCNTL`.
@@ -442,20 +446,20 @@ That byte still belongs to the counted sector.
 With no offset, the command compares sector 0 before `yes` and leaves it out of `N`.
 
 This image holds code in seven sectors above sector 0.
-The shell uses `0x1000` through `0x5142`.
+The shell uses `0x1000` through `0x5FEE`.
 That span occupies five sectors.
 The CCP uses `0xE000`.
 Common code and the vectors share `0xF000`.
-Bytes from `0x5142` to `0xDFFF` are `0x00`.
+Bytes from `0x5FEE` to `0xDFFF` are `0x00`.
 
-`bd_gate` at `0xF0BC` calls `bd_rom` at `0x4132`.
+`bd_gate` at `0xF0B5` calls `bd_rom` at `0x4756`.
 The CCP sector stores common-RAM addresses.
 The common sector stores shell addresses.
 A differing sector adds 4096 to the programmed count.
 Sector 0 of this file matches the previous shell.
 The command leaves that sector in place when the bytes match.
 
-The seated update printed `Programmed 28672 bytes`.
+The seated update printed `Programmed 8192 bytes`.
 That count is seven sectors.
 Sector 0 matched, so the command printed no `sector 0 kept` line.
 
@@ -547,8 +551,8 @@ The program returns, the CCP reloads, and the prompt stays `B>`.
 The dump of address 0 starts with `C3`.
 
 The dump of address `0x66` starts with `ED 45`.
-`banks` shows bank 1 warm on `/SYS`.
-`rmb 1` clears the warm lock.
+`banks` shows bank 1 stopped on `/SYS`.
+`rmb 1` clears the task and the drive tree stays.
 `banks` shows bank 1 cold on `/SYS`.
 `mkcpm ALT` makes a second drive tree.
 `cpm ALT 1` mounts that tree in bank 1.
@@ -563,6 +567,11 @@ Ctrl-] resumes bank 2 at its command line, then Ctrl-] returns to the shell.
 Ctrl-[ from the shell resumes bank 2, then bank 1, then returns to the shell.
 
 The card holds `MD5.COM` in `A` with size 128 and first byte `C9`.
+
+The shell copies `MD5.COM` to `MD5B.COM` and replaces that copy.
+It renames the copy to `MD5C.COM` and deletes `MD5C.COM`.
+It copies `MD5.COM` into `B` as `MD5D.COM` and deletes that file.
+Each name `MD5B.COM`, `MD5C.COM`, and `MD5D.COM` appears once.
 
 The checker requires the command lines and the LED status line in `help`.
 It requires the three hazard asks and two abort lines.

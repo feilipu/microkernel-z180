@@ -54,3 +54,17 @@ defc LED_HOLD           = 0
 defc LED_BANK           = 1
 defc LED_SLOW           = 2
 defc LED_FAST           = 3
+
+; DMA0 in the relocated block (ICR 0xC0). DMODE 0 is cycle steal.
+; DSTAT bit 6 starts channel 0. A count of 0 in BCR0 means 65536.
+defc SAR0L              = 0xE0
+defc SAR0H              = 0xE1
+defc SAR0B              = 0xE2
+defc DAR0L              = 0xE3
+defc DAR0H              = 0xE4
+defc DAR0B              = 0xE5
+defc BCR0L              = 0xE6
+defc BCR0H              = 0xE7
+defc DSTAT              = 0xF0
+defc DMODE              = 0xF1
+defc DSTAT_DE0          = 0x40

@@ -1,6 +1,6 @@
 # Method of operation
 
-This is the machine in `src/`. It is not the SC131 shell. The shell is `docs/architecture/monitor.md`.
+This is the machine in `src/`. The monitor is a task on this kernel. The command loop is `docs/architecture/monitor.md`.
 
 ![System image: common memory, the system bank, and a user bank](../diagrams/components.svg)
 
@@ -74,14 +74,16 @@ Once the system image is loaded, its reset stub is the boot of that image (`src/
 3. Enables interrupts. The kernel stack is already `STACK_TOP` and `in_kernel` is already set, so a strike during the copy is kernel mode and does not save a task SP. The copy runs enabled so the host poll can advance the DMA.
 4. `install_bank` cycle-steal DMA-copies logical `0x0000`–`0xEFFF` into the system bank and into `0x90`, `0xA0`, `0xB0`, and `0xC0`. Source bank base is 0, which is the image just loaded.
 5. `spawn_prove` checks the refusal rules. `plant_page0` writes the CP/M page into banks A, B, and C. A successful `spawn_image` also plants that page in its destination, including the spare.
-6. Four ready lists are initialised. Five threads are given a stacked register image and inserted: the disk thread at priority 2, tasks A, B, and C at priority 1, and the idle thread at priority 0.
+6. Four ready lists are initialised. Boot inserts the monitor at priority 3, the disk thread at priority 2, and idle at priority 0. The monitor starts ready. The proof monitor then creates tasks A, B, and C, which is the cpm create. It binds ASCI0 to task A and ASCI1 to task B. The monitor then blocks. The rmb command clears a client task.
 7. `jp nu_decision` runs the first thread. That decision is the end of boot.
 
 The cycle-steal DMA primitive that a warm boot uses is `tests/io/personality/image/wboot.asm`. That entry starts with `di`, switches to the kernel stack, sets `in_kernel`, and only then enables interrupts for the copy. In the shipped system, `wboot` is `FN_KILL` while `com_mode` is set, and `nu_fail` with `W` otherwise. Page zero still points at it. The copier to read for a real warm boot of a resident CCP is the one in `tests/io/personality/image/wboot.asm`.
 
 ## 3. Task life cycle
 
-A thread is a TCB plus a register image on a stack in its bank. The TCB fields are SP, BBR, I, priority, state, a one-byte syscall result flag, the result byte, and a list item (`src/kernel/z180.inc:107–115`). State is `READY` (0) or `BLOCKED` (1). TCBs sit at fixed addresses in the system bank: disk, A, B, C, idle (`src/kernel/z180.inc:120–124`). `pxCurrentTCB` in common memory points at the running one.
+A thread is a TCB plus a register image on a stack in its bank. The TCB fields are SP, BBR, I, priority, state, a one-byte syscall result flag, the result byte, and a list item (`src/kernel/z180.inc`). State is `READY` (0) or `BLOCKED` (1). TCBs sit at fixed addresses in the system bank: disk, A, B, C, idle, and the shell. `pxCurrentTCB` in common memory points at the running one.
+
+Boot inserts the monitor ready, with the disk server and idle. The cpm command creates a client task and the rmb command clears it. The proof monitor uses that create for tasks A, B, and C, then blocks. A task bound to a serial port may call `FN_SHELL`. That call blocks the caller and readies the monitor. `FN_RELEASE` blocks the monitor, stores `SHELL_RAN`, and readies that caller.
 
 ### 3.1 Create
 

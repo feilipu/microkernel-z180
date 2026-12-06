@@ -753,6 +753,22 @@ bank_hold:
         out0 (BBR), a
         ret
 
+; bank_held. Saved-stack test. A holds the bank BBR.
+; This routine is in the copied image, so the BBR write still fetches it.
+; Call. A holds BBR. Return. Z when hold_sp is zero. BBR is 0.
+; Clobber. AF, HL.
+bank_held:
+
+        di
+        out0 (BBR), a
+        ld hl, (hold_sp)
+        xor a
+        out0 (BBR), a
+        ei
+        ld a, h
+        or l
+        ret
+
 ; bank_back. Resume the bank selected by A when its stack is saved.
 ; A holds that BBR. An empty slot returns with BBR 0.
 ; A saved slot maps the bank, drops the slot, and returns on that stack.

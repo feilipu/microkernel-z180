@@ -260,14 +260,44 @@ dla_sh:
         jr z, dla_root
         ld hl, clus
         ld de, dir_clus
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         jr dla_step
 ; dla_root. Root cluster. A zero dir_clus means the volume root.
 dla_root:
 
         ld hl, clus
         ld de, rootclus
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
 ; dla_step. One cluster. Follow the chain while the sector remains.
 dla_step:
 
@@ -295,7 +325,22 @@ dla_step:
         ret nc
         ld hl, clus
         ld de, fatent
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         jr dla_step
 ; dla_in. Sector in this cluster. Add it to the cluster LBA.
 dla_in:
@@ -317,7 +362,31 @@ dla_in:
         ld (hl), a
         ld hl, lba
         ld de, work
-        call u32_add
+        or a
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        dec hl
+        dec hl
+        dec hl
+        dec hl
         scf
         ret
 
@@ -328,7 +397,22 @@ clus_lba:
 
         ld hl, work
         ld de, clus
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, work
         ld de, const2
         call u32_sub
@@ -350,10 +434,49 @@ cl_add:
 
         ld hl, lba
         ld de, database
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, lba
         ld de, work
-        call u32_add
+        or a
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        dec hl
+        dec hl
+        dec hl
+        dec hl
         scf
         ret
 
@@ -411,7 +534,31 @@ fp_c:
         ret c
         ld hl, lba
         ld de, fatsz
-        call u32_add
+        or a
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        dec hl
+        dec hl
+        dec hl
+        dec hl
         jp sd_write
 
 ; lba and fat_off for clus.
@@ -421,7 +568,22 @@ fat_point:
 
         ld hl, work
         ld de, clus
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, work
         call u32_shl1
         ld hl, work
@@ -440,10 +602,49 @@ fp_sh:
         djnz fp_sh
         ld hl, lba
         ld de, fatbase
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, lba
         ld de, work
-        call u32_add
+        or a
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        dec hl
+        dec hl
+        dec hl
+        dec hl
         scf
         ret
 
@@ -455,7 +656,22 @@ alloc_clus:
 
         ld hl, clus
         ld de, clus_next
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, 0
         ld (step_n), hl
 ; ac_lp. Free scan. One entry per pass.
@@ -497,7 +713,22 @@ ac_take:
         call fsi_take
         ld hl, clus_next
         ld de, clus
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, clus_next
         call u32_inc
         scf
@@ -543,7 +774,22 @@ fc_go:
         ret nc
         ld hl, fatent
         ld de, work
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, fatent
         call u32_zero
         call fat_put
@@ -584,7 +830,22 @@ fc_more:
 
         ld hl, clus
         ld de, work
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         jp fc_lp
 ; fc_end. Chain done. Returns to the caller.
 fc_end:
@@ -667,7 +928,22 @@ fb_al:
         jp nc, fb_x
         ld hl, file_clus
         ld de, clus
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, dirent
         ld de, name11
         ld b, 11
@@ -707,7 +983,22 @@ fb_z:
 ; dir_store leaves clus on the directory. The file cluster is file_clus.
         ld hl, clus
         ld de, file_clus
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         call clus_lba
         jp nc, fb_x
         xor a
@@ -789,20 +1080,80 @@ fa_new:
 
         ld hl, clus
         ld de, file_clus
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         call alloc_clus
         ret nc
         ld hl, fatent
         ld de, clus
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, clus
         ld de, file_clus
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         call fat_put
         ret nc
         ld hl, file_clus
         ld de, fatent
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, fatent
         ld (hl), 0xFF
         inc hl
@@ -813,7 +1164,22 @@ fa_new:
         ld (hl), 0x0F
         ld hl, clus
         ld de, file_clus
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         call fat_put
         ret nc
         xor a
@@ -905,7 +1271,7 @@ fl_sec:
         or (hl)
         inc hl
         or (hl)
-        jr z, fl_ok
+        jp z, fl_ok
         call clus_lba
         ret nc
         ld a, (vol_csize)
@@ -965,8 +1331,23 @@ fl_use:
         jr c, fl_ok
         ld hl, clus
         ld de, fatent
-        call u32_copy
-        jr fl_sec
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        jp fl_sec
 fl_ok:
         ld hl, (copied)
         ld (file_size), hl
@@ -1103,7 +1484,22 @@ mk_pslot:
         jp nc, mk_refuse
         ld hl, mk_save
         ld de, clus
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, dirent
         ld de, name11
         ld b, 11
@@ -1115,15 +1511,60 @@ mk_pslot:
 ; dir_store leaves clus on the directory walked. The new cluster is mk_save.
         ld hl, mk_parent
         ld de, mk_save
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, mk_dotpar
         ld de, const0
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         call mk_initdir
         jp nc, mk_refuse
         ld hl, mk_clu
         ld de, mk_parent
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         xor a
         ld (mk_sec), a
         ld a, 2
@@ -1171,7 +1612,22 @@ mk_nsp:
         jp nc, mk_ls_x
         ld hl, mk_save
         ld de, clus
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, dirent
         ld de, mk_name
         ld b, 11
@@ -1182,7 +1638,22 @@ mk_nsp:
         jp nc, mk_ls_x
         ld hl, mk_dotpar
         ld de, mk_parent
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         call mk_initdir
         jp nc, mk_ls_x
 ; mk_ls_x. Letter done. Returns the init result.
@@ -1263,7 +1734,22 @@ mk_apnext:
 
         ld hl, clus
         ld de, mk_clu
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         call fat_get
         jp nc, mk_ap_x
 ; End of chain is the standard 0x0FFFFFF8-0x0FFFFFFF range, the same
@@ -1271,10 +1757,10 @@ mk_apnext:
 ; elsewhere may end at 0x0FFFFFF8.
         ld a, (fatent+3)
         and 0xF0
-        jr nz, mk_aphave
+        jp nz, mk_aphave
         ld a, (fatent+3)
         cp 0x0F
-        jr nz, mk_aphave
+        jp nz, mk_aphave
         ld a, (fatent+2)
         cp 0xFF
         jr nz, mk_aphave
@@ -1288,25 +1774,100 @@ mk_apnext:
         jp nc, mk_ap_x
         ld hl, fatent
         ld de, clus
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, clus
         ld de, mk_clu
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         call fat_put
         jp nc, mk_ap_x
         ld hl, mk_clu
         ld de, fatent
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, clus
         ld de, fatent
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         jp mk_apzero
 ; mk_aphave. Chain continues. Advances into it.
 mk_aphave:
 
         ld hl, mk_clu
         ld de, fatent
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         jp mk_apld
 ; mk_apzero. Zero the new cluster, then take it.
 mk_apzero:
@@ -1335,7 +1896,22 @@ mk_secload:
 
         ld hl, clus
         ld de, mk_clu
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         call clus_lba
         ret nc
         ld a, (mk_sec)
@@ -1361,7 +1937,22 @@ mk_initdir:
 
         ld hl, clus
         ld de, mk_save
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         call clus_lba
         ret nc
         ld a, (vol_csize)
@@ -1383,13 +1974,43 @@ mk_zlp:
         ret nc
         ld hl, mk_dc
         ld de, clus
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, secbuf
         ld a, '.'
         call mk_dot
         ld hl, mk_dc
         ld de, mk_dotpar
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, secbuf+32
         ld a, '.'
         call mk_dot
@@ -1618,7 +2239,23 @@ dir_use_cwd:
 
         ld hl, dir_clus
         ld de, cwd_clus
-        jp u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ret
 
 ; dir_clus <- 0, which dir_lba reads as the volume root.
 ; Call. Shell. Return. Cleared. Clobber. AF, HL.
@@ -1799,7 +2436,22 @@ pul_go:
         ret nc
         ld hl, clus
         ld de, fatent
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
 pul_lba:
 
         call clus_ge2m

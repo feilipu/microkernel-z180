@@ -163,7 +163,22 @@ bdr_dir:
         ret nc
         ex de, hl
         ld hl, dir_clus
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         scf
         ret
 
@@ -763,7 +778,22 @@ rec_load:
         ret z
         ld hl, bd_tmp
         ld de, file_size
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, bd_tmp
         ld de, bd_off
         call u32_sub
@@ -797,7 +827,22 @@ rl_set:
         ld (bd_bpc4), hl
         ld hl, bd_skip
         ld de, bd_off
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld a, 255
         ld (bd_hop), a
 rl_walk:
@@ -820,7 +865,22 @@ rl_walk:
         ret nc
         ld hl, clus
         ld de, fatent
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         jr rl_walk
 rl_here:
 
@@ -857,7 +917,22 @@ rl_sec:
         ret nc
         ld hl, clus
         ld de, fatent
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         xor a
         ld (bd_sector), a
         ld (bd_boff), a
@@ -1060,10 +1135,49 @@ bdr_size:
         jp nc, bdr_ff
         ld hl, bd_tmp
         ld de, dirent+28
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, bd_tmp
         ld de, const127
-        call u32_add
+        or a
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        dec hl
+        dec hl
+        dec hl
+        dec hl
         ld b, 7
 bsz_sh:
 
@@ -1288,7 +1402,22 @@ rec_store:
         ret z
         ld hl, bd_tmp
         ld de, bd_off
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld b, 9
 rs_sec:
 
@@ -1354,7 +1483,22 @@ rs_walk:
         jr nc, rs_grow
         ld hl, clus
         ld de, fatent
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         jr rs_walk
 rs_grow:
 
@@ -1390,15 +1534,54 @@ rs_got:
         ex de, hl
         ld hl, bd_rec
         ld bc, 128
-        ldir
+        call dma_bytes
         call sd_write
         ret nc
         ld hl, bd_tmp
         ld de, bd_off
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, bd_tmp
         ld de, const127
-        call u32_add
+        or a
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        dec hl
+        dec hl
+        dec hl
+        dec hl
         ld hl, bd_tmp
         call u32_inc
         ld hl, file_size
@@ -1407,7 +1590,22 @@ rs_got:
         jr nc, rs_ok
         ld hl, file_size
         ld de, bd_tmp
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
 rs_ok:
 
         scf
@@ -1420,20 +1618,80 @@ rs_ext:
 
         ld hl, file_clus
         ld de, clus
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         call alloc_clus
         ret nc
         ld hl, fatent
         ld de, clus
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, clus
         ld de, file_clus
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         call fat_put
         ret nc
         ld hl, clus
         ld de, fatent
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         scf
         ret
 
@@ -1668,10 +1926,49 @@ bdr_recs:
 
         ld hl, bd_tmp
         ld de, dirent+28
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, bd_tmp
         ld de, const127
-        call u32_add
+        or a
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        dec hl
+        dec hl
+        dec hl
+        dec hl
         ld b, 7
 brc_r:
 
@@ -1767,7 +2064,22 @@ bo_nm:
         djnz bo_nm
         ld hl, bd_off
         ld de, bd_tmp
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, bd_off
         ld de, bd_skip
         call u32_sub
@@ -1869,10 +2181,40 @@ fcb_store:
 
         ld hl, bd_fcb+16
         ld de, clus
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, bd_fcb+20
         ld de, file_size
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         jr fcb_seal
 
 ; Keep the start cluster. Store file_size and seal again.
@@ -1881,7 +2223,22 @@ fcb_grow:
 
         ld hl, bd_fcb+20
         ld de, file_size
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         jr fcb_seal
 
 ; C when byte 30 is 0xC5 and byte 31 matches the XOR.
@@ -1917,10 +2274,40 @@ fcb_take:
         ret nc
         ld hl, clus
         ld de, bd_fcb+16
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, file_size
         ld de, bd_fcb+20
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         scf
         ret
 
@@ -1940,7 +2327,22 @@ bdr_alv:
         jp nc, ba_none
         ex de, hl
         ld hl, dir_clus
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         call fat_free
         ld a, (ls_fok)
         or a
@@ -1950,7 +2352,22 @@ bdr_alv:
         jp z, ba_none
         ld hl, bd_tmp
         ld de, ls_free
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld a, (vol_csize)
         ld b, a
 ba_shl:
@@ -2004,18 +2421,57 @@ ba_lp:
         or a
         jp z, ba_mix
         cp 0xE5
-        jr z, ba_nx
+        jp z, ba_nx
         cp '.'
-        jr z, ba_nx
+        jp z, ba_nx
         ld a, (dirent+11)
         and 0x18
-        jr nz, ba_nx
+        jp nz, ba_nx
         ld hl, bd_off
         ld de, dirent+28
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, bd_off
         ld de, const2047
-        call u32_add
+        or a
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        dec hl
+        dec hl
+        dec hl
+        dec hl
         jr c, ba_full
         ld b, 11
 ba_sz:
@@ -2025,7 +2481,31 @@ ba_sz:
         djnz ba_sz
         ld hl, bd_skip
         ld de, bd_off
-        call u32_add
+        or a
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        dec hl
+        dec hl
+        dec hl
+        dec hl
         jr c, ba_full
         ld a, (bd_skip+3)
         or a

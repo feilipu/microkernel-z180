@@ -1,8 +1,8 @@
 # Host proofs
 
-The operating image is the shell. Build it with `make -C src/monitor`. Run the host check with `make monitor-check`. The contract is the Host check section of `docs/architecture/monitor.md`.
+The operating image is the preemptive kernel. `make check` runs its proofs in order. The shell is a task in that kernel. `make -C src/monitor` still builds the yash command loop. That loop is not the linked shell task yet.
 
-`make check` runs ten nucleus cases. Those cases are a different machine. Do not apply their bank numbers to the shell. `make rom-check` rebuilds the smoke file `rom/sc131.bin`. That file halts. Do not burn it over the shell.
+`make rom-check` rebuilds the smoke file `rom/sc131.bin`. That file halts. Do not burn it over the kernel.
 
 Each nucleus case builds one image and runs it under `z88dk-ticks`. Every `check.sh` assembles that image from the sources its `Makefile` names. `make check` follows `tests/cases.mk` and stops at the first failure. `make verify` runs the nucleus suite, the smoke rebuild, and the shell check.
 

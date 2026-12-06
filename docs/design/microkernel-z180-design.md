@@ -4,7 +4,7 @@ Working plan for an interrupt-driven realtime nucleus on the Z8S180. CP/M 2.2 ap
 
 This document is the session-0 report. It records the hardware limits, the software limits, the kernel shape that fits those limits, and the order of later increments. It does not change any source tree.
 
-The adjudicated review beside this file is `z180-microkernel-review.md` (input commit `7987b25`, 504 lines). Its findings are adopted below. Each one is an issue or a design thought, and the plan that follows is the plan after those findings.
+The adjudicated review beside this file is `microkernel-z180-review.md` (input commit `7987b25`, 504 lines). Its findings are adopted below. Each one is an issue or a design thought, and the plan that follows is the plan after those findings.
 
 ## Recommendation
 
@@ -50,7 +50,7 @@ Five properties are the design. They are small enough to assemble, and they are 
 2. Everything else is a server with a drawn address space: the CP/M personality, the disk server, and later an XIOS. A COM file is not linked with any of them.
 3. The common handoff is short. Console calls run in the caller’s bank. A disk request is a small copy into a queue. When the disk server is already waiting, the request can dispatch it directly and skip the ready-list walk, which is the fast path. The queue remains the correct path, and the direct dispatch is an optimisation after that path is measured.
 4. Preemption points are explicit. The tick clears PRT0, loads the kernel stack, sets `in_kernel`, and only then enables interrupts. The decision runs with interrupts on. An interrupt that arrives while the decision is running takes the kernel-mode entry: push, serve the device, return, and leave every task pointer alone. The order and the host strikes are `docs/architecture/ei-landing.md`.
-5. The scheduler is four priority bands, highest ready first, round-robin inside the CP/M band. The disk server runs because a client queued a request, at a band above the client, so the request is not delayed behind a compute-bound COM file. That is the passive-server idea reduced to a priority. There is no budget and no period.
+5. The scheduler is four priority bands, highest ready first, round-robin inside the CP/M band. The disk server runs because a client queued a request, at a band above the client, so the request is not delayed behind a compute-bound COM file. The monitor is the priority-3 task, below hardware interrupt service, and boot inserts it ready. The cpm command creates a client task, the rmb command clears it, and a ready monitor preempts the client banks. A task bound to a serial port can take the monitor. There is no budget and no period.
 
 Left in the reference, and out of this image: capabilities, reply objects, scheduling-context budgets, timeout faults, recursive address-space mapping, and a proof of isolation. The Z180 has no user mode and no MPU. Common Area 1 is 4KB. A bad store in a COM file can stop the machine. The nucleus does not pretend otherwise.
 
@@ -431,6 +431,8 @@ The useful Mach idea is a small nucleus and a server in another bank. On this CP
 
 The useful Linux idea is a short top half and a deferred bottom half. The ASCI top half is the existing assembly in common memory: read `RDR`, store into the ring, set `asci0_rx_wake` or `asci1_rx_wake`, and return. The bottom half, in the decision, wakes the task that is blocked in `CONIN`. There are no page tables and no ELF loader. The application interface is the CP/M jump at `0005h`.
 
+Linux ticks at 250 Hz or 1000 Hz. A higher scheduling class preempts on wakeup. The fair class uses one runqueue. This machine keeps one tick at 256 Hz. Linux maps a protected kernel into every address space. This CPU has no memory protection, and common memory is 4 KB. The monitor starts ready and creates client tasks later. It blocks when it has no work. A monitor that does not block starves every client. A Linux real-time thread that never sleeps does the same.
+
 The useful L4 idea is the short call that switches straight to a waiting server, and the rule that one kernel stack is not a place to preempt a task. The useful seL4 idea is the same call made precise: highest priority ready, round-robin inside a full timeslice, a server that runs on the caller’s request, and a fast path only when the message is small and nothing higher is ready. The preemption commit is the reminder that the kernel entry must know whether the current stack belongs to a task. The five-point essence under “A current microkernel” is the list this machine implements.
 
 ## Proposed nucleus
@@ -455,6 +457,8 @@ Common Area 1 (`0xF000`–`0xFFFF`), one physical copy, mapped in every bank:
 - the disk server. On the SC131 the sector call is `diskio_sd.c`. On the SC130 and the SC126 it is the PATA driver, not linked yet
 - later, FatFs, and the APU and I2C servers
 
+Shell handlers stay in the system bank. The kernel, the queues, and the queue lists come before those handlers. The disk waiter ring and the serial waiter words sit in the system bank with the ready lists. A client bank does not map that RAM. Common memory holds the switch, the byte rings, the wake flags, `pxCurrentTCB`, and `in_kernel`. This CPU has no memory protection. A store in common memory can stop every task, so the common region stays small.
+
 Each user bank, SC131 `BBR` from the table:
 
 - the page-zero template, including `jp` at `0x0000` and `retn` at `0x0066`
@@ -463,7 +467,7 @@ Each user bank, SC131 `BBR` from the table:
 - the per-bank stub and the 611-byte block
 - the program does not see `0xF000`–`0xFFFF` as its own RAM
 
-A console call runs the stub in that bank and then waits in the nucleus. A disk call copies the latch into a request in common memory, blocks the task, and the disk thread runs the disk half plus mini-FAT in `BANK_0`. The result is copied back after the user bank is mapped again. The disk thread is the only code that calls mini-FAT, and later the only code that calls `f_*` or `disk_read`.
+A console call runs the stub in that bank and then waits in the nucleus. A disk call queues the caller in the system bank and blocks that task. The disk thread copies that latch, runs mini-FAT, and copies the result back. The disk thread is the only code that calls mini-FAT, and later the only code that calls `f_*` or `disk_read`.
 
 Kernel threads and CP/M tasks use the same switch. A kernel thread’s stack is in `BANK_0`. A CP/M task’s stack is in its bank. The first TCB word is SP, as the port stores it. `BBR` and `I` are the two words added beside it. The interrupt flag travels in the register image on that stack.
 
@@ -474,9 +478,13 @@ Priorities, low number meaning low urgency. Four bands cover this machine. MP/M 
 | Priority | Work |
 | --- | --- |
 | 0 | Idle. `HALT`. |
-| 1 | CP/M and other user banks. Round-robin on the 256 Hz tick. |
-| 2 | Disk server. Runs because a client queued a request. |
-| 3 | A device server that must preempt the disk. Unused in the first increments. |
+| 1 | CP/M client banks. Each bank is a task. Round-robin on the 256 Hz tick. |
+| 2 | Disk server. The disk is a queue. This task is the one that services it. |
+| 3 | Monitor. Highest task priority, below hardware interrupt service. Boot inserts it ready. |
+
+Boot inserts the monitor, the disk server, and idle. The cpm command creates a client task. The rmb command clears that task. The banks command names each bank cold, warm, stopped, or running. The monitor blocks when it has no work. A task bound to a serial port can take the monitor.
+
+The tick stays at 256 Hz. That period is 3.9 ms. The tick enables interrupts before it walks the ready lists.
 
 A CP/M task that blocks in `CONIN` leaves the ready list. The wake flag, not the next tick, is what puts it back, once the decision or the block-path recheck sees it. A task that polls `CONST` yields, so the other console runs. A task that computes is sliced at 256 Hz. A task that is inside a disk call is blocked on the disk thread, not spinning with the card. Other banks run while a sector is in flight. Interrupts stay enabled in the SD poll loop, so ASCI service continues between bytes.
 
@@ -486,7 +494,7 @@ The switch saves both register files because BDOS, the BIOS, and sccz80 all use 
 
 ### Serial
 
-Both ASCI channels stay interrupt-driven, using the existing Z180 assembly. The rings stay at the sizes already built: receive 256, transmit 128, on each channel. ASCI0 flow control is `/RTS`, which that driver already drives from `CNTLA0` bit 4 at the full and empty marks. The ISR does not switch banks and does not call into `BANK_0`. It sets the wake byte for its channel. The peer is expected to stop when `/RTS` goes high. Increment 0 records whether the console connector actually wires that pin. ASCI1 has CTS as an input and has no RTS pin, so a flood on ASCI1 is absorbed by the 256-byte ring and the 4-byte FIFO. A full ASCI1 ring drops a counted character.
+Both ASCI channels stay interrupt-driven, using the existing Z180 assembly. Each channel is a queue bound to one task. The bound task is the one that may take the shell. The rings stay at the sizes already built: receive 256, transmit 128, on each channel. ASCI0 flow control is `/RTS`, which that driver already drives from `CNTLA0` bit 4 at the full and empty marks. The ISR does not switch banks and does not call into `BANK_0`. It sets the wake byte for its channel. The peer is expected to stop when `/RTS` goes high. Increment 0 records whether the console connector actually wires that pin. ASCI1 has CTS as an input and has no RTS pin, so a flood on ASCI1 is absorbed by the 256-byte ring and the 4-byte FIFO. A full ASCI1 ring drops a counted character.
 
 The warm-boot snapshot copy changes from burst DMA to cycle-steal before a second console is live. Burst mode stops the CPU for the whole CCP+BDOS copy, and the ASCI holding register overruns on the other port. Cycle-steal costs some copy speed and keeps the serial ISR running. That change lives in the console-personality increment, which is the first increment that has two reasons to touch DMA while a console exists.
 
@@ -596,7 +604,7 @@ Silicon: the same ISR from the real ASCI, after this host pass. A green flood fr
 
 **Increment 5. Preemptive tick and the two-port flood.**
 
-PRT0 at 256 Hz, reload 7199. The prologue clears the timer, executes `EI`, sets `in_kernel`, then runs the ready-list decision. Two banks spin on a counter.
+PRT0 stays at 256 Hz with reload 7199. It clears the timer, loads the kernel stack, sets `in_kernel`, and enables interrupts. Two banks spin on a counter.
 
 Host: a fake PRT in ticks runs the decision. Both counters advance. The interrupts-off window is the instruction count between `DI` and `EI` on that path, printed by the program.
 
@@ -642,7 +650,7 @@ Silicon: `DIR` and a small file copy on A:, then the flood. A long directory on 
 - The FatFs port, and only if one FAT volume is still the requirement after increment 9. The port reimplements the directory operations mini-FAT already provides. `docs/bdos.md` is the acceptance test. Mini-FAT stays the oracle until the port matches it.
 - 1024 Hz. Reload 1799, and rescale every timeout, including the card counts to 4096 and 1024.
 - An external watchdog, if a supervisor chip is found on the bench. Until then the reset button stays the recovery.
-- Device servers at priority 3, record locking, the ASCI0 ring shrink if the common-area count is short, and undocumented-opcode support.
+- Device servers, record locking, and undocumented opcodes stay deferred. Shrink the ASCI0 ring only after a short common-area count. None of these share the monitor band.
 
 ## Out of scope
 

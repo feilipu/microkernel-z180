@@ -302,7 +302,7 @@ svc_dispatch:
         jp z, sys_kill
         cp FN_COM
         jp z, sys_com
-        jp fail_svc
+        jp shell_svc
 
 ; sys_accept. Disk-thread accept. Hands one queued caller to the disk
 ; thread, or blocks it until one arrives. Call. Enabled dispatch.
@@ -1383,12 +1383,8 @@ svc_arg:        defb 0
 
 write_hits:     defb 0
 
-q_count:        defb 0
-q_head:         defb 0
-q_tail:         defb 0
-q_waiters:      defs Q_SLOTS * 2, 0
-
-disk_waiter:    defw 0
+; Disk queue and serial waiter words are system-bank addresses
+; in z180.inc. They are not in common memory.
 pair_hold:      defb 0
 pair_seen:      defb 0
 pair_go:        defb 0
@@ -1408,14 +1404,3 @@ trap_ok:        defb 0
 nmi_hits:       defb 0
 rst_hits:       defb 0
 page_ok:        defb 0
-wait0:          defb 0
-wait1:          defb 0
-wait_tcb0:      defw 0
-wait_tcb1:      defw 0
-conin_port:     defb 0
-wait_tx0:       defb 0
-wait_tx1:       defb 0
-wait_tcb_tx0:   defw 0
-wait_tcb_tx1:   defw 0
-tx_pend0:       defb 0
-tx_pend1:       defb 0

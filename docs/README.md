@@ -1,6 +1,6 @@
 # Documentation index
 
-The product is the SC131 shell. It runs CP/M 2.2 in seven RAM banks. `flash` programs the 64 KB image in place. Start with `../AGENTS.md`, `architecture/monitor.md`, and `architecture/targets.md`.
+The product is one preemptive kernel. The monitor is a task at priority 3. Boot starts with the monitor ready. Client banks are further tasks. Start with `../AGENTS.md` and `design/microkernel-z180-design.md`.
 
 The wiki holds the same shell pages, with an index and links back to these documents: https://github.com/feilipu/microkernel-z180/wiki
 
@@ -11,9 +11,9 @@ The wiki holds the same shell pages, with an index and links back to these docum
 - `architecture/sections.md` — how `SECTION` and `ORG` place an image. The shell table is in the shell document.
 - `diagrams/` — the SVG files. Each architecture page shows the diagram next to the text it supports.
 
-## Nucleus — a different machine
+## Kernel
 
-These pages describe `src/` and the host proofs under `tests/`. They are not the shell. Do not apply their bank numbers to the shell.
+These pages describe the preemptive kernel and the host proofs under `tests/`. The shell task uses the spare bank. Do not apply the old shell bank-7 value `0x80` to a client task. The system bank is `BBR` `0x80`.
 
 - `architecture/method-of-operation.md` — boot, task life cycle, syscall, interrupt, and disk for that machine.
 - `architecture/ei-landing.md` — the enable sites in that machine.

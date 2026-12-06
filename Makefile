@@ -21,7 +21,7 @@
 # SOFTWARE.
 #
 # Top-level build interface.
-# The default target is the nucleus suite. It is not the shell.
+# The default target is the preemptive kernel. The shell is a task in it.
 #
 # Targets:
 #   make / make check     ten nucleus host proofs, in manifest order

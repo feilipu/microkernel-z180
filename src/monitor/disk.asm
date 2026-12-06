@@ -748,7 +748,22 @@ vol_mount:
         ld (vol_ok), a
         ld hl, fatsz
         ld de, secbuf+36
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld a, (fatsz)
         ld hl, fatsz+1
         or (hl)
@@ -759,7 +774,22 @@ vol_mount:
         jp z, vm_keep
         ld hl, work
         ld de, secbuf+44
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, work
         ld de, const2
         call u32_cmp
@@ -772,18 +802,87 @@ vol_mount:
         ld (vol_res), hl
         ld hl, fatbase
         ld de, lba
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, work
         ld de, const0
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, (vol_res)
         ld (work), hl
         ld hl, fatbase
         ld de, work
-        call u32_add
+        or a
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        dec hl
+        dec hl
+        dec hl
+        dec hl
         ld hl, database
         ld de, fatbase
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld a, (vol_nfats)
 vm_fats:
 
@@ -792,7 +891,31 @@ vm_fats:
         push af
         ld hl, database
         ld de, fatsz
-        call u32_add
+        or a
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        dec hl
+        dec hl
+        dec hl
+        dec hl
         pop af
         dec a
         jr vm_fats
@@ -800,10 +923,40 @@ vm_root:
 
         ld hl, work
         ld de, secbuf+44
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, rootclus
         ld de, work
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, work
         ld de, const2
         call u32_sub
@@ -823,13 +976,67 @@ vm_add:
 
         ld hl, rootlba
         ld de, database
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, rootlba
         ld de, work
-        call u32_add
+        or a
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        dec hl
+        dec hl
+        dec hl
+        dec hl
         ld hl, nclst
         ld de, secbuf+32
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld a, (nclst)
         ld hl, nclst+1
         or (hl)
@@ -873,7 +1080,22 @@ vm_set:
 
         ld hl, part_lba
         ld de, lba
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         xor a
         ld (ls_fok), a
         ld (fsi_dirty), a
@@ -981,7 +1203,22 @@ dg_hi:
         jp nz, dfs_no
         ld hl, work
         ld de, secbuf+72
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
 ; try_cs here counts walked GPT entries 0-15. The byte is phase-shared
 ; (geometry fit and the format root loop reuse it); only one phase runs
 ; at a time, so no live value crosses into this walk.
@@ -990,7 +1227,22 @@ dg_hi:
 dg_ent:
         ld hl, lba
         ld de, work
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld a, (try_cs)
         srl a
         srl a
@@ -1077,7 +1329,22 @@ sd_read:
         call led_enter
         ld hl, cmd_arg
         ld de, lba
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         call sd_cs_on
         ld b, 17
         call sd_cmd
@@ -1140,7 +1407,22 @@ sd_write:
         call led_enter
         ld hl, cmd_arg
         ld de, lba
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         call sd_cs_on
         ld b, 24
         call sd_cmd
@@ -1275,21 +1557,9 @@ u32sb:
         pop bc
         ret
 
-; u32_copy. Copy four bytes from DE to HL.
-; Call. HL is the destination. DE is the source.
-; Return. Both pointers move past the dword.
-; Clobber. AF, DE, HL. BC stays.
-u32_copy:
-        push bc
-        ld b, 4
-u32c:
-        ld a, (de)
-        ld (hl), a
-        inc hl
-        inc de
-        djnz u32c
-        pop bc
-        ret
+; u32_copy is inlined at each site. HL is the destination and DE is
+; the source. Both advance four bytes. BC stays. The last inc de
+; sets the flags and leaves carry unchanged.
 
 ; u32_cmp. Compare the dword at HL with the dword at DE.
 ; Call. Both point at the low byte.
@@ -1377,7 +1647,22 @@ geom_next:
 geom_step:
         ld hl, work
         ld de, totsec
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, work
         ld de, fatsz
         call u32_sub
@@ -1401,16 +1686,94 @@ geom_div:
 geom_nd:
         ld hl, nclst
         ld de, work
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, work
         ld de, nclst
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, work
         ld de, const2
-        call u32_add
+        or a
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        dec hl
+        dec hl
+        dec hl
+        dec hl
         ld hl, work
         ld de, const127
-        call u32_add
+        or a
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        dec hl
+        dec hl
+        dec hl
+        dec hl
         ld b, 7
 geom_need:
         ld hl, work
@@ -1418,7 +1781,22 @@ geom_need:
         djnz geom_need
         ld hl, fatsz
         ld de, work
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         scf
         ret
 
@@ -1470,42 +1848,102 @@ geom_take:
         dec hl
         dec hl
         ld de, fatsz
-        call u32_add
-        ld hl, database
-        ld de, fatsz
-        call u32_add
-        ld hl, fatbase
-        ld de, const32
-        call u32_copy
-        ld hl, rootlba
-        ld de, database
-        call u32_copy
-        ld a, 2
-        ld (vol_nfats), a
-        scf
-        ret
-
-; u32_add. Add the dword at DE to the dword at HL.
-; Call. Both point at the low bytes. Return. Sum stored at HL.
-; HL stays. DE moves past the dword.
-; Clobber. AF, DE. BC and HL stay.
-u32_add:
-        push bc
-        ld b, 4
         or a
-u32a:
         ld a, (de)
         adc a, (hl)
         ld (hl), a
         inc hl
         inc de
-        djnz u32a
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
         dec hl
         dec hl
         dec hl
         dec hl
-        pop bc
+        ld hl, database
+        ld de, fatsz
+        or a
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        dec hl
+        dec hl
+        dec hl
+        dec hl
+        ld hl, fatbase
+        ld de, const32
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld hl, rootlba
+        ld de, database
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, 2
+        ld (vol_nfats), a
+        scf
         ret
+
+; u32_add is inlined at each site. The dword at DE is added into HL.
+; HL stays. DE advances. Carry is the high-byte overflow.
+; The four dec hl leave Z from the last dec, not from the sum.
 
 sec_zero:
         ld hl, secbuf
@@ -1612,7 +2050,22 @@ fsinfo_store:
         ld (hl), 0x61
         ld hl, work
         ld de, nclst
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, work
         call u32_dec
         jr c, fsi_none
@@ -1758,18 +2211,72 @@ format_go:
         call fat_head
         ld hl, lba
         ld de, const32
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         call put_lba
         ret nc
         ld hl, lba
         ld de, fatsz
-        call u32_add
+        or a
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        dec hl
+        dec hl
+        dec hl
+        dec hl
         call put_lba
         ret nc
         call sec_zero
         ld hl, work
         ld de, fatsz
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, work
         call u32_dec
         ret c
@@ -1791,12 +2298,42 @@ fmt_z:
 fmt_rest:
         ld hl, lba
         ld de, const32
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, lba
         call u32_inc
         ld hl, work
         ld de, fatsz
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, work
         call u32_dec
 fmt_loop:
@@ -1819,15 +2356,69 @@ fmt_loop:
 fmt_second:
         ld hl, lba
         ld de, const32
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, lba
         ld de, fatsz
-        call u32_add
+        or a
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        dec hl
+        dec hl
+        dec hl
+        dec hl
         ld hl, lba
         call u32_inc
         ld hl, work
         ld de, fatsz
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, work
         call u32_dec
 fmt_loop2:
@@ -1863,7 +2454,22 @@ fmt_r:
         jr nz, fmt_r
         ld hl, rootclus
         ld de, const2
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld a, 1
         ld (vol_ok), a
         scf
@@ -1929,17 +2535,71 @@ fsi_seed:
         ld (work+3), a
         ld hl, lba
         ld de, part_lba
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, lba
         ld de, work
-        call u32_add
+        or a
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        dec hl
+        dec hl
+        dec hl
+        dec hl
         call sd_read
         ret nc
         call fsi_sig
         ret nc
         ld hl, work
         ld de, secbuf+488
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, work
         ld a, (hl)
         inc hl
@@ -1959,7 +2619,22 @@ fsi_keep:
 
         ld hl, ls_free
         ld de, work
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld a, 1
         ld (ls_fok), a
         xor a
@@ -2030,10 +2705,49 @@ fsi_one:
         ld (work+3), a
         ld hl, lba
         ld de, part_lba
-        call u32_copy
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        ld (hl), a
+        inc hl
+        inc de
         ld hl, lba
         ld de, work
-        call u32_add
+        or a
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        ld a, (de)
+        adc a, (hl)
+        ld (hl), a
+        inc hl
+        inc de
+        dec hl
+        dec hl
+        dec hl
+        dec hl
         call sd_read
         jr nc, fsi_one_x
         call fsi_sig

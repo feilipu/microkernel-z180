@@ -1,8 +1,12 @@
 # Agent notes
 
-The product is the SC131 shell in `src/monitor/`. Reset enters that shell. An update writes `build/images/monitor/monitor.bin`. That file is 65536 bytes.
+The product is one preemptive kernel. Reset enters that kernel. The monitor is the highest priority task. Hardware interrupt service stays above it. Boot starts with the monitor ready. The cpm command creates a client task. The rmb command clears that task. The banks command names each bank cold, warm, stopped, or running.
 
-The nucleus in `src/kernel/`, `src/boot/`, and `src/cpm/` is a different machine. `make check` builds that machine. It does not build the shell.
+The disk task at priority 2 services the disk queue. Each serial port is a queue. The task bound to a port can take the monitor. The shell handlers stay in the system bank. Common memory keeps the switch, the byte rings, and the wake flags. The ready lists and the queues sit in the system bank.
+
+`make check` builds this kernel. The monitor is inserted before the first decision. `FN_SHELL` is the take. `FN_RELEASE` returns to the task that took it. Task A is bound to ASCI0 and takes the monitor at its start. Task B is bound to ASCI1.
+
+The yash command loop in `src/monitor/` is the program that shell task runs. That loop is not linked into `build/images/system/system.bin` yet. `make -C src/monitor` still writes `build/images/monitor/monitor.bin`. Do not burn that file over the kernel, and do not burn the kernel over the chip until the yash loop is the shell task body.
 
 `rom/sc131.bin` is the smoke file. It halts. Do not describe it as the operating image. Do not burn it over the shell.
 
@@ -16,7 +20,7 @@ The assembler is `z88dk-z80asm`. The CCP source is the CPM-IDE tree at `/home/ph
 
 From the repository root, `make -C src/monitor` writes the shell file. `make monitor-check` assembles it again and runs the host check. That check is `tests/shell/monitor/check.sh` and `tests/models/shell-monitor.lua`. It is not part of `make check`.
 
-`z88dk-ticks -mz180` keeps the built-in Z180 MMU. The model must not define `memory_read`. `io_out` returns `-1` for ports `0x38`, `0x39`, `0x3A`, and `0x3F`. The host check contract is the Host check section of the shell document. Do not add a CP/M program to that script to prove one board run.
+`z88dk-ticks` does not run Z180 DMA0. The host model owns memory and copies on a DMA0 start. `io_out` still returns `-1` for ports `0x38`, `0x39`, `0x3A`, and `0x3F`. The host check contract is the Host check section of the shell document. Do not add a CP/M program to that script to prove one board run.
 
 Inside `src/monitor/ccpimage.asm`, `$` is the offset from `ORG 0xE000`. A pad uses that offset. It does not use the absolute address.
 
@@ -26,7 +30,7 @@ The shell keeps seven CP/M 2.2 banks. Bank 0 is `BBR` `0x00` and stays in flash.
 
 `BBR` `0xF0` aliases common RAM. It is not a CP/M bank.
 
-Common RAM is the 4 KB window at `0xF000`. In this shell it ends at `0xFF38`. The shell prints on both ports. A CP/M bank splits them into TTY and CRT. Each port is 115200 8N2. The clock is 36.864 MHz.
+Common RAM is the 4 KB window at `0xF000`. In this shell it ends at `0xFF5B`. The shell prints on both ports. A CP/M bank splits them into TTY and CRT. Each port is 115200 8N2. The clock is 36.864 MHz.
 
 Ctrl-[ steps to the lower warm bank. Ctrl-] steps to the higher warm bank. The shell is in that ring. The shell does not use Ctrl-^ as a break.
 
@@ -38,7 +42,7 @@ Function 27 returns the allocation vector. Function 31 returns one disk paramete
 
 ## Risks
 
-The lock table is eight slots. Do not add a slot without a new measurement of the tail at `0xFF38`.
+The lock table is eight slots. Do not add a slot without a new measurement of the tail at `0xFF5B`.
 
 Compare sector 0 with the seated image before a flash. Abort the flash when those bytes differ or when `fl_reset` has moved. A differing sector 0 is left in place, and the command still programs the sectors above it.
 

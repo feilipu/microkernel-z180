@@ -27,7 +27,7 @@
 ; 0x0000-0xEFFF from the loaded image. Common is one physical copy.
 ;
 ;   0x0000-0x01FF   reset stub and the task DMA buffers
-;   0x0200-0x03FF   ready lists and TCBs, system bank only
+;   0x0200-0x03FF   ready lists, TCBs, and queue lists, system bank only
 ;   0x0400-CCP      mini-FAT, the disk ROM, the disk thread, tasks
 ;   CCP-0xF000      per-bank BDOS stub
 ;   0xF000-0xFFFF   ASCI rings, the nucleus, this proof
@@ -151,7 +151,8 @@ asci1TxBuffer:  defs 0x080, 0
 ; proof_main. System install and proof entry. Stores the kernel canary,
 ; maps the system bank, starts both ASCI ports and PRT0, DMA-copies the
 ; image into every bank, plants CP/M pages, proves spawn rules, frames
-; the disk thread, tasks A/B/C, and idle, and runs the decision.
+; the disk thread, idle, and the monitor. The monitor starts ready.
+; It creates the client tasks. Then the decision runs.
 ; Call. Kernel stack live, in_kernel set, interrupts enabled for the copy.
 ; Return. Never returns; ends at proof_done. Clobber. AF, BC, DE, HL, IX, IY.
 proof_main:
@@ -224,33 +225,6 @@ install_ei:
         ld a, PRIO_DISK
         ld (TCB_DISK + TCB_PRIO), a
 
-        ld hl, task_a
-        ld (frame_pc), hl
-        ld c, BBR_A
-        ld hl, CCP_ORG
-        ld de, TCB_A
-        call build_frame
-        ld a, PRIO_USER
-        ld (TCB_A + TCB_PRIO), a
-
-        ld hl, task_b
-        ld (frame_pc), hl
-        ld c, BBR_B
-        ld hl, CCP_ORG
-        ld de, TCB_B
-        call build_frame
-        ld a, PRIO_USER
-        ld (TCB_B + TCB_PRIO), a
-
-        ld hl, task_c
-        ld (frame_pc), hl
-        ld c, BBR_C
-        ld hl, CCP_ORG
-        ld de, TCB_C
-        call build_frame
-        ld a, PRIO_USER
-        ld (TCB_C + TCB_PRIO), a
-
         ld hl, idle_task
         ld (frame_pc), hl
         ld c, BBR_SYSTEM
@@ -264,22 +238,14 @@ install_ei:
         ld ix, TCB_DISK_ITEM
         ld de, TCB_DISK
         call insert_end
-        ld iy, READY1
-        ld ix, TCB_A_ITEM
-        ld de, TCB_A
-        call insert_end
-        ld iy, READY1
-        ld ix, TCB_B_ITEM
-        ld de, TCB_B
-        call insert_end
-        ld iy, READY1
-        ld ix, TCB_C_ITEM
-        ld de, TCB_C
-        call insert_end
         ld iy, READY0
         ld ix, TCB_IDLE_ITEM
         ld de, TCB_IDLE
         call insert_end
+
+; The monitor is the boot task. shell_bind frames it ready in the
+; spare bank and inserts it. Client banks are not tasks yet.
+        call shell_bind
 
         ld a, PHASE_FLOOD
         out (PORT_PHASE), a
