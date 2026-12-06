@@ -24,11 +24,14 @@
 ; Bank 0 is this shell. Banks 1..6 are BBR 0x90..0xE0.
 ; Bank 7 is BBR 0x80. BBR 0xF0 aliases common RAM and is not a bank.
 ; Sector 0 is the reset stub. It jumps to shell_main at 0x1000.
-; Reset and a jump to 0 land on the stub. Ctrl-^ (0x1E) returns to the prompt.
+; Reset and a jump to 0 land on the stub.
+; Ctrl-[ (0x1B) steps to the lower warm bank.
+; Ctrl-] (0x1D) steps to the higher warm bank.
+; The shell is in that ring. A step onto the shell prints Returned.
 ; cpm with no bank takes the next free bank and prints Bank N.
 ; cpm n enters saved drives. cpm name n remounts a cold bank.
 ; cpm enters through ccp_warm. That reload copies the CCP.
-; exit and Ctrl-^ return here.
+; exit returns here.
 ; Transmit is polled on ASCI0 and ASCI1. asm_asci0_putc is not used.
 ; The two ports are one console. ASCI1 does not wait on CTS.
 
@@ -154,7 +157,7 @@ s_copy:
         defm "Microkernel Z180, Copyright 2026 feilipu, MIT", 10, 0
 s_hint:
         defm "Type help for commands.", 10
-        defm "Ctrl-^ or JP 0 returns here", 10, 0
+        defm "Ctrl-[ lower bank, Ctrl-] higher bank, JP 0 resets", 10, 0
 s_help_head:
         defm "SC131 yash - SC131 shell", 10
         defm "Commands:", 10
@@ -171,7 +174,9 @@ s_help_head:
         defm "  mkcpm name - make CP/M drive tree name/A-P", 10
         defm "  flash name [hhhhh] - program a working directory file into the chip", 10
         defm "  xget name - receive working directory file by XMODEM-128", 10
-        defm "  banks - list banks 1-7 as W warm or C cold", 10
+        defm "  banks - list banks 1-7 as W warm or C cold, and the directory", 10
+        defm "  Ctrl-[ - lower warm bank, shell included", 10
+        defm "  Ctrl-] - higher warm bank, shell included", 10
         defm "  halt - print HALT and stop", 10
         defm "  help - print this listing", 10, 0
 s_led:
@@ -492,6 +497,10 @@ getline:
 gl_lp:
 
         call getc
+        cp 0x1B
+        jr z, gl_key
+        cp 0x1D
+        jr z, gl_key
         cp 0x0D
         jr z, gl_end
         cp 0x0A
@@ -512,6 +521,12 @@ gl_lp:
         dec b
         ld a, c
         call putc
+        jr gl_lp
+; gl_key. Bank step. Ctrl-[ or Ctrl-] at the prompt.
+; A stay returns here. A move does not.
+gl_key:
+
+        call bank_key
         jr gl_lp
 ; gl_bs. Backspace. Erases one echoed character and one buffer byte.
 gl_bs:
@@ -956,7 +971,8 @@ do_halt:
         call put_str
         jp mon_done
 
-; do_banks. banks command. Lists the lock state of banks 1-7.
+; do_banks. banks command. Lists banks 1-7.
+; W is warm. C is cold. A saved tree also prints its directory.
 do_banks:
 
         ld b, 1
@@ -981,16 +997,67 @@ db_l:
 db_c:
 
         ld a, 'C'
-; db_p. Print the row. Emits the bank number and lock byte.
+; db_p. Print the row. Emits the bank number, the lock, and the path.
 db_p:
 
         call putc
+        call db_dir
         ld a, 0x0A
         call putc
         inc b
         ld a, b
         cp 8
         jr c, db_l
+        ret
+; db_dir. Directory for this row. Prints nothing when the bank has no tree.
+; Call. B is the bank. Return. Printed. B is kept. Clobber. AF, DE, HL.
+db_dir:
+
+        push bc
+        ld e, b
+        ld d, 0
+        ld hl, cpm_have
+        add hl, de
+        ld a, (hl)
+        or a
+        jr z, db_no
+        ld a, b
+        call cpm_setbn
+        ld hl, CPM_PATH_N
+        ld (copy_n), hl
+        xor a
+        ld (copy_n+2), a
+        ld (copy_n+3), a
+        ld a, (cpm_bbr)
+        ld c, a
+        ld hl, CPM_PATH
+        ld de, secbuf
+        call copy_from_bank
+        ld a, ' '
+        call putc
+        ld a, (secbuf)
+        or a
+        jr z, db_rt
+        ld b, a
+        ld hl, secbuf+1
+; db_nm. One path component. Slash, then the 8.3 name.
+db_nm:
+
+        push bc
+        ld a, '/'
+        call putc
+        call pw_name
+        pop bc
+        djnz db_nm
+        jr db_no
+; db_rt. Volume root. Prints a slash.
+db_rt:
+
+        ld a, '/'
+        call putc
+db_no:
+
+        pop bc
         ret
 
 ; do_need. Missing argument. Prints the usage text.
@@ -2158,6 +2225,7 @@ cw_go:
         ld hl, dir_clus
         ld de, cwd_clus
         call u32_copy
+        call cpm_snap
         call path_restore
         scf
         ret
@@ -2188,6 +2256,7 @@ cpm_cwd:
 
         call ensure_vol
         jp nc, fmt_nd
+        call cpm_snap
         call dir_use_cwd
 ; cpm_go. Stage A-P, then store the row and enter.
 ; The warm lock is read before the row is stored, and again before
@@ -2248,8 +2317,10 @@ cpm_commit:
         ret
 
 ; cpm_mark. Remember that this bank has a drive set.
+; Also stores the snapped directory at CPM_PATH in the bank.
 cpm_mark:
 
+        call cpm_store
         ld a, (cpm_bank)
         ld e, a
         ld d, 0
@@ -2257,6 +2328,32 @@ cpm_mark:
         add hl, de
         ld (hl), 1
         ret
+; cpm_snap. Copy the working directory into bd_rec.
+; Byte 0 is the depth. The next 88 bytes are the 8.3 components.
+; Call. The working directory is the mount directory.
+; Return. Staged. Clobber. AF, BC, DE, HL.
+cpm_snap:
+
+        ld hl, cwd_depth
+        ld de, bd_rec
+        ld bc, CPM_PATH_N
+        ldir
+        ret
+; cpm_store. Write bd_rec to CPM_PATH in the selected bank.
+; Call. cpm_bbr set. cpm_snap has run. Return. Stored.
+; Clobber. AF, BC, DE, HL.
+cpm_store:
+
+        ld hl, CPM_PATH_N
+        ld (copy_n), hl
+        xor a
+        ld (copy_n+2), a
+        ld (copy_n+3), a
+        ld hl, CPM_PATH
+        ld de, bd_rec
+        ld a, (cpm_bbr)
+        ld c, a
+        jp copy_to_bank
 ; cpm_none. This bank has never mounted a tree.
 cpm_none:
 
@@ -2325,6 +2422,138 @@ cs_7:
 
         ld a, 0x80
         ld (cpm_bbr), a
+        ret
+; bank_walk. Step the warm ring. The shell is slot 0.
+; Warm banks follow in ascending order. Ctrl-[ steps down.
+; Ctrl-] steps up. The shell wraps to the highest warm bank.
+; The highest warm bank wraps to the shell. No warm bank stays.
+; A move reloads that bank. It does not mount again.
+; Entered by jp from bank_key. A holds 0x1B or 0x1D.
+; B holds the captured BBR. HL holds the guest stack.
+; BBR is 0. SP is STACK_TOP. A stay restores that stack.
+; A move does not return. Clobber. AF, BC, DE, HL.
+bank_walk:
+
+        push hl
+        ld c, a
+        ld a, b
+        or a
+        jr z, bw_s0
+        cp 0x80
+        jr nz, bw_sub
+        ld d, 7
+        jr bw_dir
+bw_sub:
+
+        sub 0x80
+        rrca
+        rrca
+        rrca
+        rrca
+        and 15
+        cp 7
+        jr c, bw_ok
+        xor a
+bw_ok:
+
+        ld d, a
+        jr bw_dir
+bw_s0:
+
+        ld d, 0
+bw_dir:
+
+        ld a, c
+        cp 0x1B
+        jr z, bw_lo
+        ld e, d
+bw_up:
+
+        inc e
+        ld a, e
+        cp 8
+        jr nc, bw_upw
+        call bw_warm
+        jr nz, bw_hit
+        jr bw_up
+bw_upw:
+
+        ld a, d
+        or a
+        jr z, bw_stay
+        xor a
+        jr bw_go
+bw_lo:
+
+        ld a, d
+        or a
+        jr z, bw_top
+        ld e, d
+bw_lo2:
+
+        dec e
+        ld a, e
+        or a
+        jr z, bw_go
+        call bw_warm
+        jr nz, bw_hit
+        jr bw_lo2
+bw_top:
+
+        ld e, 8
+bw_top2:
+
+        dec e
+        ld a, e
+        or a
+        jr z, bw_stay
+        call bw_warm
+        jr nz, bw_hit
+        jr bw_top2
+bw_stay:
+
+        pop hl
+        ld a, b
+        out0 (BBR), a
+        ld sp, hl
+        pop bc
+        pop de
+        pop hl
+        ei
+        ret
+bw_hit:
+
+        ld a, e
+bw_go:
+
+        or a
+        jp z, mon_break
+        ld (cpm_bank), a
+        ld sp, STACK_TOP
+        ld hl, lck_tab
+        ld de, lck_tab+1
+        ld bc, LCK_N*24-1
+        ld (hl), 0
+        ldir
+        xor a
+        out0 (BBR), a
+        ld a, (cpm_bank)
+        call cpm_setbn
+        jp cpm_enter
+; bw_warm. A holds a bank 1-7. NZ when that warm lock is set.
+; Preserves BC and DE. Call. A set. Return. Flags set.
+bw_warm:
+
+        push bc
+        push hl
+        ld c, a
+        ld b, 0
+        ld hl, bank_lock
+        add hl, bc
+        ld a, (hl)
+        or a
+        pop hl
+        pop bc
         ret
 ; cpm_cold. Carry when the warm lock is clear. A warm bank prints
 ; warm bank N and returns clear, so the caller does not remount.
@@ -3373,33 +3602,20 @@ fm_2048:  defb 0, 8, 0, 0
         ORG 0xF000
 
 ; C = BBR, HL = dest in that bank, DE = source, copy_n = count.
-; Restores BBR 0.
-; copy_to_bank. Copy secbuf to a bank. Copies copy_n bytes at the bank's
-; 0x0000. Call. C holds the BBR, copy_n the length. Return. Copied.
+; Restores BBR 0. A count of 0 copies nothing. LDIR would copy 65536.
+; copy_to_bank. Copy into a bank. HL is the destination. DE is the source.
+; Call. C holds the BBR. Return. BBR is 0.
 copy_to_bank:
 
         di
         ld a, c
         out0 (BBR), a
-; ct_lp. Copy-out loop. 256 bytes per pass through secbuf.
-ct_lp:
-
-        ld a, (copy_n)
-        ld b, a
-        ld a, (copy_n+1)
-        or b
+        ld bc, (copy_n)
+        ld a, b
+        or c
         jr z, ct_dn
-        ld a, (de)
-        ld (hl), a
-        inc de
-        inc hl
-        push hl
-        ld hl, (copy_n)
-        dec hl
-        ld (copy_n), hl
-        pop hl
-        jr ct_lp
-; ct_dn. Copy-out done. Returns to the caller.
+        ex de, hl
+        ldir
 ct_dn:
 
         xor a
@@ -3408,32 +3624,18 @@ ct_dn:
         ret
 
 ; C = BBR, HL = source in that bank, DE = dest, copy_n = count.
-; copy_from_bank. Copy a bank to secbuf. Copies copy_n bytes from the
-; bank's 0x0000. Return. Staged.
+; copy_from_bank. Copy out of a bank. HL is the source. DE is the destination.
+; A count of 0 copies nothing. Call. C holds the BBR. Return. BBR is 0.
 copy_from_bank:
 
         di
         ld a, c
         out0 (BBR), a
-; cf_lp. Copy-in loop. 256 bytes per pass.
-cf_lp:
-
-        ld a, (copy_n)
-        ld b, a
-        ld a, (copy_n+1)
-        or b
+        ld bc, (copy_n)
+        ld a, b
+        or c
         jr z, cf_dn
-        ld a, (hl)
-        ld (de), a
-        inc hl
-        inc de
-        push hl
-        ld hl, (copy_n)
-        dec hl
-        ld (copy_n), hl
-        pop hl
-        jr cf_lp
-; cf_dn. Copy-in done. Returns to the caller.
+        ldir
 cf_dn:
 
         xor a
@@ -3611,62 +3813,74 @@ bdg_yes:
         scf
         ret
 
-; cpm_load. Load the ROM CCP into bank 7. Copies ccpimage into the bank
-; and frames it at 0x0100. Call. Shell. Return. Staged.
+; cpm_load. Load the ROM CCP into the selected bank.
+; Copies 0xE000 up to CPM_PATH. The directory record stays.
+; One pass moves at most 512 bytes, the size of secbuf.
+; Call. Shell. Return. Staged.
+defc CPM_PATH_N          = 89
 cpm_load:
 
         ld hl, 0xE000
-; cl_lp. CCP copy loop. 256 bytes per pass.
 cl_lp:
 
         push hl
-        ld de, secbuf
-        ld bc, 256
+        ex de, hl
+        ld hl, CPM_PATH
+        or a
+        sbc hl, de
+        pop de
+        ret c
+        ret z
+        ld bc, 512
+        or a
+        sbc hl, bc
+        jr nc, cl_have
+        add hl, bc
+        ld b, h
+        ld c, l
+cl_have:
+
+        ex de, hl
+        push hl
         ld (copy_n), bc
+        ld de, secbuf
         xor a
-        ld (copy_n+2), a
-        ld (copy_n+3), a
         ld c, a
         call copy_from_bank
         pop hl
         push hl
         ld de, secbuf
-        ld bc, 256
-        ld (copy_n), bc
-        xor a
-        ld (copy_n+2), a
-        ld (copy_n+3), a
         ld a, (cpm_bbr)
         ld c, a
         call copy_to_bank
         pop hl
-        ld de, 256
-        add hl, de
-        ld a, h
-        cp 0xF0
-        jr c, cl_lp
-        ret
+        ld bc, (copy_n)
+        add hl, bc
+        jr cl_lp
 
-; ccp_patch. Patch the bank-7 CCP copy so a TPA return reloads.
-; The DRI CCP does CALL 0100 then JP CMMND1 on return; that return
-; would continue with a possibly overwritten CCP. Overwrite that JP
-; (at 0xE75A, the JP after CALL TBASE/MOVECD/DSKSEL in cpm22ccp.asm)
-; with JP ccp_warm, so every return reloads CCP, page zero, and BDOS
-; state. cpm_load copies the unpatched ROM image first; this patch
-; runs after every load so the next return also reloads. Call. Bank 0
-; mapped. Return. Patched. Clobber. AF, DE, HL.
+; ccp_patch. Point the guest CCP return at ccp_warm.
+; The DRI image has JP CMMND1 at CCP_RET, after CALL 0100.
+; A program can overwrite that CCP, so the return reloads.
+; The patch runs after every load, for the bank in cpm_bbr.
+; A byte that is not JP is left alone. Call. Bank 0 mapped.
+; Return. Patched or skipped. Clobber. AF, DE, HL.
+defc CCP_RET = 0xE75A
 ccp_patch:
 
         di
         ld a, (cpm_bbr)
         out0 (BBR), a
-        ld hl, 0xE75A
-        ld (hl), 0xC3
+        ld hl, CCP_RET
+        ld a, (hl)
+        cp 0xC3
+        jr nz, cp_dn
         inc hl
         ld de, ccp_warm
         ld (hl), e
         inc hl
         ld (hl), d
+cp_dn:
+
         xor a
         out0 (BBR), a
         ei
@@ -3706,18 +3920,13 @@ cpm_page0:
         ld de, secbuf
         ld bc, 256
         ld (copy_n), bc
-        xor a
-        ld (copy_n+2), a
-        ld (copy_n+3), a
         ld a, (cpm_bbr)
         ld c, a
         jp copy_to_bank
 
 ; C if the ring held a byte.
-; rx_take. Console take for the shell. Reads the ring without blocking;
-; Ctrl-^ (0x1E) in the ASCI0 service routine jumps to the shell without
-; returning instead. Call. Shell input. Return. A holds the byte or Z when
-; the ring is empty.
+; rx_take. Console take for the shell. Reads the ring without blocking.
+; Call. Shell input. Return. A holds the byte or Z when the ring is empty.
 rx_take:
 
         ld a, (rx_head)
@@ -3775,9 +3984,9 @@ bdos_unready:
         ld a, 0xFF
         ret
 
-; mon_break. Shell break entry. Ctrl-^ or a guest break lands here, then
-; prints 'Returned' and returns to the prompt loop. Call. Break event.
-; Return. To mon_prompt.
+; mon_break. Shell return. exit, a guest break, or a rotation onto
+; the shell lands here, then prints 'Returned' and returns to the
+; prompt loop. Call. Break event. Return. To mon_prompt.
 mon_break:
 
         di
@@ -3878,9 +4087,9 @@ prt_out:
         ei
         reti
 
-; asci0_isr. Shell console stub. Stores the byte for rx_take; Ctrl-^
-; breaks to the shell. Call. Hardware interrupt. Return. reti.
-; Clobber. AF, HL.
+; asci0_isr. Shell console stub. Stores the byte for rx_take.
+; Ctrl-[ and Ctrl-] step the warm ring and do not enter the ring buffer.
+; Call. Hardware interrupt. Return. reti. Clobber. AF, HL.
 asci0_isr:
 
         push af
@@ -3888,9 +4097,7 @@ asci0_isr:
         and STAT0_RDRF
         jr z, as_out
         in0 a, (RDR0)
-        cp 0x1E
-        jp z, mon_break
-        call rx_put
+        jr rx_key
 ; as_out. Console ISR exit. Common return.
 as_out:
 
@@ -3898,7 +4105,7 @@ as_out:
         ei
         reti
 
-; asci1_isr. Second console. Same ring and the same break as ASCI0.
+; asci1_isr. Second console. Same ring and the same keys as ASCI0.
 ; Call. Hardware interrupt. Return. reti. Clobber. AF, HL.
 asci1_isr:
 
@@ -3907,10 +4114,58 @@ asci1_isr:
         and STAT0_RDRF
         jr z, as_out
         in0 a, (RDR1)
-        cp 0x1E
-        jp z, mon_break
+        jr rx_key
+; rx_key. Byte in A. A rotation key steps the ring. Any other byte
+; is stored. Call. Either console ISR. Return. as_out.
+rx_key:
+
+        cp 0x1B
+        jr z, rx_rot
+        cp 0x1D
+        jr z, rx_rot
         call rx_put
         jr as_out
+rx_rot:
+
+        call bank_key
+        jr as_out
+; bank_eat. A holds a console byte. A rotation key steps the ring.
+; Carry is set when that key stayed. Carry is clear for any other byte.
+; A move does not return. Call. Byte in A. Return. As above.
+bank_eat:
+
+        cp 0x1B
+        jr z, be_key
+        cp 0x1D
+        jr z, be_key
+        or a
+        ret
+be_key:
+
+        call bank_key
+        scf
+        ret
+; bank_key. Step from a console key. The caller may be on a guest stack.
+; The walk runs on the shell stack with bank 0 mapped. A stay restores
+; the bank and the stack. A move does not return.
+; Call. A holds 0x1B or 0x1D. Return. Only when the ring stays.
+; Clobber. None on a stay.
+bank_key:
+
+        di
+        push hl
+        push de
+        push bc
+        ld c, a
+        in0 a, (BBR)
+        ld b, a
+        ld hl, 0
+        add hl, sp
+        ld sp, STACK_TOP
+        xor a
+        out0 (BBR), a
+        ld a, c
+        jp bank_walk
 
         INCLUDE "flash.asm"
 

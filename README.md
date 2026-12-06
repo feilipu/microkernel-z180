@@ -2,7 +2,7 @@
 
 The SC131 shell in `src/monitor/` runs CP/M 2.2 in seven RAM banks. `flash` programs the 64 KB shell into U1. The shell file is `build/images/monitor/monitor.bin`.
 
-Each bank is one CP/M machine. Page zero, the TPA, and BDOS at `CALL 5` belong to that bank. Common RAM is 4 KB. The shell stays in flash at bank 0. Banks 1 to 7 hold the clients.
+Each bank is one CP/M machine. Page zero, the TPA, and BDOS at `CALL 5` belong to that bank. The TPA runs from `0x0100` to `0xEAB4`. Common RAM is 4 KB. The shell stays in flash at bank 0. Banks 1 to 7 hold the clients.
 
 `docs/architecture/monitor.md` describes the commands and the image. The boards are `docs/architecture/targets.md`.
 
@@ -21,6 +21,8 @@ The prompt is `>`.
 - `format yes` writes one MBR FAT32 partition. `xget` receives one file. `flash` programs a file into the chip.
 
 The shell prints `Bank N` before CP/M starts. A warm bank keeps its drives.
+
+Ctrl-[ steps to the lower warm bank. Ctrl-] steps to the higher warm bank. The shell is in that ring. The shell does not take Ctrl-^ as a break.
 
 ## How to build
 

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 780" width="1180" height="780" role="img" aria-labelledby="title desc">
   <title id="title">Yash bank map</title>
-  <desc id="desc">The shell runs from flash at BBR 0. Guest banks use 0x90 through 0xE0. Bank 7 is system RAM at 0x80. Flash programming runs from common memory and restores BBR 0 before it returns.</desc>
+  <desc id="desc">The shell runs from flash at BBR 0. Guest banks use 0x90 through 0xE0. Bank 7 is system RAM at 0x80. Ctrl-[ steps down the warm ring and Ctrl-] steps up. The shell is in that ring. Flash programming runs from common memory and restores BBR 0 before it returns.</desc>
   <rect width="1180" height="780" fill="#f6f3ee"/>
   <text x="28" y="36" font-family="sans-serif" font-size="22" font-weight="700" fill="#1c2833">Yash banks and the in-situ program path</text>
   <text x="28" y="60" font-family="sans-serif" font-size="15" fill="#34495e">CBAR is 0xF0. Logical 0x0000–0xEFFF follows BBR. Logical 0xF000–0xFFFF is common, CBR 0xF0.</text>
@@ -22,9 +22,10 @@
   <text x="420" y="178" font-family="sans-serif" font-size="15" fill="#1c2833">bank_go runs in common memory.</text>
   <text x="420" y="202" font-family="sans-serif" font-size="15" fill="#1c2833">It writes BBR, then loads SP from 0x0035.</text>
   <text x="420" y="226" font-family="sans-serif" font-size="15" fill="#1c2833">That word is 0xF000. Byte 0 must be C3.</text>
-  <text x="420" y="258" font-family="sans-serif" font-size="15" fill="#1c2833">Ctrl-^ is 0x1E. It returns to the shell.</text>
-  <text x="420" y="282" font-family="sans-serif" font-size="15" fill="#1c2833">The LED is off while a bank runs.</text>
-  <text x="420" y="306" font-family="sans-serif" font-size="15" fill="#1c2833">Page 0x0066 is retn. No ei is planted.</text>
+  <text x="420" y="250" font-family="sans-serif" font-size="15" fill="#1c2833">Ctrl-[ steps down. Ctrl-] steps up.</text>
+  <text x="420" y="274" font-family="sans-serif" font-size="15" fill="#1c2833">The shell is in that ring.</text>
+  <text x="420" y="298" font-family="sans-serif" font-size="15" fill="#1c2833">The LED is off while a bank runs.</text>
+  <text x="420" y="322" font-family="sans-serif" font-size="15" fill="#1c2833">Page 0x0066 is retn. No ei is planted.</text>
 
   <rect x="800" y="84" width="356" height="250" rx="12" fill="#e7f6f1" stroke="#0f6e56" stroke-width="2"/>
   <text x="816" y="114" font-family="sans-serif" font-size="16" font-weight="700" fill="#0f6e56">Bank 7 · BBR 0x80</text>

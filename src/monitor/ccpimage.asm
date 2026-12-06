@@ -21,8 +21,9 @@
 ; SOFTWARE.
 ;
 ; ROM-resident CP/M 2.2 CCP plus a console BDOS.
-; The bytes are linked at 0xE000. cpm copies them into bank 7.
-; EXIT and Ctrl-^ return to the shell. JP 0 reloads this image.
+; The bytes are linked at 0xE000. cpm copies them into the selected bank.
+; EXIT returns to the shell. Ctrl-[ and Ctrl-] rotate warm banks.
+; JP 0 reloads this image.
 
 PUBLIC  _cpm_iobyte
 PUBLIC  _cpm_cdisk
@@ -50,69 +51,69 @@ defc __Exit         = mon_break
 
 ; Console BDOS. Disk calls go to the ROM. Function 0 reloads the CCP.
 ; An 8-bit result is in A and in L. H is 0, except functions 24, 27, and 31.
-; bdos. Shell CCP BDOS. Serves the console, the drive, and the disk calls.
-; Call. C holds the function, DE the parameter. Return. Per function.
+; bdos. Dispatch on C through a 36-word table.
+; C above 35 returns 0xFF. Call. C is the function. DE is the argument.
+; The table walk keeps BC and DE.
 bdos:
 
         ld a, c
-        or a
-        jp z, ccp_warm
-        cp 1
-        jp z, bd_in
-        cp 2
-        jp z, bd_out
-        cp 6
-        jp z, bd_raw
-        cp 9
-        jp z, bd_str
-        cp 10
-        jp z, bd_line
-        cp 11
-        jp z, bd_stat
-        cp 12
-        jr z, bd_ver
-        cp 13
-        jp z, bd_gate
-        cp 14
-        jr z, bd_sel
-        cp 15
-        jp z, bd_gate
-        cp 16
-        jp z, bd_gate
-        cp 17
-        jp z, bd_gate
-        cp 18
-        jp z, bd_gate
-        cp 20
-        jp z, bd_gate
-        cp 24
-        jp z, bd_gate
-        cp 25
-        jr z, bd_drv
-        cp 26
-        jr z, bd_dma
-        cp 27
-        jp z, bd_gate
-        cp 31
-        jp z, bd_gate
-        cp 32
-        jr z, bd_usr
-        cp 19
-        jp z, bd_gate
-        cp 21
-        jp z, bd_gate
-        cp 22
-        jp z, bd_gate
-        cp 23
-        jp z, bd_gate
-        cp 33
-        jp z, bd_gate
-        cp 34
-        jp z, bd_gate
-        cp 35
-        jp z, bd_gate
+        cp 36
+        jr nc, bd_bad
+        add a, a
+        ld hl, bd_tab
+        add a, l
+        ld l, a
+        jr nc, bd_pick
+        inc h
+bd_pick:
+
+        ld a, (hl)
+        inc hl
+        ld h, (hl)
+        ld l, a
+        jp (hl)
+bd_bad:
+
         ld a, 0xFF
         jp bd_hl
+bd_tab:
+
+        defw ccp_warm
+        defw bd_in
+        defw bd_out
+        defw bd_bad
+        defw bd_bad
+        defw bd_bad
+        defw bd_raw
+        defw bd_bad
+        defw bd_bad
+        defw bd_str
+        defw bd_line
+        defw bd_stat
+        defw bd_ver
+        defw bd_gate
+        defw bd_sel
+        defw bd_gate
+        defw bd_gate
+        defw bd_gate
+        defw bd_gate
+        defw bd_gate
+        defw bd_gate
+        defw bd_gate
+        defw bd_gate
+        defw bd_gate
+        defw bd_gate
+        defw bd_drv
+        defw bd_dma
+        defw bd_gate
+        defw bd_bad
+        defw bd_bad
+        defw bd_bad
+        defw bd_gate
+        defw bd_usr
+        defw bd_gate
+        defw bd_gate
+        defw bd_gate
 
 ; bd_ok. Call done. Returns to the CCP with the status.
 bd_ok:
@@ -141,17 +142,11 @@ bd_sel:
         ld (bd_drive), a
         jp bd_gate
 
-; bd_ok2. Drive call done. Returns the status.
-bd_ok2:
-
-        xor a
-        jp bd_hl
-
 ; bd_drv. Current drive call. Returns the drive in A and L.
 bd_drv:
 
         ld a, (bd_drive)
-        jp bd_hl
+        jr bd_hl
 
 ; bd_usr. User number call. Records and returns it in A and L.
 bd_usr:
@@ -171,7 +166,7 @@ bd_uget:
 bd_dma:
 
         ld (bd_dmaa), de
-        jr bd_ok2
+        jp bd_ok
 
 ; bd_out. Console out call. Routes to the shell putc.
 bd_out:
@@ -196,9 +191,7 @@ bd_str:
         ld a, (de)
         cp '$'
         ret z
-        push de
         call bd_putc
-        pop de
         inc de
         jr bd_str
 
@@ -258,11 +251,12 @@ bin_1:
 bd_ei:
 
         ei
-; bd_got. Byte arrived. Returns it.
+; bd_got. Byte arrived. A rotation key steps the ring.
+; Any other byte returns to the caller.
 bd_got:
 
-        cp 0x1E
-        jp z, mon_break
+        call bank_eat
+        jp c, bd_in_ne
         jp bd_hl
 ; bd_wait. Console wait. Spins for the ring byte.
 bd_wait:
@@ -271,9 +265,9 @@ bd_wait:
         jr bd_in_ne
 
 ; DE = max, length, characters. CR or LF ends the line.
-; bd_line. Edited line call. Line-edits with backspace and Ctrl-C break;
-; Ctrl-C kills back to the shell. Call. DE holds the buffer. Return. Line
-; staged. Clobber. AF, BC, DE, HL.
+; bd_line. Edited line call. Line-edits with backspace.
+; Ctrl-U and Ctrl-X clear the line. Call. DE holds the buffer.
+; Return. Line staged. Clobber. AF, BC, DE, HL.
 bd_line:
 
         ld a, (de)
@@ -330,7 +324,7 @@ bdl_bs:
         ld a, 0x08
         call bd_putc
         jr bdl_lp
-; bdl_kill. Edit kill. Ctrl-C breaks to the shell.
+; bdl_kill. Edit kill. Clears the line.
 bdl_kill:
 
         ld a, (de)
@@ -405,14 +399,16 @@ bdp_dn:
 bd_drive:       defb 0
 bd_user:        defb 0
 bd_dmaa:        defw 0
+bdos_end:
 
 ; BIOS for one CP/M bank. WBOOT sits at xx03 so LD L,n stays in
 ; this page. The guest copy is the copy programs call.
 ; $ here is the offset from ORG 0xE000, not the absolute address.
-        IF $ > 0x0A00
+; 0x0C61 is 0xEC61. That leaves the BIOS on page 0xEF00.
+        IF $ > 0x0C61
                 ERROR "ccp image crosses the allocation vector"
         ENDIF
-        defs 0x0A00 - $, 0
+        defs 0x0C61 - $, 0
 
 bios_alv:       defs 512
 bios_dirbuf:    defs 128
@@ -434,10 +430,10 @@ bios_dpb:       defw 128
                 defb 0
                 defw 0
                 defw 0
-        IF $ > 0x0D00
+        IF $ > 0x0F00
                 ERROR "disk parameter block crosses the BIOS"
         ENDIF
-        defs 0x0D00 - $, 0
+        defs 0x0F00 - $, 0
 
 bios_base:
         jp ccp_warm
@@ -502,17 +498,12 @@ bs_num:
 
         cp 16
         jr nc, bs_no
-        push af
+        ld b, a
         ld a, (cpm_bank)
-        ld l, a
-        ld h, 0
-        add hl, hl
-        add hl, hl
-        add hl, hl
-        add hl, hl
-        add hl, hl
-        add hl, hl
-        pop af
+        ld h, a
+        ld l, 64
+        mlt hl
+        ld a, b
         add a, a
         add a, a
         ld e, a
@@ -545,6 +536,12 @@ bs_no:
         ld hl, 0
         ret
 
+; The directory record starts here. cpm_load does not copy it.
+CPM_PATH:
+
+        IF $ + 89 > 0x1000
+                ERROR "bank path crosses common RAM"
+        ENDIF
         IF $ > 0x1000
                 ERROR "BIOS crosses common RAM"
         ENDIF

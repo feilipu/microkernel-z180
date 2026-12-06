@@ -49,7 +49,7 @@ Reset copies the common block. The shell stays in flash. `cpm` copies the CCP in
 Reset copies the 4 KB common block from flash `0x0F000` to SRAM `0xFF000`.
 Sector 0 holds the reset stub and jumps to `shell_main` at `0x1000`.
 The shell from `0x1000` stays in flash and runs there.
-`cpm` copies `0xE000`–`0xEFFF` into the chosen bank and writes page zero.
+`cpm` copies from `0xE000` up to `0xEF7E` and writes page zero.
 `cpm` does not fill the transient program area at `0x0100`.
 
 `monitor.bin` is 65536 bytes.
@@ -59,17 +59,17 @@ A byte with no section stays `0x00`.
 | Section | Head | Tail | Contents |
 | --- | --- | --- | --- |
 | `code_boot` | `0x0000` | `0x0085` | Reset stub. `mon_done` and `fl_reset` stay in this sector. |
-| `code_shell` | `0x1000` | `0x4E7E` | Shell, FAT, and the disk path. |
-| `rodata_lib` | `0xE000` | `0xED82` | CCP at `0xE000`. BDOS at `0xE820`. BIOS at `0xED00`. |
-| `code_common` | `0xF000` | `0xFF31` | Bank gate, console, and the flash program. |
+| `code_shell` | `0x1000` | `0x5023` | Shell, FAT, and the disk path. |
+| `rodata_lib` | `0xE000` | `0xEF7E` | CCP at `0xE000`. BDOS at `0xEAB4`. BIOS at `0xEF00`. |
+| `code_common` | `0xF000` | `0xFF38` | Bank gate, console, and the flash program. |
 | `code_vectors` | `0xFFE0` | `0xFFF2` | Nine interrupt words. Same sector as common. |
 
 These tails are the shell file in the first table.
-Shell code ends at `0x4E7E`.
-Bytes from `0x4E7E` to `0xDFFF` are `0x00`.
-The BIOS in the CCP window ends at `0xED82`.
+Shell code ends at `0x5023`.
+Bytes from `0x5023` to `0xDFFF` are `0x00`.
+The CCP image ends at `0xEF7E`.
 
-Common RAM ends at `0xFF31`.
+Common RAM ends at `0xFF38`.
 The lock table is eight slots.
 Do not add lock slots without a new measurement of that tail.
 
@@ -83,7 +83,7 @@ The shell prints `Bank 1-7`.
 That reload writes 256 bytes of page zero in the selected bank.
 It copies the CCP and sets the warm lock.
 Offset `0x0000` is `JP bios_wboot`.
-That entry is at `0xED03` and jumps to `ccp_warm`.
+That entry is at `0xEF03` and jumps to `ccp_warm`.
 Offset `0x0005` is `JP bdos`.
 The word at `0x0035` is `0xF000`.
 `bank_go` loads `SP` from `0x0035`.
@@ -91,12 +91,23 @@ Offset `0x0066` is `retn`.
 `rmb` clears the warm lock only.
 The drive clusters for that bank stay.
 
+Each bank keeps its own TPA from `0x0100` to `0xEAB4`.
+That address is the BDOS entry at `CALL 5`.
+A warm boot copies from `0xE000` up to `0xEF7E`.
+It does not clear the TPA below `0xE000`.
+Common RAM cannot hold the resident BDOS.
+The directory record at `0xEF7E` stays across that copy.
+
 A command with no bank takes the lowest bank from 1 to 7 with an empty drive set.
 When all seven banks have drives, the shell prints `no bank`.
 The shell prints `Bank N` before it enters.
 `ccp_warm` does not print the bank.
 `cpm name n` replaces the drives only when the warm lock is clear.
 A warm bank prints `warm bank N` and keeps its drives.
+
+`banks` prints that directory after `W` or `C`.
+The record is 89 bytes at `0xEF7E` in the bank.
+The CCP copy stops at `0xEF7E` and leaves the record.
 
 The establish path tests that lock before it writes the drive row.
 It tests the lock again before it enters the bank.
@@ -120,7 +131,7 @@ The prompt is LF, `>`, space. The names are the commands in the table below.
 | `cpm n` | Enter bank `n` with its saved drives. The shell prints `Bank N`. A cleared warm lock is set again. A bank that has never mounted prints `no drives`. |
 | `format yes` | Cold-format the SD card as one MBR FAT32 partition of type `0x0C`. A protective MBR demands a retyped `yes` before any write. Any other second token prints usage and does not write. |
 | `xget name` | Receive one file into the working directory, XMODEM-128 checksum. A name may contain digits. |
-| `banks` | Print banks 1–7 as warm (`W`) or cold (`C`). |
+| `banks` | Print banks 1–7 as warm (`W`) or cold (`C`). A saved tree also prints its directory. |
 | `halt` | Print `HALT` and stop. |
 | `help` | Print the commands, the machine line, the copyright line, and the LED line. |
 | `mkcpm name` | Make CP/M drive tree `name/A`–`name/P`. Prints `Initialised CP/M: name`, or `exists` when the name is taken, or usage with no name. |
@@ -205,8 +216,8 @@ Each letter uses one parameter block of 8 MB and 2 KB blocks.
 A clear bit is one free 2 KB block, and the vector holds 4096 bits.
 DMAP shows the same file count in each user column.
 
-The BIOS jump table is at `0xED00`.
-`WBOOT` is at `0xED03`.
+The BIOS jump table is at `0xEF00`.
+`WBOOT` is at `0xEF03`.
 A program can use `LD L,n` from that entry and stay in the page.
 
 `ccp_warm` is the CCP reload.
@@ -214,6 +225,7 @@ A program can use `LD L,n` from that entry and stay in the page.
 `ccp_warm` writes `JP bios_wboot` at `0x0000`.
 BDOS function 0 also jumps to `ccp_warm`.
 `ccp_patch` writes `JP ccp_warm` over the DRI return at `0xE75A`.
+The patch writes that address only when the byte is `0xC3`.
 
 That return follows `CALL 0100`.
 Each reload copies the ROM image and writes page zero.
@@ -224,7 +236,30 @@ The reload enters `0xE000` with `C` set to 0.
 `cpm` stores the bank number in `cpm_bank` and the `BBR` value in `cpm_bbr`.
 `ccp_warm` reloads that bank.
 
-Ctrl-^ (`0x1E`) in `asci0_isr` jumps to the shell without returning. Any other received byte is stored for the console reader. A guest that runs with interrupts disabled does not see Ctrl-^. Console output does not poll the receiver. Reset still enters the shell, because the shell is the image at physical 0.
+Ctrl-[ (`0x1B`) steps to the next lower warm bank.
+Ctrl-] (`0x1D`) steps to the next higher warm bank.
+The shell is the first place in that ring.
+The highest warm bank wraps to the shell.
+The shell wraps to the highest warm bank.
+With no warm bank, both keys stay at the shell.
+
+The shell does not take Ctrl-^ as a break.
+A terminal can capture that chord.
+XMODEM still stores `0x1B` and `0x1D` as file data.
+
+`asci0_isr` and `asci1_isr` take both keys.
+The CP/M console reader takes them too.
+The shell prompt takes them too.
+Those keys do not enter the command line.
+`exit` still returns to the shell.
+Reset still enters the shell.
+
+A guest that runs with interrupts disabled does not see these keys.
+Console output does not poll the receiver.
+A step into a warm bank reloads that CCP.
+It does not mount the drives again.
+The shell prints `Bank N`.
+A step back to the shell prints `Returned`.
 
 ## Disk
 
@@ -268,7 +303,9 @@ The word `yes` retyped proceeds.
 An empty or mismatched line prints `format aborted` and returns with no write run.
 A card with no protective slot formats without asking.
 An unreadable sector 0 refuses like a missing card.
-Ctrl-^ at the ask returns to the shell with the card untouched.
+A rotation key at the ask leaves the shell when a warm bank exists.
+The card stays untouched.
+With no warm bank, the ask stays open.
 Back up a GPT card before formatting it here.
 
 `disk` uses the same GPT checks as the linked minifat walker.
@@ -372,22 +409,23 @@ The command does not write a file byte of `0xFF` when the chip byte is already `
 That byte still belongs to the counted sector.
 With no offset, the command compares sector 0 before `yes` and leaves it out of `N`.
 
-This image holds code in six sectors above sector 0.
-The shell uses `0x1000` through `0x4E7E`.
-That span occupies four sectors.
+This image holds code in seven sectors above sector 0.
+The shell uses `0x1000` through `0x5023`.
+That span occupies five sectors.
 The CCP uses `0xE000`.
 Common code and the vectors share `0xF000`.
-The zero gap is nine sectors, `0x5000` through `0xDFFF`.
+Bytes from `0x5023` to `0xDFFF` are `0x00`.
 
-Programming this file onto the previous shell changed those six sectors.
-The four shell sectors changed with the shell.
-The CCP sector changed because it stores common-RAM addresses.
-The common sector changed because it stores shell addresses.
-`bd_gate` at `0xF0A5` calls `bd_rom` at `0x3E5C`.
+`bd_gate` at `0xF088` calls `bd_rom` at `0x4001`.
+The CCP sector stores common-RAM addresses.
+The common sector stores shell addresses.
+A differing sector adds 4096 to the programmed count.
+Sector 0 of this file matches the previous shell.
+The command leaves that sector in place when the bytes match.
 
-Six full sectors are 24576 bytes.
-This image programmed 24576 bytes.
-Sector 0 matched, so the command did not print `sector 0 kept`.
+The seated update printed `Programmed 28672 bytes`.
+That count is seven sectors.
+Sector 0 matched, so the command printed no `sector 0 kept` line.
 
 ![Sectors in the 64 KB shell file](../diagrams/flash-sectors.svg)
 
@@ -470,13 +508,21 @@ The program returns and the CCP reloads.
 The dump of address 0 starts with `C3`.
 
 The dump of address `0x66` starts with `ED 45`.
-`banks` shows bank 1 warm.
+`banks` shows bank 1 warm on `/SYS`.
 `rmb 1` clears the warm lock.
-`banks` shows bank 1 cold.
+`banks` shows bank 1 cold on `/SYS`.
 `mkcpm ALT` makes a second drive tree.
 `cpm ALT 1` mounts that tree in bank 1.
 `MD5` is absent there, so the CCP prints `MD5?`.
 `cpm 1` enters from those saved drives and prints `MD5?` again.
+The ROM bytes at `0xE75A` are `C3 5A E3`.
+
+The host check then mounts `SYS` on bank 2.
+Ctrl-^ stays in that bank and the CCP prints `?`.
+Ctrl-[ enters bank 1 and Ctrl-] returns to bank 2.
+The next Ctrl-] returns to the shell.
+Ctrl-[ from the shell enters bank 2.
+Ctrl-[ from bank 1 returns to the shell.
 
 The card holds `MD5.COM` in `A` with size 128 and first byte `C9`.
 

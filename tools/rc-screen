@@ -666,9 +666,9 @@ do_send() {
   file="$(abs_file "${1:-}")"
   lsxbin="$(command -v lsx)"
   if (( k1k )); then
-    screen_x exec !! "$lsxbin" -b -q -X -k --delay-startup 1 "$file"
+    screen_x exec !!. "$lsxbin" -b -q -X -k --delay-startup 1 "$file"
   else
-    screen_x exec !! "$lsxbin" -b -q -X --delay-startup 1 "$file"
+    screen_x exec !!. "$lsxbin" -b -q -X --delay-startup 1 "$file"
   fi
   print -u2 "rc-screen: XMODEM send $file"
 }
@@ -679,7 +679,7 @@ do_recv() {
   need_lsx
   file="$(abs_file "${1:-}" recv)"
   lrxbin="$(command -v lrx)"
-  screen_x exec !! "$lrxbin" -b -q -X --delay-startup 1 "$file"
+  screen_x exec !!. "$lrxbin" -b -q -X --delay-startup 1 "$file"
   print -u2 "rc-screen: XMODEM receive $file"
 }
 

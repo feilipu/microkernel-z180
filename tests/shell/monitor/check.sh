@@ -75,6 +75,8 @@ def need(cond, msg):
         fail.append(msg)
 
 need(len(blob) == 65536, f"image {len(blob)}")
+need(blob[0xE75A] == 0xC3, "ccp return opcode")
+need(blob[0xE75B] == 0x5A and blob[0xE75C] == 0xE3, "ccp return target")
 need("SC131 yash" in banner, "banner")
 need("Type help" in banner, "startup hint")
 need("67584 sectors" in banner, "sector count")
@@ -159,9 +161,37 @@ need(banner[alt_at:].count("MD5?") == 2, "ALT drives stick")
 need("Bad load" not in banner, "bad load")
 need("\nA: not mounted\n" not in banner, "a not mounted")
 need("\nB>" in banner, "drive B")
-need("\n1 W\n" in banner, "bank 1 warm")
-need("\n1 C\n" in banner, "bank 1 cold after rmb")
+need("\n1 W /SYS\n" in banner, "bank 1 warm")
+need("\n1 C /SYS\n" in banner, "bank 1 cold after rmb")
 need("\n7 C\n" in banner, "bank 7 cold")
+need("Ctrl-[ lower bank" in banner, "rotate hint")
+need("Ctrl-^" not in banner, "old break hint")
+sys2 = banner.split("cpm SYS 2\n", 1)
+need(len(sys2) == 2, "cpm SYS 2")
+if len(sys2) == 2:
+    tail = sys2[1]
+    # The split eats the newline that used to sit in front of "Bank 2".
+    marks = [
+        "Bank 2\n",
+        "A>Bank 1\n",
+        "A>Bank 2\n",
+        "A>Returned\n",
+        "> Bank 2\n",
+        "A>Bank 1\n",
+        "A>Returned\n",
+    ]
+    order_ok = tail.startswith(marks[0])
+    pos = len(marks[0]) if order_ok else 0
+    if order_ok:
+        for mark in marks[1:]:
+            found = tail.find(mark, pos)
+            if found < 0:
+                order_ok = False
+                break
+            pos = found + len(mark)
+    need(order_ok, "rotate order")
+    land = tail.find("A>Bank 1\n")
+    need(land > 0 and "?\n" in tail[:land], "ctrl-^ stayed")
 
 def load_card(path):
     raw = path.read_bytes() if path.exists() else b""

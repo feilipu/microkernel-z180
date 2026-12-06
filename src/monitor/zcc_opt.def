@@ -20,8 +20,9 @@
 ; OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 ; SOFTWARE.
 ;
-; CCP image in the shell. 0x820 bytes, then the console BDOS.
+; CCP image in the shell. The console BDOS starts at 0xEAB4.
+; Disk data then fills 0xEC61 through 0xEEFF. The BIOS page is 0xEF00.
 ; The common area still begins at 0xF000.
 
 defc __COMMON_AREA_PHASE_CCP  = 0xE000
-defc __COMMON_AREA_PHASE_BDOS = 0xE820
+defc __COMMON_AREA_PHASE_BDOS = 0xEAB4

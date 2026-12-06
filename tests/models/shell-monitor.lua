@@ -119,6 +119,7 @@ local script = {
     "mkcpm ALT",
     "cpm ALT 1",
     "cpm 1",
+    "cpm SYS 2",
     "halt",
 }
 local script_i = 1
@@ -127,8 +128,7 @@ local gpt_ask = 0
 local xgot = 0
 local cpm_stage = 0
 local xstate = "idle"
-local break_arm = false
-local break_sent = false
+local rot = 0
 
 local function rev(b)
     local r = 0
@@ -403,10 +403,30 @@ local function note_tx(value)
             elseif cpm_stage == 6 then
                 cpm_stage = 7
                 queue_line("exit")
+            elseif cpm_stage >= 7 then
+                if rot == 0 then
+                    rot = 1
+                    push_rx(0x1E)
+                    push_rx(0x0D)
+                elseif rot == 1 or rot == 5 then
+                    rot = rot + 1
+                    push_rx(0x1B)
+                elseif rot == 2 or rot == 3 then
+                    rot = rot + 1
+                    push_rx(0x1D)
+                elseif rot == 6 then
+                    rot = 7
+                    push_rx(0x1B)
+                end
             end
         end
     end
     if n >= 3 and tx[n - 2] == 10 and tx[n - 1] == string.byte(">") and tx[n] == string.byte(" ") then
+        if rot == 4 then
+            rot = 5
+            push_rx(0x1B)
+            return
+        end
         if script_i <= #script and xstate == "idle" then
             local line = script[script_i]
             script_i = script_i + 1
@@ -717,11 +737,6 @@ function io_in(port, cycles)
 end
 
 function interrupt(cycles)
-    if break_arm and not break_sent and (STAT_IE & 0x08) ~= 0 and BBR == 0xA0 then
-        push_rx(0x1E)
-        break_sent = true
-        return (IL & 0xE0) | 0x0E
-    end
     local period = (RLDR + 1) * 20
     if period < 20 then
         period = 20
