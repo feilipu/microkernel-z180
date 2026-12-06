@@ -24,6 +24,8 @@ The agent file is `AGENTS.md`. Build and the host check run on the Ubuntu contai
 
 Use the existing `rc-screen` session. Do not open a second screen on the FTDI. Do not use `rc-screen --stuff` for raw bytes. Write host-to-board bytes to the PTY slave. Lines from the board end in LF. Take a transcript with `rc-screen --hardcopy`. On macOS, `cat -v` shows the bytes.
 
+The script in this tree is `tools/rc-screen`. The screen config beside it is `tools/screenrc-rc`.
+
 The part name for minipro 0.7.4 is `SST39SF040`. `SST39SF040@DIP32` is not in that database. Read the identifier before a socket erase. `0xBFB7` is this flash. A socket file must be 524288 bytes. In-situ `flash` uses the 64 KB shell and does not erase sector 0.
 
 ## Banks

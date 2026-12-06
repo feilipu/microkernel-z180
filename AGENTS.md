@@ -58,4 +58,8 @@ SC130 and SC126 keep this flash and RAM map. The planned main disk is PATA or ID
 
 Programmer and serial stay on the Mac. Use the existing `rc-screen` session. Do not open a second screen. Do not use `rc-screen --stuff` for raw bytes. Write host-to-board bytes to the PTY slave.
 
+The console script in this tree is `tools/rc-screen`. Its screen config is `tools/screenrc-rc`. The programmer wrapper is `tools/rc-burn`.
+
+CPM-IDE keeps the same names under `.agents/scripts`. ux_module keeps `tools/rc-screen.sh`. Those copies do not insert CR before a bare LF. `tools/rc-burn` matches the CPM-IDE script. The CPM-IDE directory is https://github.com/feilipu/CPM-IDE/tree/master/.agents/scripts. The ux_module script is https://github.com/feilipu/ux_module/blob/master/tools/rc-screen.sh.
+
 The part name for minipro 0.7.4 is `SST39SF040`. Read the identifier before a socket burn. `0xBFB7` is this flash. A socket file must be 524288 bytes. Do not socket-burn while the chip is in the board. The in-situ command is `flash` of the 64 KB shell.

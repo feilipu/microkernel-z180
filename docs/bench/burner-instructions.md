@@ -6,6 +6,8 @@ Program a 524288-byte image onto a socketed DIL `SST39SF040`. Device address 0 i
 
 minipro 0.7.4 names this DIP32 part `SST39SF040`. `SST39SF040@DIP32` is not in that database. `rc-burn` with no `-p` selects `SST27SF256@DIP28` and will not program this flash. `rc-burn` passes `-y`, so a wrong ID does not stop an erase. Read the ID before any write.
 
+The wrapper in this tree is `tools/rc-burn`. It matches the CPM-IDE script `.agents/scripts/rc-burn`.
+
 Do this with the board powered off. The programmer session is out of circuit. The design does not name a programmer model (`docs/bench/first-burn.md:31`). The command line below is minipro, which drives a TL866A, TL866CS, TL866II+, or T48. If `minipro` is not installed, stop and report that. Do not invent a second command.
 
 ## Device profile

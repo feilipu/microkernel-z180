@@ -42,6 +42,7 @@ The first command writes the 64 KB shell file. The second command runs the host 
 ## Documents
 
 - `AGENTS.md` — how to build the shell, the limits, and the later clients.
+- `tools/rc-screen` — the Mac console. `tools/rc-burn` — the programmer wrapper.
 - `docs/architecture/monitor.md` — the shell, the image, and the disk calls.
 - `docs/architecture/targets.md` — the Workshop boards.
 - `docs/README.md` — the document index.
