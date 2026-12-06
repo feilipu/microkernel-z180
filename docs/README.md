@@ -2,6 +2,8 @@
 
 The product is the SC131 shell. It runs CP/M 2.2 in seven RAM banks. `flash` programs the 64 KB image in place. Start with `architecture/monitor.md` and `architecture/targets.md`.
 
+The wiki holds the same pages, with an index and links back to these documents: https://github.com/feilipu/microkernel-z180/wiki
+
 ## Architecture — how the current machine works
 
 - `architecture/targets.md` — the Small Computer Workshop boards, the 36.864 MHz clock, and the disk split.
@@ -10,13 +12,8 @@ The product is the SC131 shell. It runs CP/M 2.2 in seven RAM banks. `flash` pro
 - `architecture/ei-landing.md` — the critical sections: every enable site, then and now.
 - `architecture/reuse.md` — what this tree reuses from z88dk and CPM-IDE, and what it carries itself.
 - `architecture/console-and-disks.md` — consoles, drive letters, and the one-writer rule.
-- `architecture/monitor.md` — the shell: what it is and what packed image carries it.
-- `architecture/components.svg` — the component diagram.
-- `architecture/boot-path.svg` — flash, loader, and the first `nu_decision`.
-- `architecture/tick-path.svg` — PRT0 through the decision and back.
-- `architecture/bank-switch.svg` — the two `out0 (BBR)` sequences.
-- `architecture/shell-banks.svg` — yash bank numbers and the in-situ program path.
-- `architecture/shell-copy.svg` — where the stub, the shell, the CCP, and common code sit.
+- `architecture/monitor.md` — the shell: what it is and what packed image carries it. The bank, path, drive, and flash diagrams are in that page.
+- `diagrams/` — the SVG files. Each architecture page shows the diagram next to the text it supports.
 
 ## Design — why it is shaped this way
 

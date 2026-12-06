@@ -6,6 +6,8 @@ Inside a section, `$` in `defs` is the section offset at assemble time. `ORG` is
 
 `z80asm -b` cannot emit one load file that contains a hole, and two sections that each have an `ORG` stay two files even when the addresses touch. That is why the stitch remains. The addresses below are the ones the host proofs require from the map.
 
+![One load file per ORG, then the stitch](../diagrams/section-stitch.svg)
+
 ## What the previous images did
 
 `src/boot`, the kernel-switch, kernel-interrupt, kernel-tick, io-console, and io-personality stages were one section at `ORG 0`. `defs ADDR - $` pushed the next label to `ADDR`. The map showed only `__head`, `__size`, and `__tail`, so the whole 64 KB looked like one unsectioned blob at 0. The zeros hid the BANK_0 TCB and list addresses. Those addresses are `defc` constants, written at runtime, which is why the proofs still passed.

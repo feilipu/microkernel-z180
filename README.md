@@ -41,3 +41,4 @@ The proof runs the shell under `z88dk-ticks`. The last line is `PASS`.
 - `docs/architecture/monitor.md` — the shell, the image, and the open faults.
 - `docs/architecture/targets.md` — the Workshop boards.
 - `docs/README.md` — the document index.
+- [Wiki](https://github.com/feilipu/microkernel-z180/wiki) — the same pages, with an index and links back to these documents.

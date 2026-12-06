@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 360" width="1100" height="360" role="img" aria-labelledby="title desc">
+  <title id="title">Section stitch</title>
+  <desc id="desc">z80asm writes one load file for each ORG. The stitch copies each section to its head. A byte with no section stays 0x00. A pad inside a section is valid only when that section ORG is 0.</desc>
+  <rect width="1100" height="360" fill="#f6f3ee"/>
+  <text x="28" y="36" font-family="sans-serif" font-size="22" font-weight="700" fill="#1c2833">One load file per ORG, then the stitch</text>
+  <text x="28" y="62" font-family="sans-serif" font-size="15" fill="#34495e">z80asm -b cannot emit one file that contains a hole between two ORG addresses.</text>
+
+  <rect x="28" y="96" width="240" height="200" rx="10" fill="#e7f0f8" stroke="#1f4e79" stroke-width="2"/>
+  <text x="148" y="136" text-anchor="middle" font-family="sans-serif" font-size="15" font-weight="700" fill="#1f4e79">Section A</text>
+  <text x="148" y="168" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">ORG 0x0000</text>
+  <text x="148" y="196" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">One load file</text>
+  <text x="148" y="232" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">Head, size, tail</text>
+  <text x="148" y="260" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">come from the map</text>
+
+  <line x1="268" y1="196" x2="312" y2="196" stroke="#1c2833" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <rect x="320" y="96" width="240" height="200" rx="10" fill="#fff6e8" stroke="#b9770e" stroke-width="2"/>
+  <text x="440" y="136" text-anchor="middle" font-family="sans-serif" font-size="15" font-weight="700" fill="#9a6408">Hole</text>
+  <text x="440" y="168" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">No section owns it</text>
+  <text x="440" y="196" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">The stitch writes 0x00</text>
+  <text x="440" y="232" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">A defs pad is valid</text>
+  <text x="440" y="260" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">only if ORG is 0</text>
+
+  <line x1="560" y1="196" x2="604" y2="196" stroke="#1c2833" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <rect x="612" y="96" width="460" height="200" rx="10" fill="#e7f6f1" stroke="#0f6e56" stroke-width="2"/>
+  <text x="842" y="136" text-anchor="middle" font-family="sans-serif" font-size="15" font-weight="700" fill="#0f6e56">Section B at its own ORG</text>
+  <text x="842" y="168" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">A second load file, even if the addresses touch</text>
+  <text x="842" y="200" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">section_image.py copies each file to its head</text>
+  <text x="842" y="232" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">The shell file uses the same stitch</text>
+  <text x="842" y="260" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">Bytes from 0x4802 to 0xDFFF stay 0x00</text>
+
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">
+      <polygon points="0 0, 10 4, 0 8" fill="#1c2833"/>
+    </marker>
+  </defs>
+</svg>

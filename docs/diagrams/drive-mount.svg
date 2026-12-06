@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 480" width="1100" height="480" role="img" aria-labelledby="title desc">
+  <title id="title">Letter directories become CP/M drives</title>
+  <desc id="desc">mkcpm makes directories A through P under one name. cpm mounts those directories as drives A through P on one bank. A missing A stays in the shell. Each bank keeps its own cluster table.</desc>
+  <rect width="1100" height="480" fill="#f6f3ee"/>
+  <text x="28" y="36" font-family="sans-serif" font-size="22" font-weight="700" fill="#1c2833">Letter directories become CP/M drives</text>
+  <text x="28" y="62" font-family="sans-serif" font-size="15" fill="#34495e">One FAT volume. The working directory is the parent. The bank stores the cluster of each letter.</text>
+
+  <rect x="28" y="96" width="300" height="340" rx="10" fill="#e7f0f8" stroke="#1f4e79" stroke-width="2"/>
+  <text x="48" y="128" font-family="sans-serif" font-size="16" font-weight="700" fill="#1f4e79">FAT directory</text>
+  <text x="48" y="160" font-family="sans-serif" font-size="15" fill="#1c2833">SYS</text>
+  <text x="72" y="188" font-family="sans-serif" font-size="15" fill="#1c2833">A</text>
+  <text x="72" y="212" font-family="sans-serif" font-size="15" fill="#1c2833">B</text>
+  <text x="72" y="236" font-family="sans-serif" font-size="15" fill="#1c2833">…</text>
+  <text x="72" y="260" font-family="sans-serif" font-size="15" fill="#1c2833">P</text>
+  <text x="48" y="300" font-family="sans-serif" font-size="14" fill="#1c2833">mkcpm SYS makes A–P.</text>
+  <text x="48" y="328" font-family="sans-serif" font-size="14" fill="#1c2833">Files in A are drive A:.</text>
+  <text x="48" y="356" font-family="sans-serif" font-size="14" fill="#1c2833">A missing A: does not enter.</text>
+  <text x="48" y="384" font-family="sans-serif" font-size="14" fill="#1c2833">The shell prints A: not mounted.</text>
+  <text x="48" y="412" font-family="sans-serif" font-size="14" fill="#1c2833">The user directory is unchanged.</text>
+
+  <line x1="328" y1="250" x2="392" y2="250" stroke="#1c2833" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <rect x="400" y="96" width="320" height="340" rx="10" fill="#fff6e8" stroke="#b9770e" stroke-width="2"/>
+  <text x="420" y="128" font-family="sans-serif" font-size="16" font-weight="700" fill="#9a6408">One bank</text>
+  <text x="420" y="164" font-family="sans-serif" font-size="15" fill="#1c2833">A:  cluster of SYS/A</text>
+  <text x="420" y="192" font-family="sans-serif" font-size="15" fill="#1c2833">B:  cluster of SYS/B</text>
+  <text x="420" y="220" font-family="sans-serif" font-size="15" fill="#1c2833">…</text>
+  <text x="420" y="248" font-family="sans-serif" font-size="15" fill="#1c2833">P:  cluster of SYS/P</text>
+  <text x="420" y="292" font-family="sans-serif" font-size="14" fill="#1c2833">The table survives a warm boot.</text>
+  <text x="420" y="320" font-family="sans-serif" font-size="14" fill="#1c2833">cpm n uses this table again.</text>
+  <text x="420" y="348" font-family="sans-serif" font-size="14" fill="#1c2833">rmb does not clear the table.</text>
+  <text x="420" y="376" font-family="sans-serif" font-size="14" fill="#1c2833">A new cold mount replaces it.</text>
+  <text x="420" y="408" font-family="sans-serif" font-size="14" fill="#1c2833">An open is a write lock.</text>
+
+  <rect x="752" y="96" width="320" height="340" rx="10" fill="#e7f6f1" stroke="#0f6e56" stroke-width="2"/>
+  <text x="772" y="128" font-family="sans-serif" font-size="16" font-weight="700" fill="#0f6e56">Another bank</text>
+  <text x="772" y="164" font-family="sans-serif" font-size="15" fill="#1c2833">Its own A–P table.</text>
+  <text x="772" y="196" font-family="sans-serif" font-size="14" fill="#1c2833">It can name another parent,</text>
+  <text x="772" y="220" font-family="sans-serif" font-size="14" fill="#1c2833">for example ALT.</text>
+  <text x="772" y="260" font-family="sans-serif" font-size="14" fill="#1c2833">Two banks may name one file.</text>
+  <text x="772" y="288" font-family="sans-serif" font-size="14" fill="#1c2833">The second open returns 0xFF.</text>
+  <text x="772" y="328" font-family="sans-serif" font-size="14" fill="#1c2833">Close, disk reset, and a</text>
+  <text x="772" y="352" font-family="sans-serif" font-size="14" fill="#1c2833">return to the shell drop locks.</text>
+  <text x="772" y="392" font-family="sans-serif" font-size="14" fill="#1c2833">The shell cwd is not the</text>
+  <text x="772" y="416" font-family="sans-serif" font-size="14" fill="#1c2833">CP/M drive letter.</text>
+
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">
+      <polygon points="0 0, 10 4, 0 8" fill="#1c2833"/>
+    </marker>
+  </defs>
+</svg>

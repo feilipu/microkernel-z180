@@ -17,6 +17,8 @@ The lead-in is Ctrl-^ (`0x1E`, `SW_PREFIX`). The next byte is the command (`test
 | a second `0x1E` | Deliver one lead-in byte to the guest. |
 | anything else | Deliver the lead-in, then that byte. |
 
+![Console switch and the per-bank drive row in the bank-switch proof](../diagrams/console-switch.svg)
+
 Ctrl plus a digit is the wrong key. CCP line editing already uses `0x01`–`0x08` (`tests/consoles/bank-switch/image/policy.asm:34–35`). A program that calls `CONIN` would see those bytes. Ctrl-^ is outside that set, so the console path can take it before the guest ring.
 
 `serve_port` runs the generated ASCI receive body, then `classify` walks only the bytes that serve stored (`tests/consoles/bank-switch/image/policy.asm:43–85`, `tests/consoles/bank-switch/image/policy.asm:89`). A command is queued (`cmd_push`, four slots) and removed from the ring (`feed`, `tests/consoles/bank-switch/image/policy.asm:144–188`). The guest program does not have to call `CONIN`. A computing loop can be switched away on the next decision. `cmd_push` keeps the classify cursor in `DE` (`tests/consoles/bank-switch/image/policy.asm:215–234`). The decision applies one queued command (`apply_pend`, `tests/consoles/bank-switch/image/policy.asm:254–264`). A switch is applied before a relog that was typed after it, because the queue is first in, first out.

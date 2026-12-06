@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 500" width="1100" height="500" role="img" aria-labelledby="title desc">
+  <title id="title">Console switch in the bank-switch proof</title>
+  <desc id="desc">This is the consoles bank-switch proof, not the yash shell. Ctrl-^ then 1 to 3 attaches the port. R relogs that bank. One port belongs to one bank. Before a disk call the bank row is copied into the 16 letter table.</desc>
+  <rect width="1100" height="500" fill="#f6f3ee"/>
+  <text x="28" y="36" font-family="sans-serif" font-size="22" font-weight="700" fill="#1c2833">Console switch in the bank-switch proof</text>
+  <text x="28" y="62" font-family="sans-serif" font-size="15" fill="#34495e">This picture is the host proof. It is not the yash shell. In this proof, digit 7 is BBR 0xF0.</text>
+
+  <rect x="28" y="92" width="500" height="180" rx="10" fill="#e7f0f8" stroke="#1f4e79" stroke-width="2"/>
+  <text x="48" y="124" font-family="sans-serif" font-size="16" font-weight="700" fill="#1f4e79">Ctrl-^ then one byte</text>
+  <text x="48" y="156" font-family="sans-serif" font-size="14" fill="#1c2833">1–3 attach this port to that bank.</text>
+  <text x="48" y="180" font-family="sans-serif" font-size="14" fill="#1c2833">4–7 are consumed. Those entries are zero.</text>
+  <text x="48" y="204" font-family="sans-serif" font-size="14" fill="#1c2833">R relogs the bank that owns this port.</text>
+  <text x="48" y="228" font-family="sans-serif" font-size="14" fill="#1c2833">A second Ctrl-^ delivers one lead-in byte.</text>
+  <text x="48" y="252" font-family="sans-serif" font-size="14" fill="#1c2833">The queue is first in, first out.</text>
+
+  <rect x="552" y="92" width="520" height="180" rx="10" fill="#fff6e8" stroke="#b9770e" stroke-width="2"/>
+  <text x="572" y="124" font-family="sans-serif" font-size="16" font-weight="700" fill="#9a6408">One port, one bank</text>
+  <text x="572" y="156" font-family="sans-serif" font-size="14" fill="#1c2833">ASCI0 starts on bank 1. ASCI1 starts free.</text>
+  <text x="572" y="180" font-family="sans-serif" font-size="14" fill="#1c2833">Attach drops the other port from that bank.</text>
+  <text x="572" y="204" font-family="sans-serif" font-size="14" fill="#1c2833">A detached CONOUT keeps up to 16 bytes.</text>
+  <text x="572" y="228" font-family="sans-serif" font-size="14" fill="#1c2833">Comeback flushes those bytes, then wakes.</text>
+  <text x="572" y="252" font-family="sans-serif" font-size="14" fill="#1c2833">Keys typed while away stay with the new bank.</text>
+
+  <rect x="28" y="296" width="1044" height="170" rx="10" fill="#e7f6f1" stroke="#0f6e56" stroke-width="2"/>
+  <text x="48" y="328" font-family="sans-serif" font-size="16" font-weight="700" fill="#0f6e56">Drive row, copied before the disk call</text>
+  <text x="48" y="360" font-family="sans-serif" font-size="14" fill="#1c2833">drive_map has one row per bank. Each letter is a directory cluster, or zero when that letter is off.</text>
+  <text x="48" y="388" font-family="sans-serif" font-size="14" fill="#1c2833">drives_install copies the calling row into the 16-entry table. Then the disk thread runs.</text>
+  <text x="48" y="416" font-family="sans-serif" font-size="14" fill="#1c2833">Two banks that name one cluster share that directory. A zero entry is not mounted.</text>
+  <text x="48" y="444" font-family="sans-serif" font-size="14" fill="#1c2833">Relog rebuilds that one bank. The nucleus, the disk thread, and the other banks stay.</text>
+</svg>

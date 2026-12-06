@@ -18,6 +18,8 @@ The Z180 supplies the 20-bit address. Flash occupies physical `0x00000`–`0x7FF
 
 `CBAR` is `0xF0`. `CBR` is `0xF0`. Common Area 1 is physical `0xFF000`–`0xFFFFF`. There is no Common Area 0.
 
+![Physical flash and SRAM, and the logical window](../diagrams/physical-map.svg)
+
 The system bank is `BBR` `0x80`. The shipped user banks are `0x90`, `0xA0`, `0xB0`, and the spare `0xC0`. Hardware pages `0xD0`, `0xE0`, and `0xF0` are free. The lower 60 KB of the common page does not alias common memory.
 
 The design count is 7 CP/M banks plus the system bank. The system page stays the system bank. `CBAR` stays `0xF0`.

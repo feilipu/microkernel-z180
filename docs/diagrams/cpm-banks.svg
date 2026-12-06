@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 620" width="1100" height="620" role="img" aria-labelledby="title desc">
+  <title id="title">CP/M bank commands</title>
+  <desc id="desc">cpm mounts the working directory on the next free bank. cpm n enters saved drives. cpm path n mounts only when the warm lock is clear. A warm bank prints warm bank N and does not enter. rmb clears the warm lock and leaves the saved drives.</desc>
+  <rect width="1100" height="620" fill="#f6f3ee"/>
+  <text x="28" y="36" font-family="sans-serif" font-size="22" font-weight="700" fill="#1c2833">Cold mount, warm entry, and rmb</text>
+  <text x="28" y="62" font-family="sans-serif" font-size="15" fill="#34495e">Banks are 1 to 7. Bank 0 prints Bank 0 refused. Any other bad token prints Bank 1-7.</text>
+
+  <rect x="28" y="88" width="330" height="110" rx="10" fill="#f6f3ee" stroke="#7f8c8d" stroke-width="2"/>
+  <text x="193" y="122" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="700" fill="#1c2833">Cold, no drives</text>
+  <text x="193" y="148" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">cpm n prints no drives.</text>
+  <text x="193" y="170" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">The shell does not enter.</text>
+
+  <rect x="384" y="88" width="330" height="110" rx="10" fill="#fff6e8" stroke="#b9770e" stroke-width="2"/>
+  <text x="549" y="122" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="700" fill="#9a6408">Saved drives, lock clear</text>
+  <text x="549" y="148" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">rmb cleared the warm lock.</text>
+  <text x="549" y="170" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">A new path may replace the drives.</text>
+
+  <rect x="740" y="88" width="332" height="110" rx="10" fill="#e7f6f1" stroke="#0f6e56" stroke-width="2"/>
+  <text x="906" y="122" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="700" fill="#0f6e56">Warm</text>
+  <text x="906" y="148" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">The bank has a warm lock.</text>
+  <text x="906" y="170" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">cpm path n does not remount.</text>
+
+  <rect x="28" y="240" width="520" height="150" rx="10" fill="#e7f0f8" stroke="#1f4e79" stroke-width="2"/>
+  <text x="48" y="272" font-family="sans-serif" font-size="16" font-weight="700" fill="#1f4e79">cpm</text>
+  <text x="48" y="300" font-family="sans-serif" font-size="14" fill="#1c2833">Mount A–P of the working directory.</text>
+  <text x="48" y="324" font-family="sans-serif" font-size="14" fill="#1c2833">Use the lowest bank 1–7 that has no drives.</text>
+  <text x="48" y="348" font-family="sans-serif" font-size="14" fill="#1c2833">Print Bank N, then enter CP/M.</text>
+  <text x="48" y="372" font-family="sans-serif" font-size="14" fill="#1c2833">When all seven have drives, print no bank.</text>
+
+  <rect x="572" y="240" width="500" height="150" rx="10" fill="#e7f0f8" stroke="#1f4e79" stroke-width="2"/>
+  <text x="592" y="272" font-family="sans-serif" font-size="16" font-weight="700" fill="#1f4e79">cpm n</text>
+  <text x="592" y="300" font-family="sans-serif" font-size="14" fill="#1c2833">Do not scan the card again.</text>
+  <text x="592" y="324" font-family="sans-serif" font-size="14" fill="#1c2833">Enter the saved drives for bank n.</text>
+  <text x="592" y="348" font-family="sans-serif" font-size="14" fill="#1c2833">Print Bank N before the CCP.</text>
+  <text x="592" y="372" font-family="sans-serif" font-size="14" fill="#1c2833">A bank that never mounted prints no drives.</text>
+
+  <rect x="28" y="420" width="520" height="160" rx="10" fill="#fff6e8" stroke="#b9770e" stroke-width="2"/>
+  <text x="48" y="452" font-family="sans-serif" font-size="16" font-weight="700" fill="#9a6408">cpm path n</text>
+  <text x="48" y="480" font-family="sans-serif" font-size="14" fill="#1c2833">Read the bank digit before the walk.</text>
+  <text x="48" y="504" font-family="sans-serif" font-size="14" fill="#1c2833">A warm bank prints warm bank N and stays out.</text>
+  <text x="48" y="528" font-family="sans-serif" font-size="14" fill="#1c2833">A cold bank mounts that directory and enters.</text>
+  <text x="48" y="552" font-family="sans-serif" font-size="14" fill="#1c2833">. is here. .. is the parent. The user cwd stays.</text>
+
+  <rect x="572" y="420" width="500" height="160" rx="10" fill="#f5eef8" stroke="#6c3483" stroke-width="2"/>
+  <text x="592" y="452" font-family="sans-serif" font-size="16" font-weight="700" fill="#6c3483">rmb n</text>
+  <text x="592" y="480" font-family="sans-serif" font-size="14" fill="#1c2833">Clear the warm lock only.</text>
+  <text x="592" y="504" font-family="sans-serif" font-size="14" fill="#1c2833">The saved drive clusters stay.</text>
+  <text x="592" y="528" font-family="sans-serif" font-size="14" fill="#1c2833">A later cpm path n can replace that set.</text>
+  <text x="592" y="552" font-family="sans-serif" font-size="14" fill="#1c2833">cpm n then starts the new set.</text>
+
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">
+      <polygon points="0 0, 10 4, 0 8" fill="#1c2833"/>
+    </marker>
+  </defs>
+</svg>

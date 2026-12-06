@@ -51,8 +51,11 @@ Programmer, when a burn has been asked for:
 | 1–6 | `0x90`, `0xA0`, `0xB0`, `0xC0`, `0xD0`, `0xE0` | CP/M banks. |
 | 7 | `0x80` | CP/M bank in system RAM. |
 
-The shell bank map is `docs/architecture/shell-banks.svg`.
-The code placement graphic is `docs/architecture/shell-copy.svg`.
+![Yash banks and the in-situ program path](../diagrams/shell-banks.svg)
+
+Reset copies the common block. The shell stays in flash. `cpm` copies the CCP into the bank.
+
+![Where the stub, the shell, the CCP, and common code sit](../diagrams/shell-copy.svg)
 
 Reset copies the 4 KB common block from flash `0x0F000` to SRAM `0xFF000`.
 Sector 0 holds the reset stub and jumps to `shell_main` at `0x1000`.
@@ -100,6 +103,8 @@ The shell prints `Bank N` before it enters.
 `cpm name n` replaces the drives only when the warm lock is clear.
 A warm bank prints `warm bank N` and keeps its drives.
 
+![Cold mount, warm entry, and rmb](../diagrams/cpm-banks.svg)
+
 ## Commands
 
 The prompt is LF, `>`, space. The names are the commands in the table below.
@@ -125,6 +130,20 @@ The prompt is LF, `>`, space. The names are the commands in the table below.
 
 A line that matches no command prints `yash: unknown command`.
 A command that lacks an argument prints `yash: expected argument`.
+
+## Paths
+
+A leading `/` starts at the root. Any other path starts at the working directory.
+The shell splits the path on `/`. An empty component is skipped.
+`.` keeps the current cluster. `..` moves to the parent.
+
+`..` at the root stays at the root.
+Any other component must be a directory.
+A failed step restores the old directory.
+
+![Path walk for cd, ls, and cpm](../diagrams/path-walk.svg)
+
+`cd` keeps the new directory. `ls` and `cpm` restore the old directory after they use the result.
 
 `help` prints the commands, the machine line, the copyright line, and the LED line.
 The copyright line is `Microkernel Z180, Copyright 2026 feilipu, MIT`.
@@ -157,6 +176,8 @@ Close, disk reset, and a return to the shell release the locks.
 A sequential read at the end of the file releases that lock.
 Each bank keeps its own `A` through `P` cluster table.
 That table survives a warm boot.
+
+![Letter directories become CP/M drives](../diagrams/drive-mount.svg)
 Erase, make, write, and rename update the drive directory.
 Random read, random write, and file size use the same gate.
 
@@ -331,6 +352,8 @@ Six full sectors are 24576 bytes.
 This image programmed 24576 bytes.
 Sector 0 matched, so the command did not print `sector 0 kept`.
 
+![Sectors in the 64 KB shell file](../diagrams/flash-sectors.svg)
+
 The program loop runs in common RAM.
 Common RAM is the SRAM copy at physical `0xFF000`.
 The command copies the file into bank 7 SRAM before the first erase.
@@ -398,6 +421,8 @@ The yash pack does not keep that image in these four slots.
 ## Open faults
 
 The file lock stores the cluster and the size. The FCB does not store a FAT chain. Function 13 drops every lock for that bank. A sequential read past the last record drops that file's lock. A later read of the same FCB then fails. CP/M 2.2 keeps the chain in the FCB, so that read still works there.
+
+![The file lock drops, and the FCB has no chain](../diagrams/file-lock.svg)
 
 Hi-Tech `C -V -IH: I:HELLO.C` stops after the line `0:P1`. The command file `$$EXEC.$$$` is 768 bytes and its six records read back. `P1.COM` reads back as 312 records. The next command-file read, after that load, returns to the CCP with no error text. This image does not repair that stop.
 

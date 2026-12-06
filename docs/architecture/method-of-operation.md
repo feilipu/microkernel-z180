@@ -1,6 +1,10 @@
 # Method of operation
 
-This is the machine in `src/`. The diagram is `docs/architecture/components.svg`. The frozen stages under `tests/` are complete images of the same mechanisms at the point each one was proved. They are listed in `docs/design/history.md`. A procedure below names the file that implements it.
+This is the machine in `src/`.
+
+![System image: common memory, the system bank, and a user bank](../diagrams/components.svg)
+
+The frozen stages under `tests/` are complete images of the same mechanisms at the point each one was proved. They are listed in `docs/design/history.md`. A procedure below names the file that implements it.
 
 The processor is a Z8S180. Internal I/O is relocated to `0xC0`. The clock is a prerequisite. Every image runs at 36.864 MHz from the doubled 18.432 MHz crystal. The PRT divides that by 20. Reload 7199 is a 256 Hz tick (`src/kernel/z180.inc`, `docs/architecture/targets.md`).
 
@@ -33,11 +37,15 @@ The kernel stack grows down from `0xFFDE` and is 128 bytes (`src/kernel/z180.inc
 
 A task stack lives in the bank window, so its saved SP is below `0xF000`. The entry path rejects a stack that has climbed into common (`src/kernel/nucleus.asm:127–128`).
 
-Two writes of `BBR` switch banks. Both are in the nucleus. `task_bbr_system` maps `BANK_0` and the next instruction loads the kernel SP. `task_bbr_task` maps the task and the next instruction is `ld sp, hl`. Kernel-mode entry does neither write. The pair is drawn in `docs/architecture/bank-switch.svg`.
+Two writes of `BBR` switch banks. Both are in the nucleus. `task_bbr_system` maps `BANK_0` and the next instruction loads the kernel SP. `task_bbr_task` maps the task and the next instruction is `ld sp, hl`. Kernel-mode entry does neither write.
+
+![The two BBR writes, each followed by a load of SP](../diagrams/bank-switch.svg)
 
 ## 2. Boot
 
-Three images cover boot. They are not linked into one binary. Each one starts at address 0 of its own image. The path is drawn in `docs/architecture/boot-path.svg`.
+Three images cover boot. They are not linked into one binary. Each one starts at address 0 of its own image.
+
+![Flash, the loader, and the first nu_decision](../diagrams/boot-path.svg)
 
 ### 2.1 Flash, BBR left at 0
 
@@ -138,7 +146,9 @@ Transmit is interrupt-driven in normal operation on both channels under the same
 
 ## 5. Interrupt path
 
-Mode 2 delivers PRT0, ASCI0, and ASCI1 through the table at `0xFFE0`. The stubs `prt0_isr`, `asci0_isr`, and `asci1_isr` push AF, record the source, and build the register image (`src/kernel/nucleus.asm:42–82`). The tick path is drawn in `docs/architecture/tick-path.svg`.
+Mode 2 delivers PRT0, ASCI0, and ASCI1 through the table at `0xFFE0`. The stubs `prt0_isr`, `asci0_isr`, and `asci1_isr` push AF, record the source, and build the register image (`src/kernel/nucleus.asm:42–82`).
+
+![PRT0 through the decision and back](../diagrams/tick-path.svg)
 
 On the task path, a PRT source clears the timer before the bank switch: `in0 TCR`, then `in0 TMDR0L` (`src/kernel/nucleus.asm:138–140`). That pair is the `asm_system_tick` clear, written at this site. The task stack is still the mapped stack. Then `task_bbr_system` maps `BANK_0`.
 
@@ -216,8 +226,6 @@ Open `src/` for the procedure in sections 3 through 6. Open the directory named 
 Switching consoles, choosing which directories a bank sees, and restarting one failed bank are proved in `tests/consoles/bank-switch/`. That stage is not the socket image. `rom/sc131.bin` still packs `src/boot` and the system image. The operator answers and the line references are `docs/architecture/console-and-disks.md`.
 
 ## 10. FreeRTOS and MP/M
-
-The boot path is `docs/architecture/boot-path.svg`. The tick path is `docs/architecture/tick-path.svg`. The bank switch is `docs/architecture/bank-switch.svg`.
 
 FreeRTOS is a reference for the switch and for the list and queue shapes. It is not the product. The port is FreeRTOS 11.1.0 for `+scz180`. Its save does not store `BBR` or `I`. Its tick calls the scheduler with interrupts still off. PRT outranks ASCI, so that walk can miss a serial byte. The port also enables a timer task, eight priorities, stream buffers, and event groups.
 
