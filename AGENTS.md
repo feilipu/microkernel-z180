@@ -26,7 +26,7 @@ The shell keeps seven CP/M 2.2 banks. Bank 0 is `BBR` `0x00` and stays in flash.
 
 `BBR` `0xF0` aliases common RAM. It is not a CP/M bank.
 
-Common RAM is the 4 KB window at `0xF000`. In this shell it ends at `0xFF38`. ASCI0 and ASCI1 are one console. Each port is 115200 8N2. The clock is 36.864 MHz.
+Common RAM is the 4 KB window at `0xF000`. In this shell it ends at `0xFF5B`. ASCI0 and ASCI1 are one console. Each port is 115200 8N2. The clock is 36.864 MHz.
 
 Ctrl-[ steps to the lower warm bank. Ctrl-] steps to the higher warm bank. The shell is in that ring. The shell does not use Ctrl-^ as a break.
 
@@ -38,7 +38,7 @@ Function 27 returns the allocation vector. Function 31 returns one disk paramete
 
 ## Risks
 
-The lock table is eight slots. Do not add a slot without a new measurement of the tail at `0xFF38`.
+The lock table is eight slots. Do not add a slot without a new measurement of the tail at `0xFF5B`.
 
 Compare sector 0 with the seated image before a flash. Abort the flash when those bytes differ or when `fl_reset` has moved. A differing sector 0 is left in place, and the command still programs the sectors above it.
 

@@ -3660,15 +3660,36 @@ bank_go:
         ei
         jp (hl)
 
-; Copy the ROM CCP into the selected bank and enter it with C = 0.
+; Copy the ROM CCP into the selected bank and enter it.
 ; ccp_warm. CCP warm entry. Enters the ROM CCP in cpm_bank.
 ; A zero cpm_bbr means bank 7. Reloads on JP 0, on BDOS function 0,
-; and on TPA return. Drive rows and locks stay. Call. cpm_bbr set.
+; and on TPA return. Drive rows and locks stay.
+; A client return keeps the logged user and drive. The shell and a
+; bank step enter on drive A, user 0. Call. cpm_bbr set.
 ; Return. On CCP exit.
 ccp_warm:
 
         di
         ld sp, STACK_TOP
+        xor a
+        ld (cw_log), a
+        in0 a, (BBR)
+        ld hl, cpm_bbr
+        cp (hl)
+        jr nz, cw_set
+        ld a, (bd_user)
+        and 0x0F
+        add a, a
+        add a, a
+        add a, a
+        add a, a
+        ld c, a
+        ld a, (bd_drive)
+        and 0x0F
+        or c
+        ld (cw_log), a
+cw_set:
+
         ld a, (cpm_bbr)
         or a
         jr nz, cw_bbr
@@ -3697,7 +3718,8 @@ cw_bbr:
         out0 (STAT0), a
         out0 (STAT1), a
         ei
-        ld c, 0
+        ld a, (cw_log)
+        ld c, a
         jp 0xE000
 
 ; bd_gate. Common entry for a guest disk call. Copies the FCB while
@@ -4258,6 +4280,7 @@ dir_sec:        defw 0
 dir_hop:        defb 0
 cpm_bank:       defb 0
 cpm_bbr:        defb 0
+cw_log:         defb 0
 dvp_alt:        defb 0
 drv_tab:        defs 512
 lck_tab:        defs LCK_N*24

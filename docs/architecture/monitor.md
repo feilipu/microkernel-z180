@@ -61,7 +61,7 @@ A byte with no section stays `0x00`.
 | `code_boot` | `0x0000` | `0x0085` | Reset stub. `mon_done` and `fl_reset` stay in this sector. |
 | `code_shell` | `0x1000` | `0x5023` | Shell, FAT, and the disk path. |
 | `rodata_lib` | `0xE000` | `0xEF7E` | CCP at `0xE000`. BDOS at `0xEAB4`. BIOS at `0xEF00`. |
-| `code_common` | `0xF000` | `0xFF38` | Bank gate, console, and the flash program. |
+| `code_common` | `0xF000` | `0xFF5B` | Bank gate, console, and the flash program. |
 | `code_vectors` | `0xFFE0` | `0xFFF2` | Nine interrupt words. Same sector as common. |
 
 These tails are the shell file in the first table.
@@ -69,7 +69,7 @@ Shell code ends at `0x5023`.
 Bytes from `0x5023` to `0xDFFF` are `0x00`.
 The CCP image ends at `0xEF7E`.
 
-Common RAM ends at `0xFF38`.
+Common RAM ends at `0xFF5B`.
 The lock table is eight slots.
 Do not add lock slots without a new measurement of that tail.
 
@@ -229,8 +229,9 @@ The patch writes that address only when the byte is `0xC3`.
 
 That return follows `CALL 0100`.
 Each reload copies the ROM image and writes page zero.
-The copy resets `bd_drive`, `bd_user`, and `bd_dmaa`.
-The reload enters `0xE000` with `C` set to 0.
+The copy clears `bd_drive`, `bd_user`, and `bd_dmaa`.
+A client return passes the logged user and drive in `C`.
+A shell entry and a bank step pass `C` as 0.
 `exit` returns to the shell prompt.
 
 `cpm` stores the bank number in `cpm_bank` and the `BBR` value in `cpm_bbr`.
@@ -416,7 +417,7 @@ The CCP uses `0xE000`.
 Common code and the vectors share `0xF000`.
 Bytes from `0x5023` to `0xDFFF` are `0x00`.
 
-`bd_gate` at `0xF088` calls `bd_rom` at `0x4001`.
+`bd_gate` at `0xF0AA` calls `bd_rom` at `0x4001`.
 The CCP sector stores common-RAM addresses.
 The common sector stores shell addresses.
 A differing sector adds 4096 to the programmed count.
@@ -503,7 +504,7 @@ This is the contract of `make monitor-check`. It is not a record of one run.
 `cpm SYS 1` mounts drives `A` through `P` in bank 1 and enters the CCP.
 The CCP selects `B:` and runs `MD5`.
 The file is not on `B:`, so the CCP opens it on `A:`.
-The program returns and the CCP reloads.
+The program returns, the CCP reloads, and the prompt stays `B>`.
 `exit` returns to the shell.
 The dump of address 0 starts with `C3`.
 
