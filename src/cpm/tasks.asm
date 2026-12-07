@@ -1697,6 +1697,39 @@ look_none:
         ld a, 0xFF
         jp return_a
 
+; kill_clear_have. Drop the have-byte of the task being killed.
+; Walks the client TCB table. A shell or disk kill matches nothing.
+; Call. pxCurrentTCB set, BBR 0 so this bank image is the table.
+; Interrupts off. Return. That byte is clear, or no client matched.
+; Clobber. AF, BC, DE, HL.
+kill_clear_have:
+        ld hl, (pxCurrentTCB)
+        ld de, cl_tcb_tab
+        ld b, CLIENT_N
+kch_lp:
+        ld a, (de)
+        cp l
+        jr nz, kch_next
+        inc de
+        ld a, (de)
+        dec de
+        cp h
+        jr z, kch_hit
+kch_next:
+        inc de
+        inc de
+        djnz kch_lp
+        ret
+kch_hit:
+        ld a, CLIENT_N
+        sub b
+        ld hl, CLIENT_HAVE
+        ld e, a
+        ld d, 0
+        add hl, de
+        ld (hl), 0
+        ret
+
 ; sys_clear. Unlink one client and forget it. The monitor is the
 ; only caller. mark_blocked is not used. It follows pxCurrentTCB,
 ; and the caller here is the monitor. Call. System bank mapped.

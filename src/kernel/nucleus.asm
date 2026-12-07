@@ -413,6 +413,9 @@ sys_kill:
         pop af
         ENDIF
         call reap_add
+        IF PRODUCT
+        call kill_clear_have
+        ENDIF
         ld hl, (pxCurrentTCB)
         push hl
         pop ix

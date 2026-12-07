@@ -161,6 +161,13 @@ local prod_lines = {
     "rmb 0\r",
     "banks\r",
 }
+local prod_line_env = os.getenv("MK_PRODUCT_LINES")
+if prod_line_env and prod_line_env ~= "" then
+    prod_lines = {}
+    for line in string.gmatch(prod_line_env, "[^|]+") do
+        prod_lines[#prod_lines + 1] = line .. "\r"
+    end
+end
 local prod_i = 1
 local prod_n = 1
 local prod_wait = true
@@ -838,7 +845,14 @@ function io_in(port, cycles)
     if off == OFF_DAR0B then return dar_b end
     if off == OFF_BCR0L then return bcr_l end
     if off == OFF_BCR0H then return bcr_h end
-    if off == OFF_DSTAT then return dstat & 255 end
+    if off == OFF_DSTAT then
+        -- Cycle-steal runs while the CPU polls, including under DI.
+        -- The interrupt hook is not the only time the channel moves.
+        if prod_on and dma_on then
+            dma_step(256)
+        end
+        return dstat & 255
+    end
     if off == OFF_DMODE then return dmode & 255 end
     if off == OFF_CNTR then return cntr & 255 end
     if off == OFF_TRDR then return trdr & 255 end

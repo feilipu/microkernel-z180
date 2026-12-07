@@ -1047,6 +1047,40 @@ do_halt:
 ; no stack. running is the bank cpm entered and has not left.
 ; A saved tree also prints its directory.
 do_banks:
+        IF PRODUCT
+        ld b, 1
+; dbk_l. One row from FN_LOOK. 0xFF is cold, ready is running,
+; blocked is stopped. The directory stays in the bank.
+dbk_l:
+        ld a, b
+        add a, '0'
+        call sh_putc
+        ld a, ' '
+        call sh_putc
+        push bc
+        ld e, b
+        ld d, 0
+        ld b, 0
+        ld c, FN_LOOK
+        call syscall
+        pop bc
+        cp 0xFF
+        ld hl, s_cold
+        jr z, dbk_p
+        or a
+        ld hl, s_run
+        jr z, dbk_p
+        ld hl, s_stop
+dbk_p:
+        call put_str
+        ld a, 0x0A
+        call sh_putc
+        inc b
+        ld a, b
+        cp 8
+        jr c, dbk_l
+        ret
+        ENDIF
         ld b, 1
 ; db_l. Bank row loop. One row per bank.
 db_l:
@@ -1228,6 +1262,18 @@ do_rmb:
         xor a
         ld (bank_run), a
 rmb_stk:
+        IF PRODUCT
+        push bc
+        push de
+        ld a, e
+        dec a
+        ld e, a
+        ld b, 0
+        ld c, FN_CLEAR
+        call syscall
+        pop de
+        pop bc
+        ENDIF
         ld a, c
         ld hl, 0
         call bank_hold
@@ -2458,7 +2504,12 @@ cpm_store:
         jp copy_to_bank
 
 ; cpm_none. This bank has never mounted a tree.
+; The product client is the kernel slot. The host proof has no card,
+; so a bare bank still enters that slot.
 cpm_none:
+        IF PRODUCT
+        jp cpm_enter
+        ENDIF
         ld hl, s_nodrv
         jp put_str
 
@@ -4994,6 +5045,11 @@ ccp_client:
         call syscall
         cp 0xFF
         jr z, ccp_busy
+        ; The slot is held. A second create must be refused.
+        ld c, FN_CLIENT
+        call syscall
+        cp 0xFF
+        jr nz, ccp_busy
         ld c, FN_RELEASE
         call syscall
         ret
