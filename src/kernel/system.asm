@@ -104,7 +104,97 @@ copy_ca1:
         SECTION bss_bank0
         ORG KDATA
 
+; Product kernel data. Shell bank, not common. The scheduler maps
+; BBR_SHELL before a walk. tick_count stays in common: the PRT stub
+; increments it before that map. The proof image keeps the same names
+; at these addresses with BBR_SYSTEM.
+        IF PRODUCT
+READY0:
+        defs LIST_SIZE
+READY1:
+        defs LIST_SIZE
+READY2:
+        defs LIST_SIZE
+READY3:
+READY_TOP:
+        defs LIST_SIZE
+TCB_DISK:
+        defs TCB_ITEM
+TCB_DISK_ITEM:
+        defs TCB_BYTES - TCB_ITEM
+TCB_A:
+        defs TCB_ITEM
+TCB_A_ITEM:
+        defs TCB_BYTES - TCB_ITEM
+TCB_B:
+        defs TCB_ITEM
+TCB_B_ITEM:
+        defs TCB_BYTES - TCB_ITEM
+TCB_C:
+        defs TCB_ITEM
+TCB_C_ITEM:
+        defs TCB_BYTES - TCB_ITEM
+TCB_D:
+        defs TCB_ITEM
+TCB_D_ITEM:
+        defs TCB_BYTES - TCB_ITEM
+TCB_E:
+        defs TCB_ITEM
+TCB_E_ITEM:
+        defs TCB_BYTES - TCB_ITEM
+TCB_F:
+        defs TCB_ITEM
+TCB_F_ITEM:
+        defs TCB_BYTES - TCB_ITEM
+TCB_G:
+        defs TCB_ITEM
+TCB_G_ITEM:
+        defs TCB_BYTES - TCB_ITEM
+TCB_IDLE:
+        defs TCB_ITEM
+TCB_IDLE_ITEM:
+        defs TCB_BYTES - TCB_ITEM
+TCB_SHELL:
+        defs TCB_ITEM
+TCB_SHELL_ITEM:
+        defs TCB_BYTES - TCB_ITEM
+PORT_TASK0:
+        defs 2
+PORT_TASK1:
+        defs 2
+SHELL_FROM:
+        defs 2
+SHELL_RAN:
+        defs 1
+q_count:
+        defs 1
+q_head:
+        defs 1
+q_tail:
+        defs 1
+q_waiters:
+        defs Q_SLOTS * 2
+disk_waiter:
+        defs 2
+cq0_head:
+        defs 2
+cq1_head:
+        defs 2
+conin_port:
+        defs 1
+wait_tx0:
+        defs 2
+wait_tx1:
+        defs 2
+SHELL_WAIT:
+        defs 1
+CLIENT_HAVE:
+        defs 7
+; $ here is the offset from KDATA, not the absolute address.
+        defs (CODE_ORIGIN - KDATA) - $
+        ELSE
         defs CODE_ORIGIN - KDATA
+        ENDIF
 
         SECTION code_bank0
         IF PRODUCT
@@ -274,6 +364,10 @@ install_ei:
         ld a, BBR_SYSTEM
         out0 (BBR), a
         ENDIF
+        IF PRODUCT
+        ld a, BBR_SHELL
+        out0 (BBR), a
+        ENDIF
         ld sp, STACK_TOP
 
         ld ix, READY0
@@ -333,11 +427,7 @@ install_ei:
         ld (in_kernel), a
         jp nu_decision
 
-        IF PRODUCT
-        SECTION code_common
-        ELSE
         SECTION code_bank0
-        ENDIF
 
 ; A = destination BBR. Copies the loaded image's bank window.
 ; install_bank. Copy the loaded image's bank window. Programs a
@@ -466,7 +556,7 @@ build_push:
         ld hl, (frame_ksp)
         ld sp, hl
         IF PRODUCT
-        xor a
+        ld a, BBR_SHELL
         ELSE
         ld a, BBR_SYSTEM
         ENDIF
@@ -486,11 +576,7 @@ build_push:
         ld (hl), a
         ret
 
-        IF PRODUCT
-        SECTION code_common
-        ELSE
         SECTION code_bank0
-        ENDIF
 
 ; idle_task. Idle thread. Halts until the next interrupt; the ready thread
 ; of last resort. Entering halt is the last step of committing to idle.
@@ -652,89 +738,9 @@ wait_mask:      defb 0
 ; helper is task-side, in src/cpm/tasks.asm.
 sh_bits:        defb 0
 
-; Product kernel data. Common RAM. The shell bank does not hold this.
+; tick_count. PRT0 increments this before the scheduler maps the
+; shell bank, so it stays in common.
         IF PRODUCT
-READY0:
-        defs LIST_SIZE
-READY1:
-        defs LIST_SIZE
-READY2:
-        defs LIST_SIZE
-READY3:
-READY_TOP:
-        defs LIST_SIZE
-TCB_DISK:
-        defs TCB_ITEM
-TCB_DISK_ITEM:
-        defs TCB_BYTES - TCB_ITEM
-TCB_A:
-        defs TCB_ITEM
-TCB_A_ITEM:
-        defs TCB_BYTES - TCB_ITEM
-TCB_B:
-        defs TCB_ITEM
-TCB_B_ITEM:
-        defs TCB_BYTES - TCB_ITEM
-TCB_C:
-        defs TCB_ITEM
-TCB_C_ITEM:
-        defs TCB_BYTES - TCB_ITEM
-TCB_D:
-        defs TCB_ITEM
-TCB_D_ITEM:
-        defs TCB_BYTES - TCB_ITEM
-TCB_E:
-        defs TCB_ITEM
-TCB_E_ITEM:
-        defs TCB_BYTES - TCB_ITEM
-TCB_F:
-        defs TCB_ITEM
-TCB_F_ITEM:
-        defs TCB_BYTES - TCB_ITEM
-TCB_G:
-        defs TCB_ITEM
-TCB_G_ITEM:
-        defs TCB_BYTES - TCB_ITEM
-TCB_IDLE:
-        defs TCB_ITEM
-TCB_IDLE_ITEM:
-        defs TCB_BYTES - TCB_ITEM
-TCB_SHELL:
-        defs TCB_ITEM
-TCB_SHELL_ITEM:
-        defs TCB_BYTES - TCB_ITEM
-PORT_TASK0:
-        defs 2
-PORT_TASK1:
-        defs 2
-SHELL_FROM:
-        defs 2
-SHELL_RAN:
-        defs 1
-q_count:
-        defs 1
-q_head:
-        defs 1
-q_tail:
-        defs 1
-q_waiters:
-        defs Q_SLOTS * 2
-disk_waiter:
-        defs 2
-cq0_head:
-        defs 2
-cq1_head:
-        defs 2
-conin_port:
-        defs 1
-wait_tx0:
-        defs 2
-wait_tx1:
-        defs 2
-SHELL_WAIT:
-        defs 1
-CLIENT_HAVE:
-        defs 7
 tick_count:
         defw 0
         ENDIF

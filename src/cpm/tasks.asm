@@ -1568,9 +1568,14 @@ client_load:
         ret
 
 ; client_exit. CCP left through __Exit. CBR is common RAM, BBR is 0,
-; and SP is the kernel stack. Reap this client and wake the shell.
+; and SP is the kernel stack. Map the shell bank, reap this client,
+; and wake the shell. The TCB and the have-bytes live in that bank.
 ; Call. JP from __Exit. Interrupts off. Return. Never.
 client_exit:
+        IF PRODUCT
+        ld a, BBR_SHELL
+        out0 (BBR), a
+        ENDIF
         ld a, 1
         ld (in_kernel), a
         ld hl, (pxCurrentTCB)

@@ -62,7 +62,7 @@ need(syms.get("shell_main") == 0x1000, f"shell_main {syms.get('shell_main')}")
 tail = syms.get("__bss_compiler_tail")
 need(tail is not None and tail < 0xC000, f"bank tail {tail}")
 common = syms.get("common_code_end")
-need(common is not None and common <= 0xFF5D, f"common_code_end {common}")
+need(common is not None and common <= 0xFB00, f"common_code_end {common}")
 # Product assembly of the shell. IFNDEF PRODUCT is skipped because this
 # build defines PRODUCT. A direct out0 (BBR) in a live line is a miss.
 src = pathlib.Path(sys.argv[4]).read_text()

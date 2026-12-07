@@ -35,8 +35,9 @@
 ;   task_bbr_system  maps BANK_0. The next instruction loads the kernel SP.
 ;   task_bbr_task    maps the task. The next instruction is ld sp, hl.
 ; Kernel-mode has neither scheduler write. The ASCI top half does not
-; touch a TCB. Product shell_svc and reap_add map ROM. Product serve
-; maps the shell bank for the ASCI rings, then restores the prior bank.
+; touch a TCB. Product shell_svc and reap_add map the shell bank.
+; Product serve maps the shell bank for the ASCI rings, then restores
+; the prior bank.
 
 ; entry_start. Start of the nucleus code region. The map spans
 ; entry_start through entry_code_end; nothing jumps here.
@@ -149,7 +150,7 @@ task_entry:
 ; task_bbr_system. Scheduler BBR write 1 of 2. Maps the shell bank
 ; so a ring store hits the shell serial buffers. Then loads the
 ; kernel SP. HL already holds the task SP for the TCB store.
-; Product kernel data is in common. This write is the buffer window.
+; Product kernel data is in the shell bank. This write maps it.
 ; Call. HL holds the task SP, C holds BBR, DE holds pxCurrentTCB.
 ; Return. SP is STACK_TOP, in_kernel set. Clobber. AF, DE, HL.
 task_bbr_system:
@@ -343,7 +344,7 @@ svc_dispatch:
         cp FN_COM
         jp z, sys_com
         IF PRODUCT
-        xor a
+        ld a, BBR_SHELL
         out0 (BBR), a
         ENDIF
         jp shell_svc
@@ -408,7 +409,7 @@ sys_kill:
         di
         IF PRODUCT
         push af
-        xor a
+        ld a, BBR_SHELL
         out0 (BBR), a
         pop af
         ENDIF
@@ -939,14 +940,11 @@ lfp_done:
         pop hl
         ret
 
-        IF PRODUCT
-        SECTION code_common
-        ELSE
         SECTION code_bank0
-        ENDIF
 
-; Waiter chains. The proof image keeps them in the system bank.
-; The product image keeps them in common, with the rest of the kernel.
+; Waiter chains. Both images keep them in the bank window.
+; The scheduler maps that bank before the call. Product uses the
+; shell bank. The proof uses the system bank.
 ; A blocked task is already unlinked from its ready list before its
 ; ITEM_NEXT becomes the chain link.
 ; insert_end overwrites that word, so a wake pops the task first.
@@ -1501,7 +1499,9 @@ wt1_back:
         ld hl, wait_tx1
         jp wq_push_head
 
+        IF !PRODUCT
         SECTION code_common
+        ENDIF
 
 ; nu_decision. Scheduler decision. Wakes consoles with bytes, wakes Tx
 ; waiters with space, checks the kernel canary, walks ready lists from
@@ -1631,6 +1631,8 @@ select_keep:
         ld h, (hl)
         ld l, a
         ret
+
+        SECTION code_common
 
 ; task_resume. Resume the chosen thread. Loads SP/BBR/I from the TCB,
 ; patches a pending syscall result into the stacked A, clears in_kernel,

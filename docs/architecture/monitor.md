@@ -38,11 +38,11 @@ The part name for minipro 0.7.4 is `SST39SF040`. `SST39SF040@DIP32` is not in th
 
 The product map is in `docs/architecture/targets.md`. The kernel has no RAM bank. The shell client uses `BBR` `0x80`. Seven CP/M clients use `BBR` `0x90` through `0xF0`. Bank 7 is `BBR` `0xF0`.
 
-The product shell does not write `BBR`. `md`, the warm-bank ring, and the guest disk gate stay in the standalone shell. `cpm` and `rmb` use the client syscalls. A bank copy from this shell goes through `dma_span` in common RAM.
+The product shell does not write `BBR`. `md`, the warm-bank ring, and the guest disk gate stay in the standalone shell. `cpm` and `rmb` use the client syscalls. A bank copy from this shell goes through `dma_span` in the shell bank.
 
 The microkernel lives in common RAM. The shell bank holds the shell, the disk task, the disk buffer, and the serial buffers. Boot copies the ROM window into that bank. The kernel restarts the shell if that task fails.
 
-The linked product common tail is `0xFF54`. The shell client runs from `0x4E06` to `0xA06C`. `cpm` starts the CCP in the asked bank. `xget` is in the shell client. The host check does not call it.
+The linked product common tail is `0xFA4F`. The shell client runs from `0x4E0B` to `0xA071`. `cpm` starts the CCP in the asked bank. `xget` is in the shell client. The host check does not call it.
 
 `flash` jumps to `0x0003` in the boot ROM. Cold boot does not enter that address. The product disk thread mounts the card on the first request.
 

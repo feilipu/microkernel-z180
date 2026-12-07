@@ -243,7 +243,7 @@ defc Q_SLOTS            = 2
 
 ; Disk queue and serial waiter lists.
 ; Proof: system-bank RAM. The tick maps that bank before the walk.
-; Product: the same names are labels in common RAM.
+; Product: the same names are labels in the shell bank at KDATA.
 ; Ring bytes stay in the shell bank. Serve maps that bank for the store.
         IF !PRODUCT
 defc q_count            = SHELL_RAN + 1
