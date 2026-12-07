@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 860" width="1320" height="860" role="img" aria-labelledby="title desc">
   <title id="title">Microkernel Z180 code placement</title>
-  <desc id="desc">The reset stub at 0x0000 jumps to the shell at 0x1000. Shell code ends at 0x603C. Bytes from there to 0xE000 are 0x00. Both stay in flash. Reset copies the 4 KB common block from flash 0x0F000 to SRAM 0xFF000. cpm copies 0xE000 up to 0xEF7E into the chosen bank and writes page zero. The transient program area at 0x0100 is not part of that copy.</desc>
+  <desc id="desc">The reset stub at 0x0000 jumps to the shell at 0x1000. Shell code ends at 0x6060. Bytes from there to 0xE000 are 0x00. Both stay in flash. Reset copies the 4 KB common block from flash 0x0F000 to SRAM 0xFF000. cpm copies 0xE000 up to 0xEF7E into the chosen bank and writes page zero. The transient program area at 0x0100 is not part of that copy.</desc>
   <rect width="1320" height="860" fill="#f6f3ee"/>
   <text x="28" y="36" font-family="sans-serif" font-size="22" font-weight="700" fill="#1c2833">Microkernel Z180 — where the code sits</text>
   <text x="28" y="62" font-family="sans-serif" font-size="15" fill="#34495e">Flash is physical 0x00000–0x7FFFF. SRAM is physical 0x80000–0xFFFFF. CBAR is 0xF0.</text>

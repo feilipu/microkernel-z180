@@ -29,7 +29,7 @@
   <text x="842" y="168" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">A second load file, even if the addresses touch</text>
   <text x="842" y="200" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">section_image.py copies each file to its head</text>
   <text x="842" y="232" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">The shell file uses the same stitch</text>
-  <text x="842" y="260" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">Bytes from 0x603C to 0xDFFF stay 0x00</text>
+  <text x="842" y="260" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">Bytes from 0x6060 to 0xDFFF stay 0x00</text>
 
   <defs>
     <marker id="arrow" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">

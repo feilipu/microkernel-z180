@@ -65,14 +65,14 @@ A byte with no section stays `0x00`.
 | Section | Head | Tail | Contents |
 | --- | --- | --- | --- |
 | `code_boot` | `0x0000` | `0x0085` | Reset stub. `mon_done` and `fl_reset` stay in this sector. |
-| `code_shell` | `0x1000` | `0x603C` | Shell, FAT, and the disk path. |
+| `code_shell` | `0x1000` | `0x6060` | Shell, FAT, and the disk path. |
 | `rodata_lib` | `0xE000` | `0xEF7E` | CCP at `0xE000`. BDOS at `0xE900`. BIOS at `0xEF00`. |
 | `code_common` | `0xF000` | `0xFF5B` | Bank gate, console, and the flash program. |
 | `code_vectors` | `0xFFE0` | `0xFFF2` | Nine interrupt words. Same sector as common. |
 
 These tails are the shell file in the first table.
-Shell code ends at `0x603C`.
-Bytes from `0x603C` to `0xDFFF` are `0x00`.
+Shell code ends at `0x6060`.
+Bytes from `0x6060` to `0xDFFF` are `0x00`.
 The CCP image ends at `0xEF7E`.
 
 Common RAM ends at `0xFF5B`.
@@ -237,10 +237,10 @@ The nucleus links the z80 copy.
 The `f_write` loop starts near line 4127.
 `ensure_vol` in `src/monitor/disk.asm` is the path-pointer fix and is not a mini-FAT change.
 
-`help` prints the commands, the machine line, the copyright line, and the LED line.
+`help` prints the commands in System, Disk, and Client groups, the machine line, the copyright line, and the LED line.
 The copyright line is `Microkernel Z180, Copyright 2026 feilipu, MIT`.
 The machine line is `36.864 MHz`, one memory wait, three I/O waits, `ASCI0` at 115200 8N2, `ASCI1` at 115200 8N2, and `CSI/O` for the SD card.
-The LED line states the lamp.
+The LED line is `on - shell, off - bank, slow - disk read, fast - disk write`.
 The lamp is on in the shell.
 The lamp is off in a bank.
 A card read blinks slowly.
@@ -517,13 +517,13 @@ That byte still belongs to the counted sector.
 With no offset, the command compares sector 0 before `yes` and leaves it out of `N`.
 
 This image holds code in eight sectors above sector 0.
-The shell uses `0x1000` through `0x603C`.
+The shell uses `0x1000` through `0x6060`.
 That span occupies six sectors.
 The CCP uses `0xE000`.
 Common code and the vectors share `0xF000`.
-Bytes from `0x603C` to `0xDFFF` are `0x00`.
+Bytes from `0x6060` to `0xDFFF` are `0x00`.
 
-`bd_gate` at `0xF0B5` calls `bd_rom` at `0x47A4`.
+`bd_gate` at `0xF0B5` calls `bd_rom` at `0x47C8`.
 The CCP sector stores common-RAM addresses.
 The common sector stores shell addresses.
 A differing sector adds 4096 to the programmed count.
@@ -533,6 +533,20 @@ The command leaves that sector in place when the bytes match.
 The seated update printed `Programmed 28672 bytes`.
 That count is seven sectors of 4096 bytes.
 Sector 0 matched, so the command printed no `sector 0 kept` line.
+
+The image seated on 7 December 2026 also printed `Programmed 28672 bytes`.
+Sector 0 matched again.
+`help` prints System, Disk, and Client groups.
+The LED line is `on - shell, off - bank, slow - disk read, fast - disk write`.
+`cd SYS/A` lands on `/SYS/A`, and `cd ../B` lands on `/SYS/B`.
+A copy of `MD5.COM` has MD5 `8b97024e6b538e78b90f9e544ae74bde`.
+
+A copy of 65536 bytes uses 65536 free bytes.
+`rm` returns those bytes.
+`cpm /SYS 1` starts bank 1.
+`exit` leaves that bank stopped on `/SYS`.
+`rmb 1` leaves it cold on `/SYS`.
+This chip runs the shell file and does not run the nucleus image.
 
 ![Sectors in the 64 KB shell file](../diagrams/flash-sectors.svg)
 

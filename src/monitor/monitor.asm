@@ -157,31 +157,34 @@ s_hint:
 s_help_head:
         defm "SC131 yash - SC131 shell", 10
         defm "Commands:", 10
-        defm "  rmb n - clear task n", 10
-        defm "  md n hhhh - dump 16 bytes from bank n", 10
+        defm 10, "System:", 10
         defm "  disk - show card sectors and bytes", 10
+        defm "  flash name [hhhhh] - program a working directory file into the chip", 10
+        defm "  md n hhhh - dump 16 bytes from bank n", 10
+        defm "  halt - print HALT and stop", 10
+        defm "  help - print this listing", 10
+        defm 10, "Disk:", 10
+        defm "  format yes - cold-format SD as MBR FAT32", 10
+        defm "  mkcpm name - make CP/M drive tree name/A-P", 10
         defm "  cd [path] - working directory, . is here and .. is the parent", 10
         defm "  pwd - print the working directory", 10
         defm "  ls [path] - list a directory, * and ? match a pattern", 10
-        defm "  rm name - delete a file", 10
         defm "  cp src dst - copy a file", 10
         defm "  mv src dst - rename or move a file", 10
+        defm "  rm name - delete a file", 10
+        defm "  xget name - receive working directory file by XMODEM-128 CRC", 10
+        defm 10, "Client:", 10
         defm "  cpm - mount A-P on the next free bank and start that task", 10
         defm "  cpm path [n] - mount that directory, . is here and .. is the parent", 10
         defm "  cpm n - enter bank n with its saved drives", 10
-        defm "  format yes - cold-format SD as MBR FAT32", 10
-        defm "  mkcpm name - make CP/M drive tree name/A-P", 10
-        defm "  flash name [hhhhh] - program a working directory file into the chip", 10
-        defm "  xget name - receive working directory file by XMODEM-128 CRC", 10
         defm "  banks - list each bank as cold, warm, stopped, or running", 10
         defm "  Ctrl-[ - lower warm bank, shell included", 10
         defm "  Ctrl-] - higher warm bank, shell included", 10
         defm "  Ctrl-\\ - detach this CP/M port", 10
-        defm "  halt - print HALT and stop", 10
-        defm "  help - print this listing", 10, 0
+        defm "  rmb n - clear task n", 10, 0
 s_led:
         defm "Hardware:", 10
-        defm "  LED on - shell, off in a bank, slow read, fast write", 10, 0
+        defm "  LED on - shell, off - bank, slow - disk read, fast - disk write", 10, 0
 s_prompt:
         defm 10, "> ", 0
 s_back:
@@ -941,8 +944,8 @@ ph_bad:
         or a
         ret
 
-; do_help. help command. Prints the commands, the machine line, the
-; copyright line, and the LED line. Call. Shell. Return. Printed.
+; do_help. help command. Prints the command groups, the machine line,
+; the copyright line, and the LED line. Call. Shell. Return. Printed.
 do_help:
         ld hl, s_help_head
         call put_str
