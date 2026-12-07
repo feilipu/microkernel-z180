@@ -74,7 +74,7 @@ if [ -s "$BUILD/size.err" ]; then
     exit 1
 fi
 python3 "$REPO/tools/bank_org.py" --profile system "$BUILD/size.map" "$BUILD/bank.inc"
-printf 'defc HOST_BUILD = 1\n' > "$BUILD/host.inc"
+printf 'defc HOST_BUILD = 1\ndefc PRODUCT = 0\n' > "$BUILD/host.inc"
 python3 "$REPO/tools/z88dk_link.py" --set drives --here "$KERNEL" --build "$BUILD" \
     --stem system -I"$CPM" -I"$DISK" \
     --ceiling-file "$BUILD/bank.inc" --ceiling-minus 0x800 \

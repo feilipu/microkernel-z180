@@ -71,7 +71,7 @@ io_idle_w:
         and CNTR_TE | CNTR_RE
         jr z, io_hit
         djnz io_idle_w
-        jr io_miss
+        jr sd_miss
 
 ; io_te. Transmit poll. TE clear.
 io_te:
@@ -82,7 +82,7 @@ io_te_w:
         and CNTR_TE
         jr z, io_hit
         djnz io_te_w
-        jr io_miss
+        jr sd_miss
 
 ; io_re. Receive poll. RE clear.
 io_re:
@@ -94,8 +94,8 @@ io_re_w:
         jr z, io_hit
         djnz io_re_w
 
-; io_miss. Timeout. NZ, carry clear.
-io_miss:
+; sd_miss. Timeout. NZ, carry clear.
+sd_miss:
         pop bc
         or 1
         ret

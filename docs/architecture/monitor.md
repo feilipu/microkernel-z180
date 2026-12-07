@@ -10,7 +10,7 @@ Three images are easy to mix up.
 | Socket pack | `build/images/monitor/sc131-yash.bin`, 524288 bytes. `src/monitor/pack.py` builds it. | Do not burn this pack unless a socket burn was asked for. |
 | Smoke file | `rom/sc131.bin`. The layout is `docs/rom/rom-layout.md`. | It halts. It is not this shell. |
 
-The nucleus image `system.bin` frames three fixed clients and a placeholder shell in the spare bank (`BBR` `0xC0`).
+The proof image `system.bin` frames three fixed clients and a placeholder shell in the spare bank (`BBR` `0xC0`). The product image does not. Its shell client uses `BBR` `0x80`.
 The yash loop, banks 1 to 7, the Ctrl keys, `cpm`, `rmb`, and console detach live in the monitor image and in the bank-switch proof.
 Compute and disk work continue while a task is not blocked.
 This nucleus has no detach primitive.
@@ -34,11 +34,23 @@ The script in this tree is `tools/rc-screen`. The screen config beside it is `to
 
 The part name for minipro 0.7.4 is `SST39SF040`. `SST39SF040@DIP32` is not in that database. Read the identifier before a socket erase. `0xBFB7` is this flash. A socket file must be 524288 bytes. In-situ `flash` uses the 64 KB shell and does not erase sector 0.
 
-## Banks
+## Product placement
+
+The product map is in `docs/architecture/targets.md`. The kernel has no RAM bank. The shell client uses `BBR` `0x80`. Seven CP/M clients use `BBR` `0x90` through `0xF0`. Bank 7 is `BBR` `0xF0`.
+
+The microkernel lives in common RAM. The shell bank holds the shell, the disk task, the disk buffer, and the serial buffers. Boot copies the ROM window into that bank. The kernel restarts the shell if that task fails.
+
+The linked product common tail is `0xFF2C`. The shell client runs from `0x43B4` to `0x4959`. `cpm` starts a print client. It does not start the CCP. `xget` is in the shell client. The host check does not call it.
+
+`flash` jumps to `0x0003` in the boot ROM. Cold boot does not enter that address. The product disk thread does not mount the card.
+
+The table below is the yash file. It is not the product map.
+
+## Yash file banks
 
 `CBAR` is `0xF0`. Logical `0x0000`–`0xEFFF` is the `BBR` bank. Logical `0xF000`–`0xFFFF` is common (`CBR` `0xF0`).
 
-`BBR` `0xF0` aliases that common page. It is not a CP/M bank.
+In this file, `BBR` `0xF0` is not a client bank. The product map assigns that value to CP/M bank 7.
 
 | Number | `BBR` | Use |
 | --- | --- | --- |
@@ -546,7 +558,25 @@ A copy of 65536 bytes uses 65536 free bytes.
 `cpm /SYS 1` starts bank 1.
 `exit` leaves that bank stopped on `/SYS`.
 `rmb 1` leaves it cold on `/SYS`.
-This chip runs the shell file and does not run the nucleus image.
+
+The chip seated later on 7 December 2026 runs the kernel file.
+The flash printed `Programmed 32768 bytes`.
+Sector 0 matched.
+The command did not print `sector 0 kept`.
+
+The monitor task printed its priority lines.
+`cpm 0` printed `client 0` and returned to the prompt.
+A second `cpm 0` printed `busy`.
+`rmb 0` printed `deleted`.
+`banks` then showed client A cold.
+The disk thread does not mount the card.
+This image has no `xget` command and no `flash` command.
+`cpm` does not load CP/M into banks 1 to 7.
+
+The product file links the program loop in common RAM.
+The common tail is `0xFF4E`.
+The stage bank is `0xD0`.
+The monitor command does not call that loop.
 
 ![Sectors in the 64 KB shell file](../diagrams/flash-sectors.svg)
 

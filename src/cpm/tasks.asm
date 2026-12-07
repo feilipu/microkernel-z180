@@ -1222,7 +1222,11 @@ bdos_call:
 shell_bind:
         ld hl, shell_task
         ld (frame_pc), hl
+        IF PRODUCT
+        ld c, BBR_SHELL
+        ELSE
         ld c, BBR_SPARE
+        ENDIF
         ld hl, CCP_ORG
         ld de, TCB_SHELL
         call build_frame
@@ -1253,6 +1257,12 @@ shell_svc:
         jp z, sys_shell
         cp FN_RELEASE
         jp z, sys_release
+        IF PRODUCT
+        cp FN_LOOK
+        jp z, sys_look
+        cp FN_CLEAR
+        jp z, sys_clear
+        ENDIF
         jp fail_svc
 
 ; sys_client. Create one client task. The monitor is the only caller.
@@ -1265,6 +1275,31 @@ sys_client:
         sbc hl, de
         jp nz, fail_svc
         ld a, (svc_arg)
+        IF PRODUCT
+        cp CLIENT_N
+        jp nc, fail_svc
+        ld e, a
+        ld d, 0
+        ld hl, cl_pc_tab
+        add hl, de
+        add hl, de
+        ld a, (hl)
+        inc hl
+        ld h, (hl)
+        ld l, a
+        ld (frame_pc), hl
+        ld hl, cl_bbr_tab
+        add hl, de
+        ld c, (hl)
+        ld hl, cl_tcb_tab
+        add hl, de
+        add hl, de
+        ld a, (hl)
+        inc hl
+        ld d, (hl)
+        ld e, a
+        jr client_new
+        ELSE
         or a
         jr z, client_a
         cp 1
@@ -1289,13 +1324,31 @@ client_b:
         ld (frame_pc), hl
         ld c, BBR_B
         ld de, TCB_B
+        ENDIF
+
 client_new:
+        IF PRODUCT
+        push de
+        call client_held
+        pop de
+        jp nz, client_busy
+        ENDIF
         ld hl, TCB_ITEM + ITEM_LIST
         add hl, de
-        ld a, (hl+)
+        ld a, (hl)
+        inc hl
         or (hl)
+        IF PRODUCT
+        jp nz, client_busy
+        ELSE
         jp nz, fail_svc
+        ENDIF
         di
+        IF PRODUCT
+        push bc
+        call client_load
+        pop bc
+        ENDIF
         ld hl, CCP_ORG
         call build_frame
         ld hl, (frame_tcb)
@@ -1325,6 +1378,9 @@ client_link:
         pop ix
         ld de, (frame_tcb)
         call insert_end
+        IF PRODUCT
+        call client_mark
+        ENDIF
         xor a
         jp return_a
 
@@ -1373,6 +1429,10 @@ sys_release:
         or a
         sbc hl, de
         jp nz, fail_svc
+        IF PRODUCT
+        ld a, 1
+        ld (SHELL_WAIT), a
+        ENDIF
         ld a, 1
         ld (SHELL_RAN), a
         call mark_blocked
@@ -1389,12 +1449,320 @@ sys_release:
 
 ; shell_task. Monitor task in the spare bank. Highest task priority.
 ; Hardware interrupts stay above it. Boot inserts this task ready.
-; The first three calls are the cpm create for banks A, B, and C.
-; The task then blocks. The rmb command is the clear.
-; A connected serial task can take it. FN_RELEASE returns to that task.
-; The yash command loop is the program this task runs once that loop
-; is linked here.
+; The product body reads the console through FN_CONIN, so a blocked
+; monitor lets the disk server and a client run. cpm creates one
+; client and FN_RELEASE blocks this task until that client stops.
+; rmb clears the client. The proof body creates the three proof
+; clients and then blocks on FN_RELEASE.
 ; Call. Framed at boot and inserted. Return. Never returns.
+        IF PRODUCT
+
+; shell_load. Copy the shell into bank 0x80. Call. BBR is 0.
+; Return. Copied. Clobber. AF, HL.
+shell_load:
+        xor a
+        ld (dma_src_bbr), a
+        ld a, BBR_SHELL
+        ld (dma_dst_bbr), a
+        ld hl, shell_task
+        ld (dma_src), hl
+        ld (dma_dst), hl
+        ld hl, shell_end - shell_task
+        ld (dma_len), hl
+        jp dma_span
+
+; shell_task. The product monitor is the yash command loop.
+; That entry is shell_task in src/monitor/monitor.asm.
+
+; sh_client_a. Clients 0 through 6. Each prints one line and stops.
+; The bytes from sh_client_a to sh_client_end are copied into the bank.
+sh_client_a:
+        ld hl, cl_m0
+        jp cl_run
+
+sh_client_b:
+        ld hl, cl_m1
+        jp cl_run
+
+sh_client_c:
+        ld hl, cl_m2
+        jp cl_run
+
+sh_client_d:
+        ld hl, cl_m3
+        jp cl_run
+
+sh_client_e:
+        ld hl, cl_m4
+        jp cl_run
+
+sh_client_f:
+        ld hl, cl_m5
+        jp cl_run
+
+sh_client_g:
+        ld hl, cl_m6
+
+cl_run:
+        call cl_puts
+        ld c, FN_KILL
+        call syscall
+        jr cl_run
+
+cl_puts:
+        ld a, (hl)
+        or a
+        ret z
+        push hl
+        ld e, a
+        ld b, 0
+        ld c, FN_CONOUT
+        call syscall
+        pop hl
+        inc hl
+        jr cl_puts
+
+cl_m0:
+        defm "client 0", 10, 0
+cl_m1:
+        defm "client 1", 10, 0
+cl_m2:
+        defm "client 2", 10, 0
+cl_m3:
+        defm "client 3", 10, 0
+cl_m4:
+        defm "client 4", 10, 0
+cl_m5:
+        defm "client 5", 10, 0
+cl_m6:
+        defm "client 6", 10, 0
+
+sh_client_end:
+
+
+; client_load. Copy the print client and the CP/M image into bank C.
+; The task stack is built after this copy, so the frame overwrites
+; the top of the image at CCP_ORG. The task PC stays the print client.
+; Call. C holds the destination BBR. BBR is 0. Return. Copied.
+; Clobber. AF, HL.
+client_load:
+        ld a, c
+        ld (dma_dst_bbr), a
+        xor a
+        ld (dma_src_bbr), a
+        ld hl, sh_client_a
+        ld (dma_src), hl
+        ld (dma_dst), hl
+        ld hl, sh_client_end - sh_client_a
+        ld (dma_len), hl
+        call dma_span
+        ld a, CPM_SRC_BBR
+        ld (dma_src_bbr), a
+        ld hl, 0
+        ld (dma_src), hl
+        ld hl, CPM_DST
+        ld (dma_dst), hl
+        ld hl, CPM_LEN
+        ld (dma_len), hl
+        jp dma_span
+
+cl_pc_tab:
+        defw sh_client_a
+        defw sh_client_b
+        defw sh_client_c
+        defw sh_client_d
+        defw sh_client_e
+        defw sh_client_f
+        defw sh_client_g
+
+cl_bbr_tab:
+        defb BBR_A
+        defb BBR_B
+        defb BBR_C
+        defb BBR_D
+        defb BBR_E
+        defb BBR_F
+        defb BBR_G
+
+cl_tcb_tab:
+        defw TCB_A
+        defw TCB_B
+        defw TCB_C
+        defw TCB_D
+        defw TCB_E
+        defw TCB_F
+        defw TCB_G
+
+; client_held. Read the have byte for svc_arg. Call. svc_arg is
+; 0 through 6. Return. NZ when that client exists. Clobber. AF, DE, HL.
+client_held:
+        ld hl, CLIENT_HAVE
+        ld a, (svc_arg)
+        ld e, a
+        ld d, 0
+        add hl, de
+        ld a, (hl)
+        or a
+        ret
+
+; client_mark. Record that svc_arg now exists. Call. svc_arg is
+; 0 through 6. Return. Marked. Clobber. AF, DE, HL.
+client_mark:
+        ld hl, CLIENT_HAVE
+        ld a, (svc_arg)
+        ld e, a
+        ld d, 0
+        add hl, de
+        ld (hl), 1
+        ret
+
+; client_busy. A second create of a live client. Call. None.
+; Return. Never. Resumes the monitor with A = 0xFF.
+client_busy:
+        ld a, 0xFF
+        jp return_a
+
+; client_tcb. TCB address for client svc_arg. Call. svc_arg is
+; 0 through 6. Return. HL holds that TCB. Clobber. AF, DE, HL.
+client_tcb:
+        ld a, (svc_arg)
+        ld hl, cl_tcb_tab
+        ld e, a
+        ld d, 0
+        add hl, de
+        add hl, de
+        ld a, (hl)
+        inc hl
+        ld h, (hl)
+        ld l, a
+        ret
+
+; look_tcb. TCB address for FN_LOOK. Call. svc_arg is 0 through 9.
+; Return. HL holds that TCB. Clobber. AF, DE, HL.
+look_tcb:
+        ld a, (svc_arg)
+        ld hl, look_tab
+        ld e, a
+        ld d, 0
+        add hl, de
+        add hl, de
+        ld a, (hl)
+        inc hl
+        ld h, (hl)
+        ld l, a
+        ret
+
+look_tab:
+        defw TCB_DISK
+        defw TCB_A
+        defw TCB_B
+        defw TCB_C
+        defw TCB_D
+        defw TCB_E
+        defw TCB_F
+        defw TCB_G
+        defw TCB_IDLE
+        defw TCB_SHELL
+
+; sys_look. Report one task state. The monitor is the only caller.
+; Call. System bank mapped. Return. A holds the state, or 0xFF.
+sys_look:
+        ld hl, (pxCurrentTCB)
+        ld de, TCB_SHELL
+        or a
+        sbc hl, de
+        jp nz, fail_svc
+        ld a, (svc_arg)
+        cp 10
+        jp nc, look_none
+        or a
+        jr z, look_live
+        cp 8
+        jr nc, look_live
+        dec a
+        ld e, a
+        ld d, 0
+        ld hl, CLIENT_HAVE
+        add hl, de
+        ld a, (hl)
+        or a
+        jr z, look_none
+look_live:
+        call look_tcb
+        ld de, TCB_STATE
+        add hl, de
+        ld a, (hl)
+        jp return_a
+look_none:
+        ld a, 0xFF
+        jp return_a
+
+; sys_clear. Unlink one client and forget it. The monitor is the
+; only caller. mark_blocked is not used. It follows pxCurrentTCB,
+; and the caller here is the monitor. Call. System bank mapped.
+; Return. A = 0, or A = 0xFF when the client was not created.
+sys_clear:
+        ld hl, (pxCurrentTCB)
+        ld de, TCB_SHELL
+        or a
+        sbc hl, de
+        jp nz, fail_svc
+        ld a, (svc_arg)
+        cp CLIENT_N
+        jp nc, clear_none
+        call client_held
+        jr z, clear_none
+        ld hl, CLIENT_HAVE
+        ld a, (svc_arg)
+        ld e, a
+        ld d, 0
+        add hl, de
+        ld (hl), 0
+        call client_tcb
+        push hl
+        ld de, (PORT_TASK0)
+        or a
+        sbc hl, de
+        jr nz, clear_not0
+        ld hl, 0
+        ld (PORT_TASK0), hl
+clear_not0:
+        pop hl
+        push hl
+        ld de, (PORT_TASK1)
+        or a
+        sbc hl, de
+        jr nz, clear_not1
+        ld hl, 0
+        ld (PORT_TASK1), hl
+clear_not1:
+        pop hl
+        push hl
+        pop ix
+        push hl
+        di
+        call detach_chains
+        pop hl
+        ld de, TCB_STATE
+        add hl, de
+        ld (hl), STATE_BLOCKED
+        ld de, TCB_ITEM - TCB_STATE
+        add hl, de
+        push hl
+        pop ix
+        ld a, (ix+ITEM_LIST)
+        or (ix+ITEM_LIST+1)
+        jr z, clear_done
+        call list_remove
+clear_done:
+        ei
+        xor a
+        jp return_a
+clear_none:
+        ld a, 0xFF
+        jp return_a
+
+        ELSE
 shell_task:
         ld c, FN_CLIENT
         ld e, 0
@@ -1409,6 +1777,7 @@ shell_wait:
         ld c, FN_RELEASE
         call syscall
         jr shell_wait
+        ENDIF
 
 ; yield. Yield the CPU. Issues FN_YIELD and returns on resume.
 ; Call. Any task. Return. Resumed. Clobber. AF, BC.

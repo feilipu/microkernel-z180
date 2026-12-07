@@ -119,6 +119,7 @@ def parse_args():
     parser.add_argument("--ceiling-minus", default="0")
     parser.add_argument("--common-head", default="0xF380")
     parser.add_argument("--ring-base", default=None)
+    parser.add_argument("--bank-origin", default="0x400")
     parser.add_argument("--z80asm", default="z88dk-z80asm")
     parser.add_argument(
         "-I",
@@ -205,7 +206,7 @@ def sections_from(build, stem):
     return section_image.sections_of(records)
 
 
-def check_layout(sections, ceiling, ccp, common_head, ring_base):
+def check_layout(sections, ceiling, ccp, common_head, ring_base, bank_origin):
     allowed = set(OURS) | set(PACKED)
     for name, info in sections.items():
         if info["size"] == 0 and name in PACKED:
@@ -224,7 +225,7 @@ def check_layout(sections, ceiling, ccp, common_head, ring_base):
     if bss is None or bss["head"] != 0x200 or bss["tail"] != 0x400:
         raise SystemExit(f"bss_bank0 is {bss}")
     bank = sections.get("code_bank0")
-    if bank is None or bank["head"] != 0x400 or bank["size"] == 0:
+    if bank is None or bank["head"] != bank_origin or bank["size"] == 0:
         raise SystemExit(f"code_bank0 is {bank}")
     cursor = bank["tail"]
     for name in PACKED:
@@ -310,7 +311,8 @@ def main():
         )
     common_head = parse_int(args.common_head)
     ring_base = None if args.ring_base is None else parse_int(args.ring_base)
-    check_layout(second, ceiling, ccp, common_head, ring_base)
+    bank_origin = parse_int(args.bank_origin)
+    check_layout(second, ceiling, ccp, common_head, ring_base, bank_origin)
     rings = dict(RINGS)
     if ring_base is not None:
         rings = {
@@ -322,7 +324,7 @@ def main():
     ats = [
         ("code_reset", 0),
         ("bss_bank0", 0x200),
-        ("code_bank0", 0x400),
+        ("code_bank0", bank_origin),
         *rings.items(),
         ("code_common", common_head),
         ("data_canary", 0xFF5D),

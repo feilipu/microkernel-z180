@@ -77,6 +77,9 @@ rom_go:
 ; at boot. Return. Never returns.
 disk_thread:
         call disk_clear
+        IF PRODUCT
+        jp disk_loop
+        ENDIF
         call fat_mount
         jp nc, disk_mount_bad
         ld a, (_cpm_fat_vol)

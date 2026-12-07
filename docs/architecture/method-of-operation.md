@@ -33,12 +33,66 @@ The shell image programs this same reload.
 | 1 | Client | CP/M tasks. Round-robin stays inside this list. |
 | 0 | Idle | Idle executes `HALT`. |
 
+## Product banks
+
+The product map is the design table in `docs/architecture/targets.md`. The kernel has no RAM bank. SRAM holds the shell client and seven CP/M clients.
+
+| Bank | `BBR` | Role |
+| --- | --- | --- |
+| 0 | `0x80` | Shell client. Boot loads it from flash. |
+| 1 | `0x90` | CP/M client. |
+| 2 | `0xA0` | CP/M client. |
+| 3 | `0xB0` | CP/M client. |
+| 4 | `0xC0` | CP/M client. |
+| 5 | `0xD0` | CP/M client. |
+| 6 | `0xE0` | CP/M client. |
+| 7 | `0xF0` | CP/M client. Window ends at `0xFEFFF`. |
+
+The microkernel lives in common RAM. It has no RAM bank. The shell is a client. The kernel restarts that task if it fails. Kernel code in the shell bank is a leak. Other clients cannot fetch it without a bank switch.
+
+The shell bank holds the shell program. It also holds the 512-byte disk buffer and the serial buffers. Those are service buffers. They are not kernel code. Boot copies the disk server into that bank. A client calls the disk through the common syscall.
+
+Common RAM keeps the switch, the interrupt code, the ready lists, and the TCBs. The proof image still keeps those lists in the system bank. The product image moves them into common.
+
+The product image follows that table. Boot loads the shell client from flash into `BBR` `0x80`. It leaves banks `0x90` through `0xF0` empty. `cpm` copies one client into the asked bank. The kernel stays in common RAM. It has no RAM bank.
+
+The CCP, the BDOS, and the BIOS extensions stay in ROM at `0x20000`. `cpm` DMA-copies `0x0F7E` bytes to logical `0xE000`. The task PC stays the print client at `0x4675`. The stack frame at `0xE91D` overwrites the top of that copy. This image has no BIOS gate. CP/M programs do not run.
+
+The product disk thread does not mount the card. Boot copies the ROM window into the shell bank. The disk task and the idle task run in that bank. A frame built in flash returns to address 0.
+
+`disk_clear` zeros the FAT work area in that bank. `reap_tab` is at `0x3756`. A store with `BBR` 0 hits the ROM copy. That store does not change the RAM copy.
+
 `nu_decision` walks `READY3` down to `READY0`.
 The first list with a non-zero count runs.
 `select_next` advances `LIST_INDEX` by one owner.
 The index wraps when the next pointer is the end marker.
 That marker value is `0xFFFF`.
 A blocked task leaves its list, and a wake inserts it at the tail.
+
+The product ready lists and TCBs sit in common RAM.
+
+| List or TCB | Address | Bank |
+| --- | --- | --- |
+| `READY0` | `0xFE2F` | Common. |
+| `READY1` | `0xFE39` | Common. |
+| `READY2` | `0xFE43` | Common. |
+| `READY3` | `0xFE4D` | Common. The shell is inserted here. |
+| Disk | `0xFE57` | `0x80`. Stack at `0xE11D`. |
+| A | `0xFE69` | `0x90`. ASCI0 is bound here. |
+| B | `0xFE7B` | `0xA0`. ASCI1 is bound here. |
+| C | `0xFE8D` | `0xB0`. |
+| D | `0xFE9F` | `0xC0`. |
+| E | `0xFEB1` | `0xD0`. |
+| F | `0xFEC3` | `0xE0`. |
+| G | `0xFED5` | `0xF0`. |
+| Idle | `0xFEE7` | `0x80`. Stack at `0xE51D`. |
+| Shell | `0xFEF9` | `0x80`. Stack at `0xE91D`. |
+
+`q_count` is `0xFF12`. `q_head` is `0xFF13`. `q_tail` is `0xFF14`. `q_waiters` is 4 bytes at `0xFF15`.
+
+`disk_waiter` is 2 bytes at `0xFF19`. `CLIENT_HAVE` is 7 bytes at `0xFF25`. `common_code_end` is `0xFF2C`. The canary is `0xFF5D`.
+
+The addresses below are the proof image. That image has three client banks. Its shell uses spare `BBR` `0xC0`.
 
 Each ready list is `LIST_SIZE` 10 bytes.
 `KDATA` is `0x0200`.
@@ -123,6 +177,8 @@ The storage-disk proof uses the same two counts.
 
 ## 1. Address space
 
+The ranges in this section are the proof image. The product map is under Product banks.
+
 `CBAR = 0xF0` splits the 64 KB logical space into two pieces (`src/kernel/system.asm:26–34`, `src/kernel/z180.inc:40–42`):
 
 | Logical range | What selects it | What lives there |
@@ -167,7 +223,7 @@ The kernel stack grows down from `0xFFDE` and is 128 bytes (`src/kernel/z180.inc
 
 A task stack lives in the bank window, so its saved SP is below `0xF000`. The entry path rejects a stack that has climbed into common (`src/kernel/nucleus.asm:132–133`).
 
-Two writes of `BBR` switch banks. Both are in the nucleus. `task_bbr_system` maps `BANK_0` and the next instruction loads the kernel SP. `task_bbr_task` maps the task and the next instruction is `ld sp, hl`. Kernel-mode entry does neither write.
+Two scheduler writes of `BBR` switch banks. Both are in the nucleus. `task_bbr_system` maps `BANK_0` and the next instruction loads the kernel SP. `task_bbr_task` maps the task and the next instruction is `ld sp, hl`. Kernel-mode entry does neither scheduler write. The product serve path maps the shell bank before an ASCI ring access. It restores the previous bank on return. A product kill maps ROM only for the bank-window call.
 
 ![The two BBR writes, each followed by a load of SP](../diagrams/bank-switch.svg)
 
@@ -212,9 +268,9 @@ The cycle-steal DMA primitive that a warm boot uses is `tests/io/personality/ima
 
 ## 3. Task life cycle
 
-A thread is a TCB plus a register image on a stack in its bank. The TCB fields are SP, BBR, I, priority, state, a one-byte syscall result flag, the result byte, and a list item (`src/kernel/z180.inc`). State is `READY` (0) or `BLOCKED` (1). TCBs sit at fixed addresses in the system bank: disk, A, B, C, idle, and the shell. `pxCurrentTCB` in common memory points at the running one.
+A thread is a TCB plus a register image on a stack in its bank. The TCB fields are SP, BBR, I, priority, state, a one-byte syscall result flag, the result byte, and a list item (`src/kernel/z180.inc`). State is `READY` (0) or `BLOCKED` (1). In the proof image the TCBs sit in the system bank: disk, A, B, C, idle, and the shell. In the product image they sit in common RAM, and the clients are A through G. `pxCurrentTCB` in common memory points at the running one.
 
-Boot inserts the monitor ready, with the disk server and idle. The placeholder shell creates banks A, B, and C with `FN_CLIENT`, then blocks. A task bound to a serial port may call `FN_SHELL`. That call blocks the caller and readies the monitor. `FN_RELEASE` blocks the monitor, stores `SHELL_RAN`, and readies that caller.
+Boot inserts the monitor ready, with the disk server and idle. The proof shell creates banks A, B, and C with `FN_CLIENT`, then blocks. The product shell leaves seven client banks empty until `cpm`. A task bound to a serial port may call `FN_SHELL`. That call blocks the caller and readies the monitor. `FN_RELEASE` blocks the monitor, stores `SHELL_RAN`, and readies that caller.
 
 A second `FN_SHELL` while one take is current returns `0xFF`. The first taker stays blocked. `FN_RELEASE` clears `SHELL_FROM`. A kill of the monitor wakes that taker and clears `SHELL_FROM`. A kill of the taker clears `SHELL_FROM` and does not wake it.
 

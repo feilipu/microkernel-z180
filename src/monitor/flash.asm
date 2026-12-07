@@ -55,9 +55,14 @@ fl_map:
         out0 (BBR), a
         ret
 
-; Bank 0. The chip is not selected in the bank window.
+; Home bank. The shell home is 0. The kernel home is the monitor bank.
+; A zero home stays one byte, so the shell common tail does not move.
 fl_unmap:
+        IF FL_HOME_BBR
+        ld a, FL_HOME_BBR
+        ELSE
         xor a
+        ENDIF
         out0 (BBR), a
         ret
 
@@ -438,7 +443,11 @@ fc_msg:
 fc_noram:
         ld hl, s_fcram
         call fc_str
+        IF FL_HOME_BBR
+        ld a, FL_HOME_BBR
+        ELSE
         xor a
+        ENDIF
         out0 (BBR), a
         ei
         jp mon_prompt
@@ -491,18 +500,23 @@ fc_inc4:
         inc (hl)
         ret
 
-; A is the SRAM byte at fl_i. BBR is 0 on return. Caller is DI.
+; A is the SRAM byte at fl_i. BBR is the home bank on return. Caller is DI.
 fc_sram:
         call fc_page
         ld a, (bc)
         push af
+        IF FL_HOME_BBR
+        ld a, FL_HOME_BBR
+        ELSE
         xor a
+        ENDIF
         out0 (BBR), a
         pop af
         ret
 
 ; Map fl_i. BC is the logical address. HL is the index.
-; BBR stays on that SRAM page. The caller restores BBR 0.
+; BBR stays on that SRAM page. The caller restores the home bank.
+; STAGE_BBR is 0x80 in the shell. The kernel nucleus owns 0x80.
 fc_page:
         ld hl, (fl_i)
         ld a, h
@@ -511,7 +525,7 @@ fc_page:
         rrca
         rrca
         and 0x0F
-        add a, 0x80
+        add a, STAGE_BBR
         out0 (BBR), a
         ld a, h
         and 0x0F
@@ -519,8 +533,8 @@ fc_page:
         ld c, l
         ret
 
-; Store A at fl_i and advance. BBR is 0 on return, so the shell
-; fetch after the return still comes from flash. Call before any erase.
+; Store A at fl_i and advance. BBR is the home bank on return, so the
+; next fetch comes from the caller. Call before any erase.
 fc_store:
         ld (fl_byte), a
         ld a, i
@@ -531,7 +545,11 @@ fc_store:
         ld (bc), a
         inc hl
         ld (fl_i), hl
+        IF FL_HOME_BBR
+        ld a, FL_HOME_BBR
+        ELSE
         xor a
+        ENDIF
         out0 (BBR), a
         pop af
         jp po, fcs_off
@@ -539,7 +557,7 @@ fc_store:
 fcs_off:
         ret
 
-; Read fl_addr into fl_data. Leaves BBR 0 and interrupts off.
+; Read fl_addr into fl_data. Leaves the home bank and interrupts off.
 fc_flash:
         call fl_map
         ld a, (hl)

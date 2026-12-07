@@ -31,10 +31,12 @@
 ; (ld a,0x7F / inc a sets overflow, which the restore reads as
 ; interrupts enabled).
 ;
-; Two scheduler writes of BBR, and no others in this file:
+; Two scheduler writes of BBR:
 ;   task_bbr_system  maps BANK_0. The next instruction loads the kernel SP.
 ;   task_bbr_task    maps the task. The next instruction is ld sp, hl.
-; Kernel-mode has neither write. The ASCI top half does not touch a TCB.
+; Kernel-mode has neither scheduler write. The ASCI top half does not
+; touch a TCB. Product shell_svc and reap_add map ROM. Product serve
+; maps the shell bank for the ASCI rings, then restores the prior bank.
 
 ; entry_start. Start of the nucleus code region. The map spans
 ; entry_start through entry_code_end; nothing jumps here.
@@ -45,6 +47,16 @@ entry_start:
 ; returns; ends in task_join. Clobber. AF, then the frame path owns all.
 prt0_isr:
         push af
+        IF PRODUCT
+        push hl
+        ld hl, tick_count
+        inc (hl)
+        jr nz, prt_tick_nz
+        inc hl
+        inc (hl)
+prt_tick_nz:
+        pop hl
+        ENDIF
         ld a, SRC_PRT
         jr isr_frame
 
@@ -134,8 +146,10 @@ task_entry:
         in0 a, (BBR)
         ld c, a
 
-; task_bbr_system. Scheduler BBR write 1 of 2. Maps BANK_0 and loads the
-; kernel SP; HL already holds the task SP for the TCB store.
+; task_bbr_system. Scheduler BBR write 1 of 2. Maps the shell bank
+; so a ring store hits the shell serial buffers. Then loads the
+; kernel SP. HL already holds the task SP for the TCB store.
+; Product kernel data is in common. This write is the buffer window.
 ; Call. HL holds the task SP, C holds BBR, DE holds pxCurrentTCB.
 ; Return. SP is STACK_TOP, in_kernel set. Clobber. AF, DE, HL.
 task_bbr_system:
@@ -257,16 +271,39 @@ serve:
         ret
 
 ; serve0. ASCI0 top half. Runs the generated asm_asci0_interrupt body.
+; Product maps the shell bank for the ring bytes, then restores BBR.
+; A kill path maps ROM before this interrupt, and the ring is not in ROM.
 ; Call. C holds SRC_ASCI0, IFF clear. Return. Byte stored, wake set.
 ; Clobber. Whatever the driver body touches (AF, BC, DE, HL).
 serve0:
+        IF PRODUCT
+        in0 a, (BBR)
+        push af
+        ld a, BBR_SYSTEM
+        out0 (BBR), a
+        ENDIF
         call asm_asci0_interrupt
+        IF PRODUCT
+        pop af
+        out0 (BBR), a
+        ENDIF
         ret
 
 ; serve1. ASCI1 top half. Runs the generated asm_asci1_interrupt body.
+; Product maps the shell bank for the ring bytes, then restores BBR.
 ; Call. C holds SRC_ASCI1, IFF clear. Return. Byte stored, wake set.
 serve1:
+        IF PRODUCT
+        in0 a, (BBR)
+        push af
+        ld a, BBR_SYSTEM
+        out0 (BBR), a
+        ENDIF
         call asm_asci1_interrupt
+        IF PRODUCT
+        pop af
+        out0 (BBR), a
+        ENDIF
         ret
 
 ; entry_syscall. Syscall transfer. Restores IL, enables, and falls into
@@ -305,6 +342,10 @@ svc_dispatch:
         jp z, sys_kill
         cp FN_COM
         jp z, sys_com
+        IF PRODUCT
+        xor a
+        out0 (BBR), a
+        ENDIF
         jp shell_svc
 
 ; only_disk. Disk-thread gate. Call. pxCurrentTCB holds the caller.
@@ -365,6 +406,12 @@ sys_kill:
         inc hl
         ld a, (hl)
         di
+        IF PRODUCT
+        push af
+        xor a
+        out0 (BBR), a
+        pop af
+        ENDIF
         call reap_add
         ld hl, (pxCurrentTCB)
         push hl
@@ -397,6 +444,21 @@ kill_shell:
         pop hl
         call wake_ready
 kill_counted:
+        IF PRODUCT
+        ld a, (SHELL_WAIT)
+        or a
+        jr z, kill_com
+        ld hl, (pxCurrentTCB)
+        ld de, TCB_SHELL
+        or a
+        sbc hl, de
+        jr z, kill_com
+        xor a
+        ld (SHELL_WAIT), a
+        ld hl, TCB_SHELL
+        call wake_ready
+kill_com:
+        ENDIF
         ld a, (com_mode)
         or a
         jr z, kill_block
@@ -874,12 +936,16 @@ lfp_done:
         pop hl
         ret
 
+        IF PRODUCT
+        SECTION code_common
+        ELSE
         SECTION code_bank0
+        ENDIF
 
-; Waiter chains live in the system bank. Common memory has no room for
-; them. Dispatch and the decision run with the system bank mapped, so
-; these calls are ordinary calls. A blocked task is already unlinked
-; from its ready list before its ITEM_NEXT becomes the chain link.
+; Waiter chains. The proof image keeps them in the system bank.
+; The product image keeps them in common, with the rest of the kernel.
+; A blocked task is already unlinked from its ready list before its
+; ITEM_NEXT becomes the chain link.
 ; insert_end overwrites that word, so a wake pops the task first.
 
 ; wq_zero_link. End a chain node. Call. IX holds the TCB. Return. Its
@@ -1788,6 +1854,17 @@ spur_kept:
 ; Call. Task bank mapped. Return. HL holds the canary address. Clobber. AF,
 ; DE, HL.
 task_canary_addr:
+        IF PRODUCT
+        ld hl, (pxCurrentTCB)
+        ld de, TCB_DISK
+        or a
+        sbc hl, de
+        jr nz, canary_idle
+        ld hl, DISK_STACK - STACK_BYTES - 1
+        ret
+        ENDIF
+
+canary_idle:
         ld hl, (pxCurrentTCB)
         ld de, TCB_IDLE
         or a

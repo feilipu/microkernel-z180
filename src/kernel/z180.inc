@@ -101,11 +101,34 @@ defc PRIO_DISK          = 2
 ; Monitor task. Highest task priority. Hardware interrupt service
 ; stays above every task. Boot inserts this task ready.
 defc PRIO_SHELL         = 3
+; Proof image. These words sit in the system bank.
+; The product image defines the same names in common RAM.
+IFNDEF PRODUCT
+        defc PRODUCT    = 0
+ENDIF
+        IF PRODUCT
+; Shell client bank. The disk image is copied here. A stack
+; frame in the ROM window does not stick, and resume returns to 0.
+defc BBR_SHELL          = 0x80
+defc BBR_ROM            = 0x00
+; Seven CP/M banks. 0x90 through 0xF0. The shell is not one of them.
+defc BBR_D              = 0xC0
+defc BBR_E              = 0xD0
+defc BBR_F              = 0xE0
+defc BBR_G              = 0xF0
+defc CLIENT_N           = 7
+; CP/M image in the socket file. Page 0x20 is physical 0x20000.
+defc CPM_SRC_BBR        = 0x20
+defc CPM_DST            = 0xE000
+defc CPM_LEN            = 0x0F7E
+        ENDIF
+        IF !PRODUCT
 defc READY0             = KDATA
 defc READY1             = READY0 + LIST_SIZE
 defc READY2             = READY1 + LIST_SIZE
 defc READY3             = READY2 + LIST_SIZE
 defc READY_TOP          = READY0 + (READY_LISTS - 1) * LIST_SIZE
+        ENDIF
 
 defc TCB_SP             = 0
 defc TCB_BBR            = 2
@@ -120,6 +143,7 @@ defc TCB_BYTES          = 18
 defc STATE_READY        = 0
 defc STATE_BLOCKED      = 1
 
+        IF !PRODUCT
 defc TCB_DISK           = 0x0300
 defc TCB_A              = TCB_DISK + TCB_BYTES
 defc TCB_B              = TCB_A + TCB_BYTES
@@ -137,6 +161,7 @@ defc TCB_B_ITEM         = TCB_B + TCB_ITEM
 defc TCB_C_ITEM         = TCB_C + TCB_ITEM
 defc TCB_IDLE_ITEM      = TCB_IDLE + TCB_ITEM
 defc TCB_SHELL_ITEM     = TCB_SHELL + TCB_ITEM
+        ENDIF
 
 defc VEC_PRT0           = 0xE4
 defc VEC_ASCI0          = 0xEE
@@ -171,9 +196,17 @@ defc FN_SHELL           = 12
 ; Monitor only. Block the monitor and ready the task that took it.
 ; A release with no taker only blocks the monitor.
 defc FN_RELEASE         = 13
-; Monitor only. Create one client task. E is 0, 1, or 2 for banks
-; A, B, and C. Bank A binds ASCI0. Bank B binds ASCI1.
+; Monitor only. Create one client task. The proof accepts 0, 1, or 2.
+; The product accepts 0 through 6 for banks 0x90 through 0xF0.
+; Bank A binds ASCI0. Bank B binds ASCI1.
 defc FN_CLIENT          = 14
+; Monitor only. E selects disk, A, B, C, idle, or the monitor.
+; A returns that task's state. A client that has not been created
+; returns 0xFF.
+defc FN_LOOK            = 15
+; Monitor only. E is 0, 1, or 2. Clear that client. A is 0, or
+; 0xFF when that client has not been created.
+defc FN_CLEAR           = 16
 
 defc FRAME_BYTES        = 22
 defc FRAME_A            = 21
@@ -208,11 +241,11 @@ defc PHASE_FLOOD        = 2
 ; Waiters besides the one disk_waiter currently in service.
 defc Q_SLOTS            = 2
 
-; Disk queue and serial waiter lists. System-bank RAM, after the
-; monitor words. The tick maps this bank before the decision walks
-; them. A client bank does not map them. The ISR does not touch
-; them. Ring bytes live in the system bank. The four count bytes and
-; the wake flags stay common. Serve runs after that bank is mapped.
+; Disk queue and serial waiter lists.
+; Proof: system-bank RAM. The tick maps that bank before the walk.
+; Product: the same names are labels in common RAM.
+; Ring bytes stay in the shell bank. Serve maps that bank for the store.
+        IF !PRODUCT
 defc q_count            = SHELL_RAN + 1
 defc q_head             = q_count + 1
 defc q_tail             = q_head + 1
@@ -221,10 +254,14 @@ defc disk_waiter        = q_waiters + (Q_SLOTS * 2)
 ; One chain per port. The head word is zero when nobody is waiting.
 ; A blocked task's ITEM_NEXT is the next waiter. Ready-list insert
 ; uses that word only after the task has left the chain.
-; tx_pend0 and tx_pend1 are that waiter's TCB_RES, not a shared byte.
 defc cq0_head           = disk_waiter + 2
 defc cq1_head           = cq0_head + 2
 defc conin_port         = cq1_head + 2
 defc wait_tx0           = conin_port + 1
 defc wait_tx1           = wait_tx0 + 2
+; SHELL_WAIT is 1 while the monitor is blocked in FN_RELEASE.
+; CLIENT_HAVE is one byte per client. The proof leaves both at zero.
+defc SHELL_WAIT         = wait_tx1 + 2
+defc CLIENT_HAVE        = SHELL_WAIT + 1
+        ENDIF
 defc TCB_LINK           = TCB_ITEM + ITEM_NEXT

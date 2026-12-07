@@ -33,9 +33,15 @@
 ;   0xC000-0xC37F   ASCI ring bytes in the system bank
 ;   0xF000-0xFFFF   nucleus, kernel stack, vectors. Counts stay here.
 
+        INCLUDE "host.inc"
         INCLUDE "z180.inc"
         INCLUDE "bank.inc"
-        INCLUDE "host.inc"
+
+        IF PRODUCT
+; Disk stack in the shell bank. Idle is 0x400 below CCP_ORG.
+; The shell stack is CCP_ORG. 0x800 keeps the three frames apart.
+defc DISK_STACK         = CCP_ORG - 0x800
+        ENDIF
 
         ; The stock preambles are not linked.
         ; docs/upstream/z88dk-additions.md preamble-mmu, preamble-timer,
@@ -101,7 +107,17 @@ copy_ca1:
         defs CODE_ORIGIN - KDATA
 
         SECTION code_bank0
+        IF PRODUCT
+        ORG 0x1000
+; shell_main. Reset stub lands here. The stub is the seated sector 0
+; and its last jump is this address. Bytes through 0x1FFF are the
+; socket payload window. Bank code begins at 0x2000.
+shell_main:
+        jp proof_main
+        defs 0x0FFD, 0
+        ELSE
         ORG CODE_ORIGIN
+        ENDIF
 
         INCLUDE "ramdisk.asm"
         INCLUDE "bdos_disk.inc"
@@ -109,6 +125,9 @@ copy_ca1:
         INCLUDE "page0.asm"
         INCLUDE "spawn.asm"
         INCLUDE "tasks.asm"
+        IF PRODUCT
+        INCLUDE "monitor.asm"
+        ENDIF
 
 ; bank_code_end. End of the bank-window code region marker for the map.
 bank_code_end:
@@ -178,6 +197,7 @@ proof_main:
 ; install_ei. Install enable. Copies run enabled so the host poll can
 ; advance the DMA; a strike is kernel mode and saves no task SP.
 install_ei:
+        IF !PRODUCT
         ei
         ld a, BBR_SYSTEM
         call install_bank
@@ -201,8 +221,26 @@ install_ei:
         ld a, BBR_SPARE
         call install_bank
         call spawn_prove
+        ELSE
+        ; Copy the bank window into the shell bank, then start the
+        ; ports. The copy includes the disk code. ASCI init follows
+        ; so the ring bytes are not overwritten.
+        ld a, BBR_SHELL
+        call install_bank
+        ld a, BBR_SHELL
+        out0 (BBR), a
+        call asm_asci0_init
+        call asm_asci1_init
+        ld a, 0x01
+        out0 (CNTLB1), a
+        di
+        xor a
+        out0 (BBR), a
+        call shell_nmi
+        ENDIF
         di
 
+        IF !PRODUCT
         ld a, BBR_A
         call plant_page0
         ld a, BBR_B
@@ -211,6 +249,7 @@ install_ei:
         call plant_page0
         ld a, BBR_SYSTEM
         out0 (BBR), a
+        ENDIF
         ld sp, STACK_TOP
 
         ld ix, READY0
@@ -224,8 +263,13 @@ install_ei:
 
         ld hl, disk_thread
         ld (frame_pc), hl
+        IF PRODUCT
+        ld c, BBR_SHELL
+        ld hl, DISK_STACK
+        ELSE
         ld c, BBR_SYSTEM
         ld hl, CCP_ORG
+        ENDIF
         ld de, TCB_DISK
         call build_frame
         ld a, PRIO_DISK
@@ -233,7 +277,11 @@ install_ei:
 
         ld hl, idle_task
         ld (frame_pc), hl
+        IF PRODUCT
+        ld c, BBR_SHELL
+        ELSE
         ld c, BBR_SYSTEM
+        ENDIF
         ld hl, CCP_ORG - 0x400
         ld de, TCB_IDLE
         call build_frame
@@ -253,13 +301,19 @@ install_ei:
 ; spare bank and inserts it. Client banks are not tasks yet.
         call shell_bind
 
+        IF HOST_BUILD
         ld a, PHASE_FLOOD
         out (PORT_PHASE), a
+        ENDIF
         ld a, 1
         ld (in_kernel), a
         jp nu_decision
 
+        IF PRODUCT
+        SECTION code_common
+        ELSE
         SECTION code_bank0
+        ENDIF
 
 ; A = destination BBR. Copies the loaded image's bank window.
 ; install_bank. Copy the loaded image's bank window. Programs a
@@ -375,7 +429,11 @@ build_push:
         ld (frame_sp), hl
         ld hl, (frame_ksp)
         ld sp, hl
+        IF PRODUCT
+        xor a
+        ELSE
         ld a, BBR_SYSTEM
+        ENDIF
         out0 (BBR), a
         ld hl, (frame_tcb)
         ld de, (frame_sp)
@@ -392,7 +450,11 @@ build_push:
         ld (hl), a
         ret
 
+        IF PRODUCT
+        SECTION code_common
+        ELSE
         SECTION code_bank0
+        ENDIF
 
 ; idle_task. Idle thread. Halts until the next interrupt; the ready thread
 ; of last resort. Entering halt is the last step of committing to idle.
@@ -462,6 +524,28 @@ dma_wait:
 
         SECTION code_common
 
+        IF PRODUCT
+
+; shell_nmi. Plant retn at 0x0066 in the shell bank. Call. BBR is 0.
+; Return. BBR is 0. Clobber. AF, HL.
+shell_nmi:
+        ld a, BBR_SHELL
+        out0 (BBR), a
+        ld hl, 0x45ED
+        ld (0x0066), hl
+        xor a
+        out0 (BBR), a
+        ret
+
+; flash_enter. Enter the boot ROM burner. Call. From common.
+; Return. Never.
+flash_enter:
+        di
+        xor a
+        out0 (BBR), a
+        jp 0x0003
+        ENDIF
+
 ; proof_done. Proof end. Disables interrupts and halts. The ticks run
 ; stops at this address (-end proof_done). Call. Proof complete.
 ; Return. Never.
@@ -518,6 +602,93 @@ wait_mask:      defb 0
 ; interrupts so the read-modify-write cannot lose a bit; the wait
 ; helper is task-side, in src/cpm/tasks.asm.
 sh_bits:        defb 0
+
+; Product kernel data. Common RAM. The shell bank does not hold this.
+        IF PRODUCT
+READY0:
+        defs LIST_SIZE
+READY1:
+        defs LIST_SIZE
+READY2:
+        defs LIST_SIZE
+READY3:
+READY_TOP:
+        defs LIST_SIZE
+TCB_DISK:
+        defs TCB_ITEM
+TCB_DISK_ITEM:
+        defs TCB_BYTES - TCB_ITEM
+TCB_A:
+        defs TCB_ITEM
+TCB_A_ITEM:
+        defs TCB_BYTES - TCB_ITEM
+TCB_B:
+        defs TCB_ITEM
+TCB_B_ITEM:
+        defs TCB_BYTES - TCB_ITEM
+TCB_C:
+        defs TCB_ITEM
+TCB_C_ITEM:
+        defs TCB_BYTES - TCB_ITEM
+TCB_D:
+        defs TCB_ITEM
+TCB_D_ITEM:
+        defs TCB_BYTES - TCB_ITEM
+TCB_E:
+        defs TCB_ITEM
+TCB_E_ITEM:
+        defs TCB_BYTES - TCB_ITEM
+TCB_F:
+        defs TCB_ITEM
+TCB_F_ITEM:
+        defs TCB_BYTES - TCB_ITEM
+TCB_G:
+        defs TCB_ITEM
+TCB_G_ITEM:
+        defs TCB_BYTES - TCB_ITEM
+TCB_IDLE:
+        defs TCB_ITEM
+TCB_IDLE_ITEM:
+        defs TCB_BYTES - TCB_ITEM
+TCB_SHELL:
+        defs TCB_ITEM
+TCB_SHELL_ITEM:
+        defs TCB_BYTES - TCB_ITEM
+PORT_TASK0:
+        defs 2
+PORT_TASK1:
+        defs 2
+SHELL_FROM:
+        defs 2
+SHELL_RAN:
+        defs 1
+q_count:
+        defs 1
+q_head:
+        defs 1
+q_tail:
+        defs 1
+q_waiters:
+        defs Q_SLOTS * 2
+disk_waiter:
+        defs 2
+cq0_head:
+        defs 2
+cq1_head:
+        defs 2
+conin_port:
+        defs 1
+wait_tx0:
+        defs 2
+wait_tx1:
+        defs 2
+SHELL_WAIT:
+        defs 1
+CLIENT_HAVE:
+        defs 7
+tick_count:
+        defw 0
+        ENDIF
 
 common_code_end:
         SECTION data_canary

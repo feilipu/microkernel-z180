@@ -13,7 +13,7 @@ The wiki holds the same shell pages, with an index and links back to these docum
 
 ## Kernel
 
-These pages describe the preemptive kernel and the host proofs under `tests/`. The shell task uses the spare bank. Do not apply the old shell bank-7 value `0x80` to a client task. The system bank is `BBR` `0x80`.
+These pages describe the preemptive kernel and the host proofs under `tests/`. The product shell client uses `BBR` `0x80`. CP/M clients use `BBR` `0x90` through `0xF0`. The proof image still places its shell in the spare bank at `BBR` `0xC0`.
 
 - `architecture/method-of-operation.md` — boot, task life cycle, syscall, interrupt, and disk for that machine.
 - `architecture/ei-landing.md` — the enable sites in that machine.

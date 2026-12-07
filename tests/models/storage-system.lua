@@ -119,6 +119,8 @@ local flood_i = 0
 local next_flood = nil
 
 local bcr_l, bcr_h = 0, 0
+local sar_l, sar_h, sar_b = 0, 0, 0
+local dar_l, dar_h, dar_b = 0, 0, 0
 local dmode = 0
 local dma_on = false
 local dma_runs = 0
@@ -142,6 +144,24 @@ local com_injected = false
 local tx0 = {}
 local tx1 = {}
 local max_cycles = 0
+
+-- Product shell smoke. Unset during the storage proof, so this block
+-- never injects a key and never prints a console byte for that run.
+local prod_on = os.getenv("MK_PRODUCT_SHELL") == "1"
+local prod_lines = {
+    "help\r",
+    "banks\r",
+    "cpm 0\r",
+    "banks\r",
+    "cpm 0\r",
+    "rmb 0\r",
+    "banks\r",
+}
+local prod_i = 1
+local prod_n = 1
+local prod_wait = true
+local prod_mark = 0
+local prod_next = 0
 
 local mark_cycle = {}
 local mark_delivered = {}
@@ -327,6 +347,34 @@ local function dma_len()
     return n
 end
 
+local function dma_bump(addr, mode)
+    if mode == 0 then
+        return (addr + 1) & 0xFFFFF
+    end
+    if mode == 1 then
+        return (addr - 1) & 0xFFFFF
+    end
+    return addr
+end
+
+-- Ticks cycle-steal writes its private 1 MB. The CPU reads this table.
+-- A channel-0 memory span is copied here when the channel starts.
+local function copy_channel0()
+    local sm = (dmode >> 2) & 3
+    local dm = (dmode >> 4) & 3
+    if sm == 3 or dm == 3 then
+        return
+    end
+    local src = ((sar_b & 15) * 65536) + (sar_h * 256) + sar_l
+    local dst = ((dar_b & 15) * 65536) + (dar_h * 256) + dar_l
+    local n = dma_len()
+    for _ = 1, n do
+        mem[dst] = mem[src] or 0
+        src = dma_bump(src, sm)
+        dst = dma_bump(dst, dm)
+    end
+end
+
 -- DWE0 is bit 0x10. A start has that bit clear and DE0 set.
 -- Ticks moves the bytes. This count is the programmed length.
 local function arm_dma(value)
@@ -348,6 +396,7 @@ local function arm_dma(value)
     else
         dma_on = true
     end
+    copy_channel0()
     return n
 end
 
@@ -534,8 +583,11 @@ local function asci_vector(cycles)
     return nil
 end
 
+local cpu_fetch = false
+
 function memory_read(addr, typ, cycles)
     if typ == ticks.MEM_TYPE_INST then
+        cpu_fetch = true
         last_pc = addr & 0xFFFF
     end
     if typ == ticks.MEM_TYPE_PHYSICAL then
@@ -550,7 +602,12 @@ function memory_write(addr, value, typ, cycles)
         mem[addr & 0xFFFFF] = value
         return 0
     end
-    mem[translate(addr & 0xFFFF)] = value
+    local phys = translate(addr & 0xFFFF)
+    -- Product bank 0 is flash. A stack push there does not stick.
+    if prod_on and cpu_fetch and phys < 0x80000 then
+        return 0
+    end
+    mem[phys] = value
     return 0
 end
 
@@ -661,6 +718,12 @@ function io_out(port, value, cycles)
         or off == OFF_BCR0L or off == OFF_BCR0H or off == OFF_DCNTL then
         if off == OFF_BCR0L then bcr_l = value end
         if off == OFF_BCR0H then bcr_h = value end
+        if off == OFF_SAR0L then sar_l = value end
+        if off == OFF_SAR0H then sar_h = value end
+        if off == OFF_SAR0B then sar_b = value end
+        if off == OFF_DAR0L then dar_l = value end
+        if off == OFF_DAR0H then dar_h = value end
+        if off == OFF_DAR0B then dar_b = value end
         return -1
     end
     if off == OFF_DMODE then
@@ -704,7 +767,7 @@ function io_out(port, value, cycles)
     if off == 0x06 then
         capture_tx(tx0, value)
         arm_tdre(0, cycles)
-        if banner_on or frozen then
+        if banner_on or frozen or prod_on then
             local ch = string.char(value)
             io.write(ch)
             if value == 10 then io.flush() end
@@ -792,9 +855,38 @@ function dma_done(channel, cycles)
     end
 end
 
+local function product_keys(cycles)
+    if prod_i > #prod_lines then
+        return
+    end
+    if prod_wait then
+        if #tx0 >= prod_mark + 2 and tx0[#tx0] == 0x20 and tx0[#tx0 - 1] == 0x3E then
+            prod_wait = false
+            prod_n = 1
+            prod_mark = #tx0
+            prod_next = cycles
+        end
+        return
+    end
+    if cycles < prod_next or #fifo0 > 0 then
+        return
+    end
+    local line = prod_lines[prod_i]
+    push_fifo(fifo0, line:byte(prod_n), 0)
+    prod_n = prod_n + 1
+    prod_next = cycles + CHAR0_T
+    if prod_n > #line then
+        prod_i = prod_i + 1
+        prod_wait = true
+    end
+end
+
 function interrupt(cycles)
     if frozen then
         return false
+    end
+    if prod_on then
+        product_keys(cycles)
     end
     service_tx(cycles)
     if hold_suppress then

@@ -29,10 +29,12 @@ HERE := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 REPO := $(abspath $(HERE)/../..)
 BUILD_ROOT ?= $(REPO)/build
 BUILD := $(BUILD_ROOT)/images/system
+PRODUCT_DIR := $(BUILD_ROOT)/images/product
+MON := $(BUILD_ROOT)/images/monitor/monitor.bin
 CPM := $(REPO)/src/cpm
 DISK := $(REPO)/src/disk
 
-.PHONY: all clean check
+.PHONY: all clean check product
 
 all: $(BUILD)/system.bin
 
@@ -50,7 +52,7 @@ $(BUILD)/system.bin: $(HERE)system.asm $(HERE)nucleus.asm $(HERE)z180.inc \
 	python3 $(REPO)/tools/tx_nest.py $(BUILD)
 	( cd $(CPM) && $(Z80ASM) -mz180 -b -m -s -I. -I$(HERE) -I$(BUILD) -O$(BUILD) size.asm )
 	python3 $(REPO)/tools/bank_org.py --profile system $(BUILD)/size.map $(BUILD)/bank.inc
-	printf 'defc HOST_BUILD = 1\n' > $(BUILD)/host.inc
+	printf 'defc HOST_BUILD = 1\ndefc PRODUCT = 0\n' > $(BUILD)/host.inc
 	python3 $(REPO)/tools/z88dk_link.py --set drives --here $(HERE) --build $(BUILD) \
 		--stem system -I$(CPM) -I$(DISK) \
 		--ceiling-file $(BUILD)/bank.inc --ceiling-minus 0x800 \
@@ -59,5 +61,35 @@ $(BUILD)/system.bin: $(HERE)system.asm $(HERE)nucleus.asm $(HERE)z180.inc \
 check: all
 	$(REPO)/tests/storage/system/check.sh
 
+$(MON):
+	$(MAKE) -C $(REPO)/src/monitor
+
+product: $(PRODUCT_DIR)/kern.bin
+
+$(PRODUCT_DIR)/kern.bin: $(HERE)system.asm $(HERE)nucleus.asm $(HERE)z180.inc \
+		$(DISK)/disk.asm $(DISK)/ramdisk.asm \
+		$(CPM)/bdos.asm $(CPM)/tasks.asm $(CPM)/spawn.asm \
+		$(CPM)/size.asm $(CPM)/page0.asm \
+		$(REPO)/tools/adapt/drives_consoles.py $(REPO)/tools/rx_order.py \
+		$(REPO)/tools/tx_nest.py \
+		$(REPO)/tests/fixtures/mkfat_system.py \
+		$(REPO)/tools/bank_org.py $(REPO)/tools/z88dk_link.py $(REPO)/tools/section_image.py \
+		$(REPO)/tools/stitch_sector0.py $(REPO)/src/monitor/flash.asm $(MON)
+	mkdir -p $(PRODUCT_DIR)
+	python3 $(REPO)/tools/adapt/drives_consoles.py $(PRODUCT_DIR)
+	python3 $(REPO)/tools/rx_order.py $(PRODUCT_DIR)
+	python3 $(REPO)/tools/tx_nest.py $(PRODUCT_DIR)
+	( cd $(CPM) && $(Z80ASM) -mz180 -b -m -s -I. -I$(HERE) -I$(PRODUCT_DIR) -O$(PRODUCT_DIR) size.asm )
+	python3 $(REPO)/tools/bank_org.py --profile system $(PRODUCT_DIR)/size.map $(PRODUCT_DIR)/bank.inc
+	printf 'defc HOST_BUILD = 0\ndefc PRODUCT = 1\n' > $(PRODUCT_DIR)/host.inc
+	python3 -c 'import pathlib;p=pathlib.Path("$(MON:.bin=.map)");want=["CPM_PATH","hold_sp","bios_alv","bios_dpb","bd_user","bd_drive","bd_dmaa"];f={};[f.__setitem__(a[0],int(a[2][1:],16)) for a in (ln.split() for ln in p.read_text().splitlines()) if len(a)>=3 and a[0] in want and a[1]=="=" and a[2].startswith("$$")];m=[n for n in want if n not in f];assert not m, "missing "+", ".join(m);pathlib.Path("$(PRODUCT_DIR)/cpm_path.inc").write_text("".join("defc %s = %#06x\n"%(n,f[n]) for n in want))'
+	python3 $(REPO)/tools/z88dk_link.py --set drives --here $(HERE) --build $(PRODUCT_DIR) \
+		--stem system -I$(CPM) -I$(DISK) -I$(REPO)/src -I$(REPO)/src/monitor \
+		--ceiling-file $(PRODUCT_DIR)/bank.inc --ceiling-minus 0x800 \
+		--common-head 0xF000 --ring-base 0xC000 --bank-origin 0x1000
+	cp $(PRODUCT_DIR)/system.bin $(PRODUCT_DIR)/system-raw.bin
+	python3 $(REPO)/tools/stitch_sector0.py $(PRODUCT_DIR)/system.bin $(MON)
+	cp $(PRODUCT_DIR)/system.bin $(PRODUCT_DIR)/kern.bin
+
 clean:
-	rm -rf $(BUILD)
+	rm -rf $(BUILD) $(PRODUCT_DIR)

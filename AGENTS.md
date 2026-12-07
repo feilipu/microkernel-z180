@@ -1,14 +1,28 @@
 # Agent notes
 
-The product is one preemptive kernel. Reset enters that kernel. The monitor is the highest priority task. Hardware interrupt service stays above it. Boot starts with the monitor ready. The cpm command creates a client task. The rmb command clears that task. The banks command names each bank cold, warm, stopped, or running.
+The product is one preemptive kernel. Reset enters that kernel. The monitor is the highest priority task. Hardware interrupt service stays above it. Boot starts with the monitor ready. The cpm command creates a client task. The rmb command clears that task.
 
-The disk task at priority 2 services the disk queue. Each serial port is a queue. The task bound to a port can take the monitor. The shell handlers stay in the system bank. Common memory keeps the switch, the four count bytes, and the wake flags. The ring buffers, the ready lists, and the queues sit in the system bank.
+ROM is 512 KB at physical 0. Fixed code runs from that ROM. Writable data for that code sits in common RAM. ROM holds the CCP, the BDOS, and the BIOS extensions until a cpm command builds a client bank.
+
+The kernel has no RAM bank. The microkernel lives in common RAM. The shell is a client, the first client, and the kernel restarts it if that task fails.
+
+The shell client uses `BBR` `0x80`. Boot copies the ROM window into that bank. The bank holds the shell, the disk task, the disk buffer, and the serial buffers. The nucleus stays in common RAM.
+
+CP/M clients use `BBR` `0x90`, `0xA0`, `0xB0`, `0xC0`, `0xD0`, `0xE0`, and `0xF0`. Bank 7 is `BBR` `0xF0`. Its window ends at physical `0xFEFFF`. Common RAM is physical `0xFF000` to `0xFFFFF`.
+
+Common RAM keeps the switch, the interrupt code, the ready lists, and the TCBs. A kernel routine in the shell bank is a leak. Other clients cannot fetch it without a bank switch. The product common tail is `0xFF2C`. The disk thread is at `0x330C` and `fat_mount` is at `0x5CC8`. Boot copies both into the shell bank.
 
 This nucleus has no detach primitive. Compute and disk work continue. A console-blocked task stays parked until a byte arrives or that task is killed. A second `FN_SHELL` while one take is current returns `0xFF`.
 
 `make check` builds this kernel. The monitor is inserted before the first decision. `FN_SHELL` is the take. `FN_RELEASE` returns to the task that took it. Task A is bound to ASCI0 and takes the monitor at its start. Task B is bound to ASCI1.
 
-The yash command loop in `src/monitor/` is the program that shell task runs. That loop is not linked into `build/images/system/system.bin` yet. `make -C src/monitor` still writes `build/images/monitor/monitor.bin`. Do not burn that file over the kernel, and do not burn the kernel over the chip until the yash loop is the shell task body.
+The plan image is `build/images/plan/socket.bin`. The shell client uses `BBR` `0x80`. `cpm` accepts clients 0 through 6 in banks `0x90` through `0xF0`. The proof image still uses three client banks and spare `BBR` `0xC0`.
+
+On 7 December 2026 the programmer wrote that file to the SST39SF040. The part ID was `0xBFB7`. The verify step reported OK. The board ran that image and cold boot repeated in the burner. The programmer then wrote the rebuilt file and the verify step reported OK. A valid cold reset continues at `0x1000` and `flash` enters `0x0003`.
+
+The board ran that file and it still restarted. `proof_main` enables interrupts. The payload did not select interrupt mode 2. The programmer wrote the mode 2 file and the verify step reported OK. The board ran that file. After the shell prompt, resume returned to address 0.
+
+The disk stack frame was built in flash. Those writes do not stick. The popped address was 0. The programmer wrote the rebuilt file and the verify step reported OK. The board has not run it.
 
 `rom/sc131.bin` is the smoke file. It halts. Do not describe it as the operating image. Do not burn it over the shell.
 
@@ -28,9 +42,11 @@ Inside `src/monitor/ccpimage.asm`, `$` is the offset from `ORG 0xE000`. A pad us
 
 ## Capabilities
 
-The shell keeps seven CP/M 2.2 banks. Bank 0 is `BBR` `0x00` and stays in flash. The shell refuses it. Banks 1 to 6 are `BBR` `0x90` through `0xE0`. Bank 7 is `BBR` `0x80`.
+The lines below describe the yash file. The product map is at the top of this file.
 
-`BBR` `0xF0` aliases common RAM. It is not a CP/M bank.
+The yash file keeps seven CP/M 2.2 banks. Bank 0 is `BBR` `0x00` and stays in flash. The shell refuses it. Banks 1 to 6 are `BBR` `0x90` through `0xE0`. Bank 7 is `BBR` `0x80`.
+
+In that file, `BBR` `0xF0` is not a client bank. The product map assigns `BBR` `0xF0` to CP/M bank 7.
 
 Common RAM is the 4 KB window at `0xF000`. In this shell it ends at `0xFF5B`. The shell prints on both ports. A CP/M bank splits them into TTY and CRT. Each port is 115200 8N2. The clock is 36.864 MHz.
 
@@ -52,7 +68,7 @@ MP/M II wants about 13 KB to 16 KB of common memory. This shell has 4096 bytes. 
 
 The IDE driver is not in this image. Do not format the card in the board unless that was asked for. Do not send `halt`.
 
-In the nucleus console proof, digit 7 is `BBR` `0xF0`. Do not apply that value to shell bank 7.
+In the nucleus console proof, digit 7 is `BBR` `0xF0`. The product map uses that same value for CP/M bank 7.
 
 ## Next
 
