@@ -42,9 +42,9 @@ The product shell does not write `BBR`. `md`, the warm-bank ring, and the guest 
 
 The microkernel lives in common RAM. The shell bank holds the shell, the disk task, the disk buffer, and the serial buffers. Boot copies the ROM window into that bank. The kernel restarts the shell if that task fails.
 
-The linked product common tail is `0xFF3C`. The shell client runs from `0x4D80` to `0x9FE3`. `cpm` starts a print client. It does not start the CCP. `xget` is in the shell client. The host check does not call it.
+The linked product common tail is `0xFF54`. The shell client runs from `0x4E06` to `0xA06C`. `cpm` starts the CCP in the asked bank. `xget` is in the shell client. The host check does not call it.
 
-`flash` jumps to `0x0003` in the boot ROM. Cold boot does not enter that address. The product disk thread does not mount the card.
+`flash` jumps to `0x0003` in the boot ROM. Cold boot does not enter that address. The product disk thread mounts the card on the first request.
 
 The table below is the yash file. It is not the product map.
 

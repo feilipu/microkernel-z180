@@ -107,6 +107,14 @@ disk_loop:
 disk_pulled:
         call disk_reap
         call ctx_pull
+        IF PRODUCT
+        call disk_ensure
+        jr z, disk_ready
+        ld hl, ROM_STATUS_FAIL
+        ld (status), hl
+        jr disk_after
+disk_ready:
+        ENDIF
         call drives_install
         jr nz, disk_no_bank
         ld a, (fn_save)
@@ -465,6 +473,84 @@ bank_index:
 bi_no:
         or a
         ret
+
+        IF PRODUCT
+; disk_ensure. Mount on the first request. A missing card records the
+; failure and returns NZ. A letter fixture that does not match still
+; stops with 'L'. Call. Disk thread. Return. Z mounted, NZ failed.
+; Clobber. AF, BC, DE, HL.
+disk_ensure:
+        ld a, (disk_mounted)
+        cp 1
+        ret z
+        cp 2
+        jr z, de_nz
+        call fat_mount
+        jr nc, de_bad
+        ld a, (_cpm_fat_vol)
+        or a
+        jr z, de_bad
+        call disk_letters
+        ld a, 1
+        ld (disk_mounted), a
+        xor a
+        ret
+de_bad:
+        ld a, 2
+        ld (disk_mounted), a
+de_nz:
+        or 1
+        ret
+
+; drive_publish. Copy a committed shell drive row into this map.
+; An all-zero row is the host proof, which has no card, so the fixture
+; stays. Banks 1 through 4 are rows 0 through 3. Call. cpm_bank set.
+; Return. Published, or left alone. Clobber. AF, BC, DE, HL.
+drive_publish:
+        ld a, (cpm_bank)
+        or a
+        ret z
+        cp 5
+        ret nc
+        dec a
+        add a, a
+        add a, a
+        add a, a
+        add a, a
+        ld e, a
+        ld d, 0
+        ld hl, drive_map
+        add hl, de
+        push hl
+        call dvp_row
+        ld b, 64
+        push hl
+dp_scan:
+        ld a, (hl)
+        or a
+        jr nz, dp_live
+        inc hl
+        djnz dp_scan
+        pop hl
+        pop hl
+        ret
+dp_live:
+        pop hl
+        pop de
+        ld b, 16
+dp_pack:
+        ld a, (hl)
+        ld (de), a
+        inc de
+        inc hl
+        inc hl
+        inc hl
+        inc hl
+        djnz dp_pack
+        ret
+
+disk_mounted:   defb 0
+        ENDIF
 
 ; Launch drive rows. Row 0 is bank A, row 1 bank B, row 2 bank C,
 ; row 3 the spare bank. Banks A and B share A: (cluster 2) and B:

@@ -21,10 +21,9 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 #
-# Product shell slot lifecycle. cpm 1 starts the print client. The client
-# kills itself, banks reports cold, and a later cpm 1 starts it again.
-# rmb 1 clears the slot and another cpm 1 starts it. A second create while
-# the slot is held prints busy and this script rejects that text.
+# Product shell slot lifecycle. cpm 1 starts the CCP in that bank.
+# DIR lists the fixture, exit returns to the shell, banks reports cold,
+# and rmb 1 clears the slot. A later cpm 1 starts the CCP again.
 set -eu
 
 HERE=$(dirname "$(readlink -f "$0")")
@@ -36,18 +35,23 @@ mkdir -p "$PROOF"
 make -C "$REPO/src/kernel" product
 
 FAT="$PROOF/fat16.bin"
-if [ ! -f "$FAT" ]; then
-    dd if=/dev/zero of="$FAT" bs=512 count=2 status=none
-fi
+mkdir -p "$PROOF/cpm-src/A" "$PROOF/cpm-src/B"
+python3 - "$PROOF/cpm-src" << 'PY'
+import pathlib, sys
+src = pathlib.Path(sys.argv[1])
+(src / "A" / "SRC_A.TXT").write_bytes(bytes([0x41]) * 128)
+(src / "B" / "SRC_B.TXT").write_bytes(bytes([0x42]) * 128)
+PY
+python3 "$REPO/tests/fixtures/mkfat_system.py" "$FAT" --src "$PROOF/cpm-src"
 
 set +e
 MK_PRODUCT_SHELL=1 \
-MK_PRODUCT_LINES='cpm 1|banks|cpm 1|rmb 1|cpm 1|banks' \
+MK_PRODUCT_LINES='cpm 1|DIR|exit|banks|rmb 1|cpm 1|DIR|exit|banks' \
 MK_DRIVES_CONSOLES_PROOF="$PROOF/host-io.txt" \
 MK_DRIVES_CONSOLES_FAT="$FAT" \
     z88dk-ticks -mz180 -x "$BUILD/system.map" -end proof_done \
     -int 128 -lua "$REPO/tests/models/storage-system.lua" \
-    -counter 60000000 "$BUILD/system-raw.bin" >"$PROOF/banner.txt" 2>"$PROOF/ticks.err"
+    -counter 80000000 "$BUILD/system-raw.bin" >"$PROOF/banner.txt" 2>"$PROOF/ticks.err"
 rc=$?
 set -e
 echo "ticks_exit=$rc" >>"$PROOF/ticks.err"
@@ -58,13 +62,15 @@ text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
 err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
 needles = [
     "Bank 1",
-    "client 0",
+    "A>",
+    "SRC_A",
+    "Exiting CP/M",
     "1 cold",
-    "Bank 1",
-    "client 0",
     "Deleted Bank: 1",
     "Bank 1",
-    "client 0",
+    "A>",
+    "SRC_A",
+    "Exiting CP/M",
     "1 cold",
 ]
 fail = []
@@ -75,6 +81,8 @@ for needle in needles:
         fail.append(f"missing {needle!r} after {pos}")
     else:
         pos = at + len(needle)
+if "client 0" in text:
+    fail.append("print client ran")
 if "busy" in text:
     fail.append("held slot was not refused")
 if "no drives" in text:

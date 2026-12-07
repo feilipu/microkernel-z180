@@ -56,11 +56,11 @@ Common RAM keeps the switch, the interrupt code, the ready lists, and the TCBs. 
 
 The product image follows that table. Boot loads the shell client from flash into `BBR` `0x80`. It leaves banks `0x90` through `0xF0` empty. `cpm` copies one client into the asked bank. The kernel stays in common RAM. It has no RAM bank.
 
-The CCP, the BDOS, and the BIOS extensions stay in ROM at `0x20000`. `cpm` DMA-copies `0x0F7E` bytes to logical `0xE000`. The task PC stays the print client at `0x4675`. The stack frame at `0xE91D` overwrites the top of that copy. This image has no BIOS gate. CP/M programs do not run.
+The CCP and the BDOS stub are linked at logical `0xE000`. `cpm` DMA-copies `0x1000` bytes from bank 0 into the asked bank. The task PC is the CCP. The task frame sits in the gap under `0xE91D`. The client bank has no BIOS. Console and disk calls use the common syscalls.
 
-The product disk thread does not mount the card. Boot copies the ROM window into the shell bank. The disk task and the idle task run in that bank. A frame built in flash returns to address 0.
+The product disk thread mounts the card on the first request. Boot copies the ROM window into the shell bank. The disk task and the idle task run in that bank. A frame built in flash returns to address 0.
 
-`disk_clear` zeros the FAT work area in that bank. `reap_tab` is at `0x3756`. A store with `BBR` 0 hits the ROM copy. That store does not change the RAM copy.
+`disk_clear` zeros the FAT work area in that bank. `reap_tab` is at `0x37BE`. A store with `BBR` 0 hits the ROM copy. That store does not change the RAM copy.
 
 `nu_decision` walks `READY3` down to `READY0`.
 The first list with a non-zero count runs.
@@ -73,24 +73,24 @@ The product ready lists and TCBs sit in common RAM.
 
 | List or TCB | Address | Bank |
 | --- | --- | --- |
-| `READY0` | `0xFE2F` | Common. |
-| `READY1` | `0xFE39` | Common. |
-| `READY2` | `0xFE43` | Common. |
-| `READY3` | `0xFE4D` | Common. The shell is inserted here. |
-| Disk | `0xFE57` | `0x80`. Stack at `0xE11D`. |
-| A | `0xFE69` | `0x90`. ASCI0 is bound here. |
-| B | `0xFE7B` | `0xA0`. ASCI1 is bound here. |
-| C | `0xFE8D` | `0xB0`. |
-| D | `0xFE9F` | `0xC0`. |
-| E | `0xFEB1` | `0xD0`. |
-| F | `0xFEC3` | `0xE0`. |
-| G | `0xFED5` | `0xF0`. |
-| Idle | `0xFEE7` | `0x80`. Stack at `0xE51D`. |
-| Shell | `0xFEF9` | `0x80`. Stack at `0xE91D`. |
+| `READY0` | `0xFE55` | Common. |
+| `READY1` | `0xFE5F` | Common. |
+| `READY2` | `0xFE69` | Common. |
+| `READY3` | `0xFE73` | Common. The shell is inserted here. |
+| Disk | `0xFE7D` | `0x80`. Stack at `0xE11D`. |
+| A | `0xFE8F` | `0x90`. ASCI0 is bound here. |
+| B | `0xFEA1` | `0xA0`. ASCI1 is bound here. |
+| C | `0xFEB3` | `0xB0`. |
+| D | `0xFEC5` | `0xC0`. |
+| E | `0xFED7` | `0xD0`. |
+| F | `0xFEE9` | `0xE0`. |
+| G | `0xFEFB` | `0xF0`. |
+| Idle | `0xFF0D` | `0x80`. Stack at `0xE51D`. |
+| Shell | `0xFF1F` | `0x80`. Stack at `0xE91D`. |
 
-`q_count` is `0xFF20`. `q_head` is `0xFF21`. `q_tail` is `0xFF22`. `q_waiters` is 4 bytes at `0xFF23`.
+`q_count` is `0xFF38`. `q_head` is `0xFF39`. `q_tail` is `0xFF3A`. `q_waiters` is 4 bytes at `0xFF3B`.
 
-`disk_waiter` is 2 bytes at `0xFF27`. `CLIENT_HAVE` is 7 bytes at `0xFF33`. `common_code_end` is `0xFF3C`. The canary is `0xFF5D`.
+`disk_waiter` is 2 bytes at `0xFF3F`. `CLIENT_HAVE` is 7 bytes at `0xFF4B`. `common_code_end` is `0xFF54`. The canary is `0xFF5D`.
 
 The addresses below are the proof image. That image has three client banks. Its shell uses spare `BBR` `0xC0`.
 

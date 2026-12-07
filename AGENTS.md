@@ -10,7 +10,7 @@ The shell client uses `BBR` `0x80`. Boot copies the ROM window into that bank. T
 
 CP/M clients use `BBR` `0x90`, `0xA0`, `0xB0`, `0xC0`, `0xD0`, `0xE0`, and `0xF0`. Bank 7 is `BBR` `0xF0`. Its window ends at physical `0xFEFFF`. Common RAM is physical `0xFF000` to `0xFFFFF`.
 
-Common RAM keeps the switch, the interrupt code, the ready lists, and the TCBs. A kernel routine in the shell bank is a leak. Other clients cannot fetch it without a bank switch. The product common tail is `0xFF3C`. The disk thread is at `0x330C` and `fat_mount` is at `0xAA31`. Boot copies both into the shell bank.
+Common RAM keeps the switch, the interrupt code, the ready lists, and the TCBs. A kernel routine in the shell bank is a leak. Other clients cannot fetch it without a bank switch. The product common tail is `0xFF54`. The disk thread is at `0x330C` and `fat_mount` is at `0xAABA`. Boot copies both into the shell bank.
 
 This nucleus has no detach primitive. Compute and disk work continue. A console-blocked task stays parked until a byte arrives or that task is killed. A second `FN_SHELL` while one take is current returns `0xFF`.
 

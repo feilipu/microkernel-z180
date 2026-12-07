@@ -129,10 +129,33 @@ shell_main:
         INCLUDE "monitor.asm"
         ENDIF
 
+        IF PRODUCT
+; Page-zero addresses the CCP calls by name. The BDOS entry is the
+; linked stub, not a constant. __Exit is the common wake below.
+        PUBLIC _cpm_iobyte
+        PUBLIC _cpm_cdisk
+        PUBLIC _cpm_ccp_tfcb
+        PUBLIC _cpm_ccp_tbuff
+        PUBLIC _cpm_ccp_tbase
+        defc _cpm_iobyte     = 3
+        defc _cpm_cdisk      = 4
+        defc _cpm_ccp_tfcb   = 0x5C
+        defc _cpm_ccp_tbuff  = 0x80
+        defc _cpm_ccp_tbase  = 0x100
+        ENDIF
+
 ; bank_code_end. End of the bank-window code region marker for the map.
+; The packed library opens here, before the CCP section, so code_lib
+; stays on the bank tail. The CCP is a separate section at 0xE000.
 bank_code_end:
         SECTION code_lib
         SECTION bss_compiler
+
+        IF PRODUCT
+        SECTION rodata_lib
+        ORG 0xE000
+        INCLUDE "cpm22ccp.asm"
+        ENDIF
 
         SECTION code_bdos
         ORG CCP_ORG
@@ -338,10 +361,12 @@ install_bank:
 ; so the NMI epilogue is written after the FCB is zeroed. The bytes
 ; are retn (ED 45). RETN copies IFF2 to IFF1 (UM0050).
 ; The default DMA buffer begins at 0x0080.
-; plant_page0. Plant a CP/M page zero. Writes the wboot and BDOS jumps,
-; the RST slots, the zeroed default FCB, the NMI epilogue after the FCB,
-; and the default DMA byte into the mapped bank. The caller's BBR is
-; restored before the return.
+; plant_page0. Plant a CP/M page zero. Writes the warm jump and the BDOS
+; jump, the RST slots, the zeroed default FCB, the NMI epilogue after
+; the FCB, and the default DMA byte into the mapped bank. The product
+; warm jump is the CCP head and 0x0035 holds the CCP stack. Other
+; images warm-boot through bios_wboot. The caller's BBR is restored
+; before the return.
 ; Call. A holds the bank BBR. Return. Planted. Clobber. AF, BC, DE, HL.
 plant_page0:
         ld b, a
@@ -351,8 +376,16 @@ plant_page0:
         out0 (BBR), a
         ld a, 0xC3
         ld (0x0000), a
+        IF PRODUCT
+        ld hl, _cpm_ccp_head
+        ELSE
         ld hl, bios_wboot
+        ENDIF
         ld (0x0001), hl
+        IF PRODUCT
+        ld hl, 0xE900
+        ld (0x0035), hl
+        ENDIF
         xor a
         ld (0x0003), a
         ld (0x0004), a
@@ -419,11 +452,13 @@ build_frame:
         ld a, 0x7F
         inc a
         push af
-        xor a
+        ld hl, 0
         ld b, 9
 ; build_push. Push nine zero words for the remaining registers.
+; push af would store the Z flag in the low byte, and the CCP
+; reads that byte as the drive number.
 build_push:
-        push af
+        push hl
         djnz build_push
         ld hl, 0
         add hl, sp
@@ -537,6 +572,19 @@ shell_nmi:
         xor a
         out0 (BBR), a
         ret
+
+; __Exit. CCP exit command. EXIT has cleared CBR, so this entry
+; runs from the ROM copy of common until CBR is restored. The shell
+; is blocked in FN_RELEASE. Call. JP from the CCP. Return. Never.
+PUBLIC __Exit
+__Exit:
+        di
+        ld a, 0xF0
+        out0 (CBR), a
+        xor a
+        out0 (BBR), a
+        ld sp, STACK_TOP
+        jp client_exit
 
 ; flash_enter. Enter the boot ROM burner. Call. From common.
 ; Return. Never.

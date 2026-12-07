@@ -2479,6 +2479,9 @@ cpm_commit:
         ld hl, xm_pkt
         ld bc, 64
         ldir
+        IF PRODUCT
+        call drive_publish
+        ENDIF
         ret
 
 ; cpm_mark. Remember that this bank has a drive set.

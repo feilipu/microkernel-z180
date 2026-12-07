@@ -24,6 +24,7 @@
 # Build the product image and run the yash shell under z88dk-ticks.
 # The shell is the priority 3 client. It blocks on FN_CONIN.
 # help, banks, and cpm 0 do not mount the card.
+# A second run mounts the system fixture and asks bank 1 for DIR.
 set -eu
 
 HERE=$(dirname "$(readlink -f "$0")")
@@ -158,4 +159,59 @@ if fail:
     print("\n".join(fail))
     raise SystemExit(1)
 print("product shell PASS")
+PY
+
+# DIR uses the letter-directory fixture. The shell smoke above keeps
+# the zero-length fat so a missing card still reaches the prompt.
+DIRFAT="$PROOF/dir-fat16.bin"
+mkdir -p "$PROOF/cpm-src/A" "$PROOF/cpm-src/B"
+python3 - "$PROOF/cpm-src" << 'PY'
+import pathlib, sys
+src = pathlib.Path(sys.argv[1])
+(src / "A" / "SRC_A.TXT").write_bytes(bytes([0x41]) * 128)
+(src / "B" / "SRC_B.TXT").write_bytes(bytes([0x42]) * 128)
+PY
+python3 "$REPO/tests/fixtures/mkfat_system.py" "$DIRFAT" --src "$PROOF/cpm-src"
+
+set +e
+MK_PRODUCT_SHELL=1 \
+MK_PRODUCT_LINES='cpm 1|DIR|exit' \
+MK_DRIVES_CONSOLES_PROOF="$PROOF/dir-host-io.txt" \
+MK_DRIVES_CONSOLES_FAT="$DIRFAT" \
+    z88dk-ticks -mz180 -x "$BUILD/system.map" -end proof_done \
+    -int 128 -lua "$REPO/tests/models/storage-system.lua" \
+    -counter 20000000 "$BUILD/system-raw.bin" >"$PROOF/dir-banner.txt" 2>"$PROOF/dir-ticks.err"
+rc=$?
+set -e
+echo "ticks_exit=$rc" >>"$PROOF/dir-ticks.err"
+
+python3 - "$PROOF/dir-banner.txt" "$PROOF/dir-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+needles = [
+    "Bank 1",
+    "A>",
+    "SRC_A",
+    "Exiting CP/M",
+    "\n> ",
+]
+fail = []
+pos = 0
+for needle in needles:
+    at = text.find(needle, pos)
+    if at < 0:
+        fail.append(f"missing {needle!r} after {pos}")
+    else:
+        pos = at + len(needle)
+if "client 0" in text:
+    fail.append("print client ran")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("fail text")
+if fail:
+    print(text)
+    print(err)
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product DIR PASS")
 PY

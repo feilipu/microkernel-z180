@@ -1540,40 +1540,69 @@ cl_m6:
 sh_client_end:
 
 
-; client_load. Copy the print client and the CP/M image into bank C.
-; The task stack is built after this copy, so the frame overwrites
-; the top of the image at CCP_ORG. The task PC stays the print client.
-; Call. C holds the destination BBR. BBR is 0. Return. Copied.
+; client_load. Copy the CCP and the BDOS stub into bank C.
+; The linked image holds both from 0xE000 through 0xEFFF. The stub
+; occupies 0xE91D through 0xEFFF. Page zero is planted after the copy.
+; The task PC is the CCP warm entry, not the print client.
+; The page-zero stores run in plant_page0, which is common. This
+; routine stays in the bank window, so it must not map bank C and
+; then keep fetching.
+; Call. C holds the destination BBR. DE holds the TCB for the
+; frame built by the caller. BBR is 0. Return. Copied. DE kept.
 ; Clobber. AF, HL.
 client_load:
         ld a, c
         ld (dma_dst_bbr), a
         xor a
         ld (dma_src_bbr), a
-        ld hl, sh_client_a
+        ld hl, 0xE000
         ld (dma_src), hl
         ld (dma_dst), hl
-        ld hl, sh_client_end - sh_client_a
+        ld hl, 0x1000
         ld (dma_len), hl
         call dma_span
-        ld a, CPM_SRC_BBR
-        ld (dma_src_bbr), a
-        ld hl, 0
-        ld (dma_src), hl
-        ld hl, CPM_DST
-        ld (dma_dst), hl
-        ld hl, CPM_LEN
-        ld (dma_len), hl
-        jp dma_span
+        push de
+        ld a, c
+        call plant_page0
+        pop de
+        ret
+
+; client_exit. CCP left through __Exit. CBR is common RAM, BBR is 0,
+; and SP is the kernel stack. Reap this client and wake the shell.
+; Call. JP from __Exit. Interrupts off. Return. Never.
+client_exit:
+        ld a, 1
+        ld (in_kernel), a
+        ld hl, (pxCurrentTCB)
+        inc hl
+        inc hl
+        ld a, (hl)
+        call reap_add
+        call kill_clear_have
+        ld hl, (pxCurrentTCB)
+        push hl
+        pop ix
+        call detach_chains
+        ei
+        ld a, (SHELL_WAIT)
+        or a
+        jr z, cx_block
+        xor a
+        ld (SHELL_WAIT), a
+        ld hl, TCB_SHELL
+        call wake_ready
+cx_block:
+        call mark_blocked
+        jp nu_decision
 
 cl_pc_tab:
-        defw sh_client_a
-        defw sh_client_b
-        defw sh_client_c
-        defw sh_client_d
-        defw sh_client_e
-        defw sh_client_f
-        defw sh_client_g
+        defw _cpm_ccp_head
+        defw _cpm_ccp_head
+        defw _cpm_ccp_head
+        defw _cpm_ccp_head
+        defw _cpm_ccp_head
+        defw _cpm_ccp_head
+        defw _cpm_ccp_head
 
 cl_bbr_tab:
         defb BBR_A

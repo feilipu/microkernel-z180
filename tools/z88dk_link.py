@@ -213,6 +213,8 @@ def check_layout(sections, ceiling, ccp, common_head, ring_base, bank_origin):
             continue
         if info["size"] == 0:
             continue
+        if name == "rodata_lib":
+            continue
         if name not in allowed:
             raise SystemExit(
                 f"unexpected section {name} size {info['size']:#x} "
@@ -239,6 +241,17 @@ def check_layout(sections, ceiling, ccp, common_head, ring_base, bank_origin):
         cursor = info["tail"]
     if cursor > ceiling:
         raise SystemExit(f"packed library ends at {cursor:#x}, ceiling is {ceiling:#x}")
+    rd = sections.get("rodata_lib")
+    if rd is not None and rd["size"] != 0:
+        if rd["head"] != 0xE000 or rd["tail"] != 0xE900:
+            raise SystemExit(
+                f"rodata_lib is {rd['head']:#x}..{rd['tail']:#x}, "
+                "expected 0xe000..0xe900"
+            )
+        if cursor > rd["head"]:
+            raise SystemExit(
+                f"packed library ends at {cursor:#x}, CCP is at {rd['head']:#x}"
+            )
     rings = dict(RINGS)
     if ring_base is not None:
         rings = {
@@ -334,6 +347,10 @@ def main():
     if ccp is not None:
         ats.append(("code_bdos", ccp))
         tails.append(("code_bdos", 0xF000))
+    rd = second.get("rodata_lib")
+    if rd is not None and rd["size"] != 0:
+        ats.append(("rodata_lib", 0xE000))
+        tails.append(("rodata_lib", 0xE900))
     image, _sections = section_image.build_image(
         args.build, args.stem, 65536, ats, tails, [("code_reset", 0x200)]
     )

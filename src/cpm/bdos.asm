@@ -40,24 +40,50 @@ ccp:
 
 
 defc NFUNCTS            = 41
+IFNDEF CNTRLC
 defc CNTRLC             = 0x03
+ENDIF
+IFNDEF CNTRLS
 defc CNTRLS             = 0x13
+ENDIF
+IFNDEF BS
 defc BS                 = 0x08
+ENDIF
+IFNDEF TAB
 defc TAB                = 0x09
+ENDIF
+IFNDEF LF
 defc LF                 = 0x0A
+ENDIF
+IFNDEF CR
 defc CR                 = 0x0D
+ENDIF
+IFNDEF DEL
 defc DEL                = 0x7F
+ENDIF
 defc VER                = 2
 defc REL                = 2
 defc REV                = 0
 defc SNH                = 0
 defc SNL                = 0
+IFNDEF CNTRLE
 defc CNTRLE             = 5
+ENDIF
+IFNDEF CNTRLP
 defc CNTRLP             = 16
+ENDIF
+IFNDEF CNTRLR
 defc CNTRLR             = 18
+ENDIF
+IFNDEF CNTRLU
 defc CNTRLU             = 21
+ENDIF
+IFNDEF CNTRLX
 defc CNTRLX             = 24
+ENDIF
+IFNDEF _cpm_iobyte
 defc _cpm_iobyte        = 3
+ENDIF
 
         INCLUDE "bdos_fbase.inc"
 
@@ -70,9 +96,9 @@ functns:
         defw getuser, disk_go, disk_go, disk_go, not_ready, not_ready, rtn, rtn
         defw not_ready
 
-; wboot. Warm boot. Exits a running COM via FN_KILL; otherwise stops the
-; proof with 'W'. A COM exit kills that task and leaves the other banks
-; running. Call. CALL 0 from a user program. Return. Never returns.
+; wboot. Warm boot. Exits a running COM via FN_KILL. With no COM,
+; the product client re-enters the CCP. The other images stop with 'W'.
+; Call. CALL 0 from a user program. Return. Never returns.
 wboot:
         ld a, (com_mode)
         or a
@@ -80,10 +106,16 @@ wboot:
         ld c, FN_KILL
         jp syscall
 
-; wboot_stop. No COM running. Stops the proof with 'W'.
+; wboot_stop. No COM running. The product CCP is already in the bank.
+; The two pad bytes keep this stub the same length, tail 0xF000.
 wboot_stop:
+        IF PRODUCT
+        jp _cpm_ccp_head
+        defb 0, 0
+        ELSE
         ld e, 'W'
         jp nu_fail
+        ENDIF
 
 ; go_line. BDOS function 10, console line editor. Copies the caller buffer
 ; through bdos_line, runs the extracted ed_line, and copies it back.

@@ -33,6 +33,7 @@ PRODUCT_DIR := $(BUILD_ROOT)/images/product
 MON := $(BUILD_ROOT)/images/monitor/monitor.bin
 CPM := $(REPO)/src/cpm
 DISK := $(REPO)/src/disk
+CPM_IDE ?= /home/phillip/src/CPM-IDE
 
 .PHONY: all clean check product
 
@@ -86,6 +87,7 @@ $(PRODUCT_DIR)/kern.bin: $(HERE)system.asm $(HERE)nucleus.asm $(HERE)z180.inc \
 	python3 -c 'import pathlib;p=pathlib.Path("$(MON:.bin=.map)");want=["CPM_PATH","hold_sp","bios_alv","bios_dpb","bd_user","bd_drive","bd_dmaa"];f={};[f.__setitem__(a[0],int(a[2][1:],16)) for a in (ln.split() for ln in p.read_text().splitlines()) if len(a)>=3 and a[0] in want and a[1]=="=" and a[2].startswith("$$")];m=[n for n in want if n not in f];assert not m, "missing "+", ".join(m);pathlib.Path("$(PRODUCT_DIR)/cpm_path.inc").write_text("".join("defc %s = %#06x\n"%(n,f[n]) for n in want))'
 	python3 $(REPO)/tools/z88dk_link.py --set drives --here $(HERE) --build $(PRODUCT_DIR) \
 		--stem system -I$(CPM) -I$(DISK) -I$(REPO)/src -I$(REPO)/src/monitor \
+		-I$(CPM_IDE)/common \
 		--ceiling-file $(PRODUCT_DIR)/bank.inc --ceiling-minus 0x800 \
 		--common-head 0xF000 --ring-base 0xC000 --bank-origin 0x1000
 	cp $(PRODUCT_DIR)/system.bin $(PRODUCT_DIR)/system-raw.bin
