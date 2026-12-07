@@ -35,7 +35,7 @@ MON="$REPO/build/images/monitor/monitor.bin"
 mkdir -p "$PROOF"
 make -C "$REPO/src/kernel" product
 
-python3 - "$BUILD/kern.bin" "$BUILD/system.map" "$MON" << 'PY'
+python3 - "$BUILD/kern.bin" "$BUILD/system.map" "$MON" "$REPO/src/monitor/monitor.asm" << 'PY'
 import pathlib, sys
 img = pathlib.Path(sys.argv[1]).read_bytes()
 mon = pathlib.Path(sys.argv[3]).read_bytes()
@@ -62,6 +62,49 @@ tail = syms.get("__bss_compiler_tail")
 need(tail is not None and tail < 0xC000, f"bank tail {tail}")
 common = syms.get("common_code_end")
 need(common is not None and common <= 0xFF5D, f"common_code_end {common}")
+# Product assembly of the shell. IFNDEF PRODUCT is skipped because this
+# build defines PRODUCT. A direct out0 (BBR) in a live line is a miss.
+src = pathlib.Path(sys.argv[4]).read_text()
+stack = [True]
+kind = [None]
+live = []
+for lineno, line in enumerate(src.splitlines(), 1):
+    raw = line.split(";", 1)[0].strip()
+    if raw.startswith("IFNDEF "):
+        parent = stack[-1]
+        expr = raw[7:].strip()
+        stack.append(False if expr == "PRODUCT" else parent)
+        kind.append("n" if expr == "PRODUCT" else "u")
+    elif raw.startswith("IF "):
+        parent = stack[-1]
+        expr = raw[3:].strip()
+        if expr == "PRODUCT":
+            stack.append(parent)
+            kind.append("p")
+        elif expr == "!PRODUCT":
+            stack.append(False)
+            kind.append("n")
+        else:
+            stack.append(parent)
+            kind.append("u")
+    elif raw == "ELSE" and len(stack) >= 2:
+        parent = stack[-2]
+        if kind[-1] == "p":
+            stack[-1] = False
+            kind[-1] = "n"
+        elif kind[-1] == "n":
+            stack[-1] = parent
+            kind[-1] = "p"
+    elif raw == "ENDIF" and len(stack) > 1:
+        stack.pop()
+        kind.pop()
+    elif "out0 (BBR)" in raw and stack[-1]:
+        live.append(lineno)
+need(not live, f"product shell writes BBR at {live}")
+for gone in ("bank_walk", "bank_go", "bd_gate", "mon_break", "bank_key",
+             "ccp_patch", "bank_hold", "do_md"):
+    need(gone not in syms, f"{gone} still in the product image")
+need("copy_to_bank" in syms, "copy_to_bank missing")
 if fail:
     print("\n".join(fail))
     raise SystemExit(1)

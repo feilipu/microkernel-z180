@@ -88,9 +88,9 @@ The product ready lists and TCBs sit in common RAM.
 | Idle | `0xFEE7` | `0x80`. Stack at `0xE51D`. |
 | Shell | `0xFEF9` | `0x80`. Stack at `0xE91D`. |
 
-`q_count` is `0xFF12`. `q_head` is `0xFF13`. `q_tail` is `0xFF14`. `q_waiters` is 4 bytes at `0xFF15`.
+`q_count` is `0xFF20`. `q_head` is `0xFF21`. `q_tail` is `0xFF22`. `q_waiters` is 4 bytes at `0xFF23`.
 
-`disk_waiter` is 2 bytes at `0xFF19`. `CLIENT_HAVE` is 7 bytes at `0xFF25`. `common_code_end` is `0xFF2C`. The canary is `0xFF5D`.
+`disk_waiter` is 2 bytes at `0xFF27`. `CLIENT_HAVE` is 7 bytes at `0xFF33`. `common_code_end` is `0xFF3C`. The canary is `0xFF5D`.
 
 The addresses below are the proof image. That image has three client banks. Its shell uses spare `BBR` `0xC0`.
 

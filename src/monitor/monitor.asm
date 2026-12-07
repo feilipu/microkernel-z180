@@ -196,14 +196,20 @@ s_yright:
         defm "Microkernel Z180, Copyright 2026 feilipu, MIT", 10, 0
 s_hint:
         defm "Type help for commands.", 10
+        IF !PRODUCT
         defm "Ctrl-[ lower bank, Ctrl-] higher bank, Ctrl-\\ detaches, JP 0 resets", 10, 0
+        ELSE
+        defm "JP 0 resets", 10, 0
+        ENDIF
 s_help_head:
         defm "SC131 yash - SC131 shell", 10
         defm "Commands:", 10
         defm 10, "System:", 10
         defm "  disk - show card sectors and bytes", 10
         defm "  flash name [hhhhh] - program a working directory file into the chip", 10
+        IF !PRODUCT
         defm "  md n hhhh - dump 16 bytes from bank n", 10
+        ENDIF
         defm "  halt - print HALT and stop", 10
         defm "  help - print this listing", 10
         defm 10, "Disk:", 10
@@ -221,9 +227,11 @@ s_help_head:
         defm "  cpm path [n] - mount that directory, . is here and .. is the parent", 10
         defm "  cpm n - enter bank n with its saved drives", 10
         defm "  banks - list each bank as cold, warm, stopped, or running", 10
+        IF !PRODUCT
         defm "  Ctrl-[ - lower warm bank, shell included", 10
         defm "  Ctrl-] - higher warm bank, shell included", 10
         defm "  Ctrl-\\ - detach this CP/M port", 10
+        ENDIF
         defm "  rmb n - clear task n", 10, 0
 s_led:
         defm "Hardware:", 10
@@ -714,10 +722,12 @@ dispatch:
         ld bc, s_mvn
         call cmd_is
         jp z, do_mv
+        IF !PRODUCT
         ld de, cmd_md
         ld bc, s_mdn
         call cmd_is
         jp z, do_md
+        ENDIF
         ld de, cmd_disk
         ld bc, s_diskn
         call cmd_is
@@ -1081,6 +1091,7 @@ dbk_p:
         jr c, dbk_l
         ret
         ENDIF
+        IF !PRODUCT
         ld b, 1
 ; db_l. Bank row loop. One row per bank.
 db_l:
@@ -1185,6 +1196,7 @@ db_rt:
 db_no:
         pop bc
         ret
+        ENDIF
 
 ; do_need. Missing argument. Prints the usage text.
 do_need:
@@ -1273,10 +1285,11 @@ rmb_stk:
         call syscall
         pop de
         pop bc
-        ENDIF
+        ELSE
         ld a, c
         ld hl, 0
         call bank_hold
+        ENDIF
         ei
         ld a, e
         push af
@@ -1290,6 +1303,8 @@ rmb_stk:
 
 ; do_md. md command. Dumps 16 bytes from the named bank and offset.
 ; Call. line holds 'md B OOOO'. Return. Dump printed.
+; The product shell has no bank window. md stays on the standalone shell.
+        IF !PRODUCT
 do_md:
         ld hl, line
         call next_tok
@@ -1323,6 +1338,7 @@ md_p:
         djnz md_p
         ld a, 0x0A
         jp sh_putc
+        ENDIF
 
 ; do_disk. disk command. Prints the card geometry: sectors and bytes.
 ; Mounts a usable FAT32 BPB. The lamp flashes slow for the whole command.
@@ -2479,6 +2495,7 @@ cpm_mark:
 
 ; cpm_snap. Copy the working directory into bd_rec.
 ; Byte 0 is the depth. The next 88 bytes are the 8.3 components.
+defc CPM_PATH_N          = 89
 ; Call. The working directory is the mount directory.
 ; Return. Staged. Clobber. AF, BC, DE, HL.
 cpm_snap:
@@ -2580,6 +2597,8 @@ cs_7:
         ret
 
 ; bank_walk. Step the warm ring. The shell is slot 0.
+; The product shell is a kernel client. The nucleus owns BBR.
+        IF !PRODUCT
 ; Warm banks follow in ascending order. Ctrl-[ steps down.
 ; Ctrl-] steps up. The shell wraps to the highest warm bank.
 ; The highest warm bank wraps to the shell. No warm bank stays.
@@ -2721,6 +2740,7 @@ bw_warm:
         pop hl
         pop bc
         ret
+        ENDIF
 
 ; cpm_cold. Carry when the warm lock is clear. A warm bank prints
 ; warm bank N and returns clear, so the caller does not remount.
@@ -3682,6 +3702,8 @@ xmg_to:
         ENDIF
 
 ; page0_template. Unused 256-byte guest image. cpm_page0 plants the CCP page.
+; The product client does not enter through this image.
+        IF !PRODUCT
 ; 0x0000 is JP mon_break. 0x0005 is JP bdos_unready. The word at
 ; 0x0035 is 0xF000. bank_go loads SP from that word. The JPs after
 ; 0x0005 are packed. They are not on the RST boundaries.
@@ -3715,6 +3737,7 @@ page0_pad_end:
 IF page0_pad_end - page0_template != 256
         ERROR "page0 template is not 256 bytes"
 ENDIF
+        ENDIF
 
 ; MBR formatter. Lives past the seated code so flash can program it
 ; without moving a call in sector 0. format_go jumps here.
@@ -5005,6 +5028,8 @@ ldir_window:
 ; bank_go. Enter a bank. Assumes the bank holds the template; a cold bank
 ; or a cold page refuses. Call. C holds the BBR. Return. Never on entry;
 ; returns here on guest break.
+; The product client enters through FN_CLIENT.
+        IF !PRODUCT
 bank_go:
         di
         call led_bank
@@ -5016,6 +5041,7 @@ bank_go:
         out0 (STAT1), a
         ei
         jp (hl)
+        ENDIF
 
 ; Copy the ROM CCP into the selected bank and enter it.
 ; ccp_warm. CCP warm entry. Enters the ROM CCP in cpm_bank.
@@ -5124,6 +5150,8 @@ cw_bbr:
         jp 0xE000
         ENDIF
 
+; The product shell does not map a guest bank. These copies stay standalone.
+        IF !PRODUCT
 ; bd_gate. Common entry for a guest disk call. Copies the FCB while
 ; the bank is mapped, runs bd_rom in ROM, then copies the result back.
 ; Function 18 keeps the FCB from function 17. The search cursor is
@@ -5259,7 +5287,6 @@ bm_in:
 ; One pass moves at most 512 bytes, the size of secbuf.
 ; Call. Shell. cpm_bbr set. Return. Image staged.
 ; Clobber. AF, BC, DE, HL.
-defc CPM_PATH_N          = 89
 cpm_load:
         ld hl, 0xE000
 cl_lp:
@@ -5357,10 +5384,12 @@ cpm_page0:
         ld a, (cpm_bbr)
         ld c, a
         jp copy_to_bank
+        ENDIF
 
 ; bdos_unready. Guest BDOS trap. CALL 5 in a guest returns 0xFF at once;
 ; there is no BDOS and no CCP in this image. Call. Guest CALL 5.
 ; Return. A holds 0xFF. Clobber. AF.
+        IF !PRODUCT
 bdos_unready:
         ld a, 0xFF
         ret
@@ -5385,6 +5414,7 @@ mon_break:
         ld hl, s_back
         call put_str
         jp mon_prompt
+        ENDIF
 
 ; led_hold. Shell lamp. Steady on. Bit 2 clear is on (active low).
 ; Call. Common mapped. Return. Lamp on. Clobber. AF.
@@ -5510,6 +5540,8 @@ as_out:
         reti
 
 ; bank_eat. A holds a console byte. A rotation key steps the ring.
+; The product shell leaves those keys in the line.
+        IF !PRODUCT
 ; Carry is set when that key stayed. Carry is clear for any other byte.
 ; A move does not return. Call. Byte in A. Return. As above.
 bank_eat:
@@ -5545,6 +5577,7 @@ bank_key:
         out0 (BBR), a
         ld a, c
         jp bank_walk
+        ENDIF
 
 ; Stage bank 7 is BBR 0x80. This shell runs from flash, so home is 0.
         defc STAGE_BBR = 0x80
@@ -5746,49 +5779,6 @@ mon_done:
 ; names this label. Call. Programming done. Return. Never.
 fl_reset:
         jp flash_enter
-
-; bank_held. Saved-stack test. A holds the bank BBR.
-; DMA reads hold_sp in that bank. The shell bank stays mapped.
-; Call. A holds the BBR. Return. Z when the word is zero.
-; Clobber. AF, HL.
-bank_held:
-        push bc
-        push de
-        ld c, a
-        ld hl, hold_sp
-        ld de, bh_tmp
-        ld a, 2
-        ld (copy_n), a
-        xor a
-        ld (copy_n+1), a
-        ld (copy_n+2), a
-        ld (copy_n+3), a
-        call copy_from_bank
-        ld hl, (bh_tmp)
-        ld a, h
-        or l
-        pop de
-        pop bc
-        ret
-
-; bank_hold. Store HL at hold_sp in the bank selected by A.
-; Call. A holds the BBR. HL holds the stack word. Return. Stored.
-; Clobber. AF, BC.
-bank_hold:
-        push de
-        ld (bh_tmp), hl
-        ld c, a
-        ld de, bh_tmp
-        ld hl, hold_sp
-        ld a, 2
-        ld (copy_n), a
-        xor a
-        ld (copy_n+1), a
-        ld (copy_n+2), a
-        ld (copy_n+3), a
-        call copy_to_bank
-        pop de
-        ret
 
 ; io_feed. The kernel ASCI service owns the console.
 ; This shell reads with FN_CONIN. Call. Unused. Return. Immediate.

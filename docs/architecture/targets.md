@@ -39,9 +39,9 @@ Bank 0 holds the shell client. Boot copies the ROM window into that bank. The ba
 
 The disk server and the mini-FAT do not fit in common RAM. Boot copies them into the shell bank. The disk task runs from that copy. A client reaches the disk through the common syscall.
 
-The proof image keeps kernel data at `0x0200` and waiter code at `0x2F6B`. Its common tail is `0xFAB6`. The product image keeps the ready lists and the TCBs in common RAM. The product common tail is `0xFF2C`. 49 bytes remain under the canary at `0xFF5D`.
+The proof image keeps kernel data at `0x0200` and waiter code at `0x2F6B`. Its common tail is `0xFAB6`. The product image keeps the ready lists and the TCBs in common RAM. The product common tail is `0xFF3C`. 33 bytes remain under the canary at `0xFF5D`.
 
-The disk thread is at `0x330C`. `fat_mount` is at `0x5CC8`. Boot copies them into the shell bank. The shell command loop is at `0x43B4`. That loop is the shell client. It is not kernel code.
+The disk thread is at `0x330C`. `fat_mount` is at `0xAA31`. Boot copies them into the shell bank. The shell command loop is at `0x4D80`. That loop is the shell client. It is not kernel code.
 
 The yash file uses a different numbering. That file is in the shell document. It is not this product map.
 
@@ -59,7 +59,7 @@ The yash file uses a different numbering. That file is in the shell document. It
 | `0x20000`–`0x2FFFF` | CP/M client slot. The image is `0x0F7E` bytes from `0x20000`. The rest of the slot is `0xFF`. |
 | `0x30000`–`0x7FFFF` | Free. The packer leaves these bytes at `0xFF`. |
 
-The linked product byte at `0x1000` is a jump to `proof_main`. `proof_main` is `0xFC13`. Bank code begins at `0x2000`. The shell client in the ROM page runs from `0x43B4` to `0x4959`.
+The linked product byte at `0x1000` is a jump to `proof_main`. `proof_main` is `0xFC20`. Bank code begins at `0x2000`. The shell client in the ROM page runs from `0x4D80` to `0x9FE3`.
 
 `cpm` copies the print client, then the CP/M image, into the asked bank. The task PC stays the print client. The stack frame at `0xE91D` overwrites the top of that image. This image has no BIOS gate. CP/M programs do not run.
 
