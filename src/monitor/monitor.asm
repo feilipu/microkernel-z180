@@ -609,9 +609,12 @@ gl_end:
 ; The product path blocks in FN_CONIN so the disk task can run.
 getc:
         IF PRODUCT
+        ; B is the line count in getline. The port lives in B only for the call.
+        push bc
         ld b, 0
         ld c, FN_CONIN
         call syscall
+        pop bc
         ret
         ELSE
         call rx_poll
