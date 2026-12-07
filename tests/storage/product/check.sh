@@ -32,6 +32,15 @@ REPO=$(readlink -f "$HERE/../../..")
 BUILD="$REPO/build/images/product"
 PROOF="$REPO/build/proofs/product"
 BOOT="$REPO/build/images/boot-rom/bootrom_code_boot.bin"
+# Native cold boot waits on DMA0. Prefer the ticks that moves those
+# bytes when this tree can see it. The default PATH binary does not.
+if [ -n "${TICKS:-}" ]; then
+    TICKS=$TICKS
+elif [ -x /home/phillip/src/z88dk/src/ticks/z88dk-ticks ]; then
+    TICKS=/home/phillip/src/z88dk/src/ticks/z88dk-ticks
+else
+    TICKS=z88dk-ticks
+fi
 
 mkdir -p "$PROOF"
 make -C "$REPO/src/kernel" product
@@ -130,7 +139,7 @@ set +e
 MK_PRODUCT_SHELL=1 \
 MK_DRIVES_CONSOLES_PROOF="$PROOF/host-io.txt" \
 MK_DRIVES_CONSOLES_FAT="$FAT" \
-    z88dk-ticks -mz180 -x "$BUILD/system.map" -end proof_done \
+    "$TICKS" -mz180 -x "$BUILD/system.map" -end proof_done \
     -int 128 -lua "$REPO/tests/models/storage-system.lua" \
     -counter 100000000 "$BUILD/system-raw.bin" >"$PROOF/banner.txt" 2>"$PROOF/ticks.err"
 rc=$?
@@ -186,7 +195,7 @@ MK_PRODUCT_SHELL=1 \
 MK_PRODUCT_LINES='cpm 1|DIR|exit' \
 MK_DRIVES_CONSOLES_PROOF="$PROOF/dir-host-io.txt" \
 MK_DRIVES_CONSOLES_FAT="$DIRFAT" \
-    z88dk-ticks -mz180 -x "$BUILD/system.map" -end proof_done \
+    "$TICKS" -mz180 -x "$BUILD/system.map" -end proof_done \
     -int 128 -lua "$REPO/tests/models/storage-system.lua" \
     -counter 20000000 "$BUILD/system-raw.bin" >"$PROOF/dir-banner.txt" 2>"$PROOF/dir-ticks.err"
 rc=$?
@@ -222,4 +231,150 @@ if fail:
     print("\n".join(fail))
     raise SystemExit(1)
 print("product DIR PASS")
+PY
+
+# A file past 64 KB. Each 512-byte chunk programs one byte. The rest
+# stays 0xFF, which the streamer leaves erased. Offset 0x10000 is
+# outside the running image and outside the shell bank.
+FLASHFAT="$PROOF/flash-fat32.bin"
+FLASHBIN="$PROOF/flash.bin"
+python3 - "$FLASHFAT" "$FLASHBIN" << 'PY'
+import pathlib, struct, sys
+fat_path, file_path = sys.argv[1:]
+size = 66048
+data = bytearray([0xFF]) * size
+for chunk in range(size // 512):
+    data[chunk * 512] = (chunk & 0x7F) | 1
+pathlib.Path(file_path).write_bytes(data)
+
+def sector():
+    return bytearray(512)
+
+img = []
+mbr = sector()
+mbr[450] = 0x0C
+mbr[454:458] = struct.pack("<I", 1)
+mbr[510] = 0x55
+mbr[511] = 0xAA
+img.append(mbr)
+
+vbr = sector()
+vbr[11] = 0x00
+vbr[12] = 0x02
+vbr[13] = 1
+vbr[14] = 1
+vbr[16] = 1
+struct.pack_into("<I", vbr, 36, 2)
+struct.pack_into("<I", vbr, 44, 2)
+vbr[82:90] = b"FAT32   "
+vbr[510] = 0x55
+vbr[511] = 0xAA
+img.append(vbr)
+
+clusters = size // 512
+first = 3
+last = first + clusters - 1
+fat = bytearray(1024)
+def put_ent(n, value):
+    struct.pack_into("<I", fat, n * 4, value & 0x0FFFFFFF)
+put_ent(0, 0x0FFFFFF8)
+put_ent(1, 0x0FFFFFFF)
+put_ent(2, 0x0FFFFFFF)
+for n in range(first, last):
+    put_ent(n, n + 1)
+put_ent(last, 0x0FFFFFFF)
+img.append(fat[0:512])
+img.append(fat[512:1024])
+
+root = sector()
+name = b"FLASH   BIN"
+root[0:11] = name
+root[11] = 0x20
+struct.pack_into("<H", root, 20, 0)
+struct.pack_into("<H", root, 26, first)
+struct.pack_into("<I", root, 28, size)
+img.append(root)
+
+for n in range(clusters):
+    img.append(data[n * 512:(n + 1) * 512])
+raw = b"".join(img)
+pathlib.Path(fat_path).write_bytes(raw)
+if len(img) != 5 + clusters:
+    raise SystemExit(f"sector count {len(img)}")
+PY
+
+set +e
+MK_PRODUCT_SHELL=1 \
+MK_FLASH_PROOF=1 \
+MK_PRODUCT_LINES='flash FLASH.BIN 10000|yes' \
+MK_FLASH_IMAGE="$FLASHFAT" \
+MK_FLASH_DUMP="$PROOF/flash-dump.bin" \
+MK_DRIVES_CONSOLES_PROOF="$PROOF/flash-host-io.txt" \
+MK_DRIVES_CONSOLES_FAT="$FAT" \
+    "$TICKS" -mz180 -x "$BUILD/system.map" -end proof_done \
+    -int 128 -lua "$REPO/tests/models/storage-system.lua" \
+    -counter 80000000 "$BUILD/system-raw.bin" >"$PROOF/flash-banner.txt" 2>"$PROOF/flash-ticks.err"
+rc=$?
+set -e
+echo "ticks_exit=$rc" >>"$PROOF/flash-ticks.err"
+
+python3 - "$PROOF/flash-banner.txt" "$PROOF/flash-ticks.err" \
+    "$PROOF/flash-dump.bin" "$PROOF/flash-dump.bin.s0" \
+    "$PROOF/flash-dump.bin.stat" "$FLASHBIN" "$BUILD/system-raw.bin" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+dump = pathlib.Path(sys.argv[3]).read_bytes()
+snap = pathlib.Path(sys.argv[4]).read_bytes()
+stat = pathlib.Path(sys.argv[5]).read_text()
+blob = pathlib.Path(sys.argv[6]).read_bytes()
+image = pathlib.Path(sys.argv[7]).read_bytes()
+fail = []
+off = 0x10000
+if dump[off:off + len(blob)] != blob:
+    mismatch = 0
+    for i, (a, b) in enumerate(zip(dump[off:off + len(blob)], blob)):
+        if a != b:
+            mismatch += 1
+            if mismatch <= 8:
+                fail.append(f"byte {off + i:#x} chip {a:#04x} file {b:#04x}")
+    fail.append(f"programmed range mismatches {mismatch}")
+if dump[:0x1000] != snap:
+    fail.append("sector 0 changed during the run")
+if snap != image[:0x1000]:
+    fail.append("sector 0 snapshot is not the reset image")
+vals = {}
+for line in stat.splitlines():
+    if "=" in line:
+        k, v = line.split("=", 1)
+        vals[k] = int(v)
+if vals.get("S0_ERASE", 1) != 0:
+    fail.append(f"sector 0 erase {vals.get('S0_ERASE')}")
+if vals.get("S0_PROG", 1) != 0:
+    fail.append(f"sector 0 program {vals.get('S0_PROG')}")
+if vals.get("HIGH", 1) != 0:
+    fail.append(f"write at or above 0x80000 {vals.get('HIGH')}")
+if vals.get("RESET", 0) != 1:
+    fail.append("cold reset did not fetch address 0")
+prog = text.find("Programmed 66048 bytes")
+if prog < 0:
+    fail.append("missing programmed count")
+else:
+    banner = text.find("SC131 yash", prog)
+    prompt = text.find("\n> ", banner if banner >= 0 else prog)
+    if banner < 0:
+        fail.append("cold reset missed the banner")
+    if prompt < 0:
+        fail.append("cold reset missed the prompt")
+for bad in ("no disk", "no FAT", "flash range", "flash align",
+            "verify failed", "program aborted", "flash timeout", "flash id"):
+    if bad in text:
+        fail.append(f"banner has {bad!r}")
+if fail:
+    print(text[-4000:])
+    print(err[-2000:])
+    print(stat)
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product flash PASS")
 PY

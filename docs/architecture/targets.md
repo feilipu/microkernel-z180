@@ -39,7 +39,7 @@ Bank 0 holds the shell client. Boot copies the ROM window into that bank. The ba
 
 The disk server and the mini-FAT do not fit in common RAM. Boot copies them into the shell bank. The disk task runs from that copy. A client reaches the disk through the common syscall.
 
-The proof image keeps kernel data at `0x0200` and waiter code at `0x2F6B`. Its common tail is `0xFAB6`. The product image keeps the ready lists and the TCBs in the shell bank at `0x0200`. The product common tail is `0xFA4F`. 1294 bytes remain under the canary at `0xFF5D`.
+The proof image keeps kernel data at `0x0200` and waiter code at `0x2F6B`. Its common tail is `0xFAB6`. The product image keeps the ready lists and the TCBs in the shell bank at `0x0200`. The product common tail is `0xFA4F`. The flash streamer occupies `0xFB00` through `0xFD9E`. 447 bytes remain under the canary at `0xFF5D`.
 
 The disk thread is at `0x330C`. `fat_mount` is at `0xAECF`. Boot copies them into the shell bank. The shell command loop is at `0x4E0B`. That loop is the shell client. It is not kernel code.
 
@@ -47,7 +47,7 @@ The yash file uses a different numbering. That file is in the shell document. It
 
 ## Flash image
 
-`make plan` runs `tools/pack_plan.py` and writes `build/images/plan/socket.bin`. The file is 524288 bytes. Sector 0 is the boot ROM. The payload header starts at `0x1000`. Its length field is `0x1FF7E` and its CRC is `0xC169`.
+`make plan` runs `tools/pack_plan.py` and writes `build/images/plan/socket.bin`. The file is 524288 bytes. Sector 0 is the boot ROM. The payload header starts at `0x1000`. Its length field is `0x1FF7E` and its CRC is `0xC041`.
 
 | Physical | Contents |
 | --- | --- |
@@ -59,7 +59,7 @@ The yash file uses a different numbering. That file is in the shell document. It
 | `0x20000`–`0x2FFFF` | CP/M client slot. The image is `0x0F7E` bytes from `0x20000`. The rest of the slot is `0xFF`. |
 | `0x30000`–`0x7FFFF` | Free. The packer leaves these bytes at `0xFF`. |
 
-The linked product byte at `0x1000` is a jump to `proof_main`. `proof_main` is `0xF882`. Bank code begins at `0x2000`. The shell client in the ROM page runs from `0x4E0B` to `0xA071`.
+The linked product byte at `0x1000` is a jump to `proof_main`. `proof_main` is `0xF882`. Bank code begins at `0x2000`. The shell client in the ROM page runs from `0x4E0B` to `0xA39A`.
 
 `cpm` copies `0x1000` bytes from logical `0xE000` into the asked bank. That span is the CCP and the BDOS stub. The task PC is the CCP. The task frame sits in the gap under `0xE91D`. The client bank has no BIOS. Console and disk calls use the common syscalls.
 

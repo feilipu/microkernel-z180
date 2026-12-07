@@ -95,6 +95,7 @@ $(PRODUCT_DIR)/system-raw.bin: $(HERE)system.asm $(HERE)nucleus.asm $(HERE)z180.
 		$(REPO)/tests/fixtures/mkfat_system.py \
 		$(REPO)/tools/bank_org.py $(REPO)/tools/z88dk_link.py $(REPO)/tools/section_image.py \
 		$(REPO)/tools/cpm_path.py $(REPO)/src/monitor/flash.asm \
+		$(HERE)flashstream.asm \
 		$(REPO)/src/monitor/monitor.asm $(MON)
 	mkdir -p $(PRODUCT_DIR)
 	python3 $(REPO)/tools/adapt/drives_consoles.py $(PRODUCT_DIR)

@@ -213,7 +213,7 @@ def check_layout(sections, ceiling, ccp, common_head, ring_base, bank_origin):
             continue
         if info["size"] == 0:
             continue
-        if name == "rodata_lib":
+        if name == "rodata_lib" or name == "code_flash":
             continue
         if name not in allowed:
             raise SystemExit(
@@ -273,6 +273,10 @@ def check_layout(sections, ceiling, ccp, common_head, ring_base, bank_origin):
     vectors = sections.get("code_vectors")
     if vectors is None or vectors["head"] != 0xFFE0 or vectors["tail"] != 0x10000:
         raise SystemExit(f"code_vectors is {vectors}")
+    flash = sections.get("code_flash")
+    if flash is not None and flash["size"] != 0:
+        if flash["head"] != 0xFB00 or flash["tail"] > 0xFF5D:
+            raise SystemExit(f"code_flash is {flash}")
     if ccp is not None:
         bdos = sections.get("code_bdos")
         if bdos is None or bdos["head"] != ccp or bdos["tail"] != 0xF000:

@@ -170,6 +170,327 @@ local prod_wait = true
 local prod_mark = 0
 local prod_next = 0
 
+-- Product flash proof. The shell reads the card through CSI/O and
+-- programs the SST part one 512-byte chunk at a time. Other proofs
+-- leave the gate unset, so CNTR still looks like a missing card and
+-- a write below 0x80000 still does not stick.
+local flash_on = os.getenv("MK_FLASH_PROOF") == "1"
+local card_sectors = {}
+local card_phase = "idle"
+local card_cmd = {}
+local card_resp = {}
+local card_resp_i = 1
+local card_sel = false
+local card_wdata = false
+local card_wseen = false
+local card_wcount = 0
+local card_wbuf = {}
+local card_wlba = 0
+local idle_clocks = 0
+local saw_stop = false
+local last_trdr = 0xFF
+local sst = "idle"
+local sst_erases = 0
+local sst_progs = 0
+local sst_s0_erase = 0
+local sst_s0_prog = 0
+local sst_high = 0
+local sector0 = nil
+local flash_dumped = false
+
+if flash_on then
+    local image = os.getenv("MK_FLASH_IMAGE") or ""
+    local rawf = io.open(image, "rb")
+    if rawf == nil then
+        error("missing flash card " .. image)
+    end
+    local raw = rawf:read("*a")
+    rawf:close()
+    local at = 1
+    local lba = 0
+    while at <= #raw do
+        local chunk = raw:sub(at, at + 511)
+        if #chunk < 512 then
+            chunk = chunk .. string.rep("\0", 512 - #chunk)
+        end
+        card_sectors[lba] = chunk
+        lba = lba + 1
+        at = at + 512
+    end
+end
+
+local function rev(b)
+    local r = 0
+    for _ = 1, 8 do
+        r = (r << 1) | (b & 1)
+        b = b >> 1
+    end
+    return r & 255
+end
+
+local function card_sector(lba)
+    return card_sectors[lba] or string.rep("\0", 512)
+end
+
+local function card_start(bytes)
+    card_resp = {}
+    for i = 1, #bytes do
+        card_resp[i] = bytes:byte(i)
+    end
+    card_resp_i = 1
+    card_phase = "resp"
+    card_wdata = false
+end
+
+local function card_be32(b1, b2, b3, b4)
+    return ((b1 << 24) | (b2 << 16) | (b3 << 8) | b4) & 0xFFFFFFFF
+end
+
+local function card_csd()
+    local b = {}
+    for i = 1, 16 do
+        b[i] = 0
+    end
+    b[1] = 0x40
+    b[10] = 65
+    local out = {}
+    for i = 1, 16 do
+        out[i] = string.char(b[i])
+    end
+    return table.concat(out)
+end
+
+local function card_command()
+    local code = card_cmd[1] & 0x3F
+    local arg = card_be32(card_cmd[2], card_cmd[3], card_cmd[4], card_cmd[5])
+    if code == 0 then
+        if idle_clocks < 10 or not saw_stop then
+            card_start(string.rep(string.char(0xFF), 9))
+        else
+            card_start(string.char(0xFF, 0x01))
+        end
+    elseif code == 8 then
+        card_start(string.char(0xFF, 0x01, 0x00, 0x00, 0x01, 0xAA))
+    elseif code == 55 or code == 41 then
+        card_start(string.char(0xFF, code == 55 and 0x01 or 0x00))
+    elseif code == 58 then
+        card_start(string.char(0xFF, 0x00, 0xC0, 0xFF, 0x80, 0x00))
+    elseif code == 9 then
+        card_start(string.char(0xFF, 0x00, 0xFE) .. card_csd() .. string.char(0xFF, 0xFF))
+    elseif code == 17 then
+        card_start(string.char(0xFF, 0x00, 0xFE) .. card_sector(arg) .. string.char(0xFF, 0xFF))
+    elseif code == 24 then
+        card_start(string.char(0xFF, 0x00))
+        card_wdata = true
+        card_wseen = false
+        card_wcount = 0
+        card_wbuf = {}
+        card_wlba = arg
+    else
+        card_start(string.char(0xFF, 0x04))
+    end
+end
+
+local function card_byte(mosi)
+    if card_phase == "resp" then
+        local b = card_resp[card_resp_i] or 0xFF
+        if card_resp_i <= #card_resp then
+            card_resp_i = card_resp_i + 1
+        end
+        if card_resp_i > #card_resp then
+            card_phase = card_wdata and "wdata" or "idle"
+        end
+        return b
+    end
+    if card_phase == "wdata" then
+        if not card_wseen then
+            if mosi == 0xFE then
+                card_wseen = true
+                card_wcount = 0
+            end
+            return 0xFF
+        end
+        if card_wcount < 512 then
+            card_wbuf[card_wcount + 1] = string.char(mosi)
+            card_wcount = card_wcount + 1
+            return 0xFF
+        end
+        if card_wcount < 514 then
+            card_wcount = card_wcount + 1
+            return 0xFF
+        end
+        card_sectors[card_wlba] = table.concat(card_wbuf)
+        card_phase = "idle"
+        card_wdata = false
+        return 0x05
+    end
+    if card_phase == "idle" and (mosi & 0xC0) == 0x40 then
+        card_cmd = { mosi }
+        card_phase = "cmd"
+        return 0xFF
+    end
+    if card_phase == "cmd" then
+        card_cmd[#card_cmd + 1] = mosi
+        if #card_cmd == 6 then
+            card_command()
+        end
+        return 0xFF
+    end
+    return 0xFF
+end
+
+local function flash_cntr(value)
+    if (value & 0x10) ~= 0 then
+        local mosi = rev(last_trdr)
+        if card_sel then
+            if mosi == 0xFD then
+                saw_stop = true
+            end
+            card_byte(mosi)
+        elseif mosi == 0xFF then
+            idle_clocks = idle_clocks + 1
+        end
+    end
+    if card_sel and (value & 0x20) ~= 0 then
+        last_trdr = rev(card_byte(0xFF))
+    end
+end
+
+local function sst_erase(phys)
+    local sec = phys & ~0xFFF
+    if sec < 0x1000 then
+        sst_s0_erase = sst_s0_erase + 1
+    end
+    if sec >= 0x80000 then
+        sst_high = sst_high + 1
+        return
+    end
+    for i = sec, sec + 4095 do
+        mem[i] = 0xFF
+    end
+    sst_erases = sst_erases + 1
+end
+
+local function sst_program(phys, value)
+    if phys < 0x1000 then
+        sst_s0_prog = sst_s0_prog + 1
+    end
+    if phys >= 0x80000 then
+        sst_high = sst_high + 1
+        return
+    end
+    local old = mem[phys]
+    if old == nil then
+        old = 0xFF
+    end
+    mem[phys] = old & value
+    sst_progs = sst_progs + 1
+end
+
+-- AA, 55, then the action at 0x5555. Sector erase sends that action
+-- as 0x80 and a second unlock before 0x30. A data write after 0xA0
+-- is the programmed byte. 0xF0 leaves the part in read mode.
+local function sst_accept(phys, value)
+    if phys >= 0x80000 then
+        sst_high = sst_high + 1
+        sst = "idle"
+        return
+    end
+    if phys == 0x5555 and value == 0xF0 then
+        sst = "idle"
+        return
+    end
+    if phys == 0x5555 and value == 0xAA and (sst == "idle" or sst == "erase_setup") then
+        sst = (sst == "erase_setup") and "erase_aa" or "aa"
+        return
+    end
+    if phys == 0x2AAA and value == 0x55 and sst == "aa" then
+        sst = "unlock"
+        return
+    end
+    if phys == 0x2AAA and value == 0x55 and sst == "erase_aa" then
+        sst = "erase_u"
+        return
+    end
+    if phys == 0x5555 and sst == "unlock" then
+        if value == 0x80 then
+            sst = "erase_setup"
+        elseif value == 0xA0 then
+            sst = "program"
+        elseif value == 0x90 then
+            sst = "id"
+        else
+            sst = "idle"
+        end
+        return
+    end
+    if sst == "erase_u" and value == 0x30 then
+        sst_erase(phys)
+        sst = "idle"
+        return
+    end
+    if sst == "program" then
+        sst_program(phys, value)
+        sst = "idle"
+        return
+    end
+    sst = "idle"
+end
+
+local function save_sector0()
+    if sector0 ~= nil then
+        return
+    end
+    local parts = {}
+    for i = 0, 4095 do
+        parts[i + 1] = string.char(mem[i] or 0)
+    end
+    sector0 = table.concat(parts)
+    local path = os.getenv("MK_FLASH_DUMP")
+    if path == nil or path == "" then
+        return
+    end
+    local f = io.open(path .. ".s0", "wb")
+    if f == nil then
+        return
+    end
+    f:write(sector0)
+    f:close()
+end
+
+local function flash_dump()
+    if flash_dumped then
+        return
+    end
+    flash_dumped = true
+    local path = os.getenv("MK_FLASH_DUMP") or ""
+    io.stderr:write(string.format(
+        "FLASH_RESET erases=%d progs=%d s0e=%d s0p=%d high=%d\n",
+        sst_erases, sst_progs, sst_s0_erase, sst_s0_prog, sst_high))
+    if path == "" then
+        return
+    end
+    local f = io.open(path, "wb")
+    if f ~= nil then
+        local parts = {}
+        for i = 0, 0x20FFF do
+            parts[i + 1] = string.char(mem[i] or 0)
+        end
+        f:write(table.concat(parts))
+        f:close()
+    end
+    local s = io.open(path .. ".stat", "w")
+    if s ~= nil then
+        s:write(string.format("S0_ERASE=%d\n", sst_s0_erase))
+        s:write(string.format("S0_PROG=%d\n", sst_s0_prog))
+        s:write(string.format("HIGH=%d\n", sst_high))
+        s:write(string.format("ERASES=%d\n", sst_erases))
+        s:write(string.format("PROGS=%d\n", sst_progs))
+        s:write("RESET=1\n")
+        s:close()
+    end
+end
+
 local mark_cycle = {}
 local mark_delivered = {}
 local mark_value = 0
@@ -596,11 +917,26 @@ function memory_read(addr, typ, cycles)
     if typ == ticks.MEM_TYPE_INST then
         cpu_fetch = true
         last_pc = addr & 0xFFFF
+        if flash_on then
+            save_sector0()
+            if last_pc == 0 and sst_erases > 0 then
+                flash_dump()
+            end
+        end
     end
     if typ == ticks.MEM_TYPE_PHYSICAL then
         return mem_byte(addr)
     end
-    return mem_byte(translate(addr))
+    local phys = translate(addr)
+    if flash_on and sst == "id" then
+        if phys == 0 then
+            return 0xBF
+        end
+        if phys == 1 then
+            return 0xB7
+        end
+    end
+    return mem_byte(phys)
 end
 
 function memory_write(addr, value, typ, cycles)
@@ -611,6 +947,11 @@ function memory_write(addr, value, typ, cycles)
     end
     local phys = translate(addr & 0xFFFF)
     -- Product bank 0 is flash. A stack push there does not stick.
+    -- The flash proof accepts an SST command and still drops the rest.
+    if flash_on and cpu_fetch and phys < 0x80000 then
+        sst_accept(phys, value)
+        return 0
+    end
     if prod_on and cpu_fetch and phys < 0x80000 then
         return 0
     end
@@ -697,6 +1038,14 @@ function io_out(port, value, cycles)
         return 0
     end
 
+    if flash_on and port == 0x0C then
+        card_sel = value == 0x08
+        if not card_sel then
+            card_phase = "idle"
+            card_wdata = false
+        end
+        return 0
+    end
     local off = ioff(port)
     if off == nil then
         return 0
@@ -744,6 +1093,10 @@ function io_out(port, value, cycles)
         return -1
     end
     if off == OFF_CNTR then
+        if flash_on then
+            flash_cntr(value)
+            return 0
+        end
         cntr = value
         -- A programmed RE or TE finishes before the next instruction.
         -- TRDR stays 0, which mirrors to 0, so the card looks removed.
@@ -755,6 +1108,9 @@ function io_out(port, value, cycles)
     end
     if off == OFF_TRDR then
         trdr = value
+        if flash_on then
+            last_trdr = value
+        end
         return 0
     end
     if off == 0x00 then
@@ -831,8 +1187,18 @@ function io_in(port, cycles)
     if (off >= OFF_SAR0L and off <= OFF_DMODE) or off == OFF_DCNTL then
         return nil
     end
-    if off == OFF_CNTR then return cntr & 255 end
-    if off == OFF_TRDR then return trdr & 255 end
+    if off == OFF_CNTR then
+        if flash_on then
+            return 0
+        end
+        return cntr & 255
+    end
+    if off == OFF_TRDR then
+        if flash_on and card_sel then
+            return last_trdr & 255
+        end
+        return trdr & 255
+    end
     if off == 0x00 then return cntla0 & 255 end
     if off == 0x01 then return cntla1 & 255 end
     if off == 0x02 then return cntlb0 & 255 end
@@ -862,6 +1228,19 @@ function dma_done(channel, cycles)
     end
 end
 
+local function tail_is(buf, text)
+    if #buf < #text then
+        return false
+    end
+    local base = #buf - #text
+    for i = 1, #text do
+        if buf[base + i] ~= text:byte(i) then
+            return false
+        end
+    end
+    return true
+end
+
 local function product_keys(cycles)
     if prod_i > #prod_lines then
         return
@@ -870,9 +1249,11 @@ local function product_keys(cycles)
         local last = tx0[#tx0]
         local prev = tx0[#tx0 - 1]
         -- Shell prompt is "> ". The CCP prompt is "A>".
+        -- The flash confirm line ends at "chip.\n" and has no prompt.
         local shell_prompt = last == 0x20 and prev == 0x3E
         local ccp_prompt = last == 0x3E and prev ~= 0x20
-        if #tx0 >= prod_mark + 2 and (shell_prompt or ccp_prompt) then
+        local retype = flash_on and tail_is(tx0, "chip.\n")
+        if #tx0 >= prod_mark + 2 and (shell_prompt or ccp_prompt or retype) then
             prod_wait = false
             prod_n = 1
             prod_mark = #tx0

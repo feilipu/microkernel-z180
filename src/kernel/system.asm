@@ -746,6 +746,11 @@ tick_count:
         ENDIF
 
 common_code_end:
+        IF PRODUCT
+        SECTION code_flash
+        ORG 0xFB00
+        INCLUDE "flashstream.asm"
+        ENDIF
         SECTION data_canary
         ORG KERNEL_CANARY
 

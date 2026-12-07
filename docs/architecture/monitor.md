@@ -42,7 +42,7 @@ The product shell does not write `BBR`. `md`, the warm-bank ring, and the guest 
 
 The microkernel lives in common RAM. The shell bank holds the shell, the disk task, the disk buffer, and the serial buffers. Boot copies the ROM window into that bank. The kernel restarts the shell if that task fails.
 
-The linked product common tail is `0xFA4F`. The shell client runs from `0x4E0B` to `0xA071`. `cpm` starts the CCP in the asked bank. `xget` is in the shell client. The host check does not call it.
+The linked product common tail is `0xFA4F`. The shell client runs from `0x4E0B` to `0xA39A`. `cpm` starts the CCP in the asked bank. `xget` is in the shell client. The host check does not call it.
 
 `flash` jumps to `0x0003` in the boot ROM. Cold boot does not enter that address. The product disk thread mounts the card on the first request.
 
@@ -575,19 +575,22 @@ The disk thread does not mount the card.
 This image has no `xget` command and no `flash` command.
 `cpm` does not load CP/M into banks 1 to 7.
 
-The product file links the program loop in common RAM.
-The common tail is `0xFF4E`.
-The stage bank is `0xD0`.
-The monitor command does not call that loop.
+The product streamer is linked at `0xFB00`.
+`common_code_end` stays `0xFA4F`.
+The streamer ends at `0xFD9E`.
+447 bytes remain under the canary at `0xFF5D`.
+The product command erases each 4 KB sector and programs it from 512-byte reads of the file.
+Those reads use the disk buffer.
+The running shell bank is not a copy of the file.
+Sector 0 is never erased.
+A finished program waits until both transmit rings are empty, then resets through address 0.
 
 ![Sectors in the 64 KB shell file](../diagrams/flash-sectors.svg)
 
-The program loop runs in common RAM.
-Common RAM is the SRAM copy at physical `0xFF000`.
-The command copies the file into bank 7 SRAM before the first erase.
-The copy overwrites bank 7 guest memory.
-A file longer than 65536 bytes prints `flash range` and erases nothing.
-The command then resets through address 0.
+The standalone shell copies at most 65536 bytes into bank 7 SRAM before the first erase.
+That copy overwrites bank 7 guest memory.
+A longer file prints `flash range` and erases nothing.
+The standalone command then resets through address 0.
 
 A failed program can leave a sector above `0x1000` erased.
 The first 4096 bytes stay in place.

@@ -62,7 +62,7 @@ Function 27 returns the allocation vector. Function 31 returns one disk paramete
 
 The lock table is eight slots. Do not add a slot without a new measurement of the tail at `0xFF5B`.
 
-Compare sector 0 with the seated image before a flash. Abort the flash when those bytes differ or when `fl_reset` has moved. A differing sector 0 is left in place, and the command still programs the sectors above it.
+Compare sector 0 with the seated image before a flash. A differing sector 0 prints `sector 0 kept` and stays in place. The command still programs the sectors above it. `fl_reset` stays at `0x007B`.
 
 MP/M II wants about 13 KB to 16 KB of common memory. This shell has 4096 bytes. Do not start that client on this common size.
 

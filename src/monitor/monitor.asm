@@ -2881,16 +2881,14 @@ s_mktaken: defm "exists", 10, 0
 ; SST39SF040. The offset is optional hex, at most five digits, aligned
 ; to 4096, and the file must end at or before 0x80000. Sector 0 is never
 ; erased. A differing sector 0 prints sector 0 kept and the program
-; continues from the next sector. After yes, the file is copied to bank 7
-; SRAM and fl_commit programs it from common RAM. fl_reset clears CBR
-; and jumps to 0 so the stub copies common from flash.
-; Call. line holds the text. Return. On refusal only. A program resets.
-; The product command enters the boot ROM burner at 0x0003.
+; continues from the next sector. The standalone command copies at most
+; 65536 bytes into bank 7 SRAM and fl_commit programs that copy.
+; The product command erases each 4 KB sector and programs it from
+; 512-byte reads of the file. Those reads use the disk buffer. The
+; running shell bank is not a copy of the file. A finished program
+; resets through address 0.
+; Call. line holds the text. Return. On refusal only.
 do_flash:
-        IF PRODUCT
-        di
-        jp flash_enter
-        ELSE
         xor a
         ld (fl_wrote), a
         ld (fl_wrote+1), a
@@ -2968,13 +2966,73 @@ yf_ask:
 
 ; Stage the file, then program from common RAM. fl_commit does not return.
 ; The shell copy of this loop used to sit in a sector fl_erase can blank.
+; The product path programs each pulled chunk and then resets.
 yf_go:
         ld a, LED_FAST
         call led_enter
+        IF PRODUCT
+        call fl_run
+        ret nc
+        ld hl, s_flprog
+        call put_str
+        ld de, fl_wrote
+        call put_u32
+        ld hl, s_bytes
+        call put_str
+        jp fl_boot
+        ELSE
         call fl_stage
         ret nc
         jp fl_commit
+        ENDIF
 
+        IF PRODUCT
+; fl_run. Erase each 4 KB sector, pull 512-byte chunks, program them.
+; Call. File open, fl_addr at the first byte, shell bank. Return. Carry
+; set when every chunk verified. NC prints the reason.
+fl_run:
+        call yf_zleft
+        jr z, fr_ok
+        ld a, (fl_addr)
+        or a
+        jr nz, fr_pull
+        ld a, (fl_addr+1)
+        and 0x0F
+        jr nz, fr_pull
+        call fl_erase_sec
+        jr nc, fr_rng
+fr_pull:
+        call file_pull
+        jr nc, fr_disk
+        ld hl, secbuf
+        call fl_prog_buf
+        jr nc, fr_vf
+        jr fl_run
+
+fr_ok:
+        scf
+        ret
+
+fr_disk:
+        ld hl, s_nodisk
+        call put_str
+        or a
+        ret
+
+fr_rng:
+        ld hl, s_flrng
+        call put_str
+        or a
+        ret
+
+fr_vf:
+        ld hl, s_flvf
+        call put_str
+        or a
+        ret
+        ENDIF
+
+        IF !PRODUCT
 ; Copy the open file to SRAM at physical 0x80000. At most 65536 bytes.
 ; Call. BBR 0, file open, no sector erased. Return. Carry set and BBR 0.
 ; The length stays in fl_mleft. fl_addr stays at the first program byte.
@@ -3062,6 +3120,7 @@ fsc_l:
 ; A BBR write in this shell would fetch the next instruction from SRAM.
 fs_store:
         jp fc_store
+        ENDIF
 
 ; C when fl_addr + fl_left ends at or before 0x80000.
 yf_fit:
@@ -3320,7 +3379,6 @@ s_flrng:  defm "flash range", 10, 0
 s_flprog: defm "Programmed ", 0
 s_flto:   defm "flash timeout ", 0
 s_flvf:   defm "verify failed ", 0
-        ENDIF
 
 ; do_xget. Receive one file by XMODEM-128 CRC-16.
 ; The poll character is C. No byte before the first block sends C again.
