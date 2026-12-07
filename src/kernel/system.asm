@@ -276,10 +276,15 @@ install_bank:
 ; The default DMA buffer begins at 0x0080.
 ; plant_page0. Plant a CP/M page zero. Writes the wboot and BDOS jumps,
 ; the RST slots, the zeroed default FCB, the NMI epilogue after the FCB,
-; and the default DMA byte into the mapped bank.
+; and the default DMA byte into the mapped bank. The caller's BBR is
+; restored before the return.
 ; Call. A holds the bank BBR. Return. Planted. Clobber. AF, BC, DE, HL.
 plant_page0:
 
+        ld b, a
+        in0 a, (BBR)
+        push af
+        ld a, b
         out0 (BBR), a
         ld a, 0xC3
         ld (0x0000), a
@@ -319,12 +324,16 @@ plant_fcb:
         ld (0x0066), hl
         xor a
         ld (0x0080), a
+        pop af
+        out0 (BBR), a
         ret
 
 ; C = bank, HL = stack top, DE = tcb. IFF is off.
 ; build_frame. Frame a thread. Plants the task canary and pushes a
 ; FreeRTOS-order register image (PC, AF, synthesized IFF word, the rest)
 ; on the thread's stack, then records SP/BBR/I in the TCB.
+; The syscall flag and the result byte are cleared. Priority and
+; state are left for the caller.
 ; Call. C holds the bank, HL the stack top, DE the TCB, frame_pc set,
 ; IFF off. Return. TCB holds SP/BBR/I. Clobber. AF, BC, DE, HL, SP.
 build_frame:
@@ -375,6 +384,13 @@ build_push:
         ld (hl), a
         inc hl
         ld (hl), 0xFF
+        inc hl
+        inc hl
+        inc hl
+        xor a
+        ld (hl), a
+        inc hl
+        ld (hl), a
         ret
 
 ; idle_task. Idle thread. Halts until the next interrupt; the ready thread

@@ -40,10 +40,14 @@ $(BUILD)/system.bin: $(HERE)system.asm $(HERE)nucleus.asm $(HERE)z180.inc \
 		$(DISK)/disk.asm $(DISK)/ramdisk.asm \
 		$(CPM)/bdos.asm $(CPM)/tasks.asm $(CPM)/spawn.asm \
 		$(CPM)/size.asm $(CPM)/page0.asm \
-		$(REPO)/tools/adapt/drives_consoles.py $(REPO)/tests/fixtures/mkfat_system.py \
+		$(REPO)/tools/adapt/drives_consoles.py $(REPO)/tools/rx_order.py \
+		$(REPO)/tools/tx_nest.py \
+		$(REPO)/tests/fixtures/mkfat_system.py \
 		$(REPO)/tools/bank_org.py $(REPO)/tools/z88dk_link.py $(REPO)/tools/section_image.py
 	mkdir -p $(BUILD)
 	python3 $(REPO)/tools/adapt/drives_consoles.py $(BUILD)
+	python3 $(REPO)/tools/rx_order.py $(BUILD)
+	python3 $(REPO)/tools/tx_nest.py $(BUILD)
 	( cd $(CPM) && $(Z80ASM) -mz180 -b -m -s -I. -I$(HERE) -I$(BUILD) -O$(BUILD) size.asm )
 	python3 $(REPO)/tools/bank_org.py --profile system $(BUILD)/size.map $(BUILD)/bank.inc
 	python3 $(REPO)/tools/z88dk_link.py --set drives --here $(HERE) --build $(BUILD) \

@@ -224,6 +224,12 @@ dg_call:
 
         ld c, FN_DISK
         call syscall
+        cp 0xFF
+        jr nz, dg_sorted
+        ld c, FN_YIELD
+        call syscall
+        jr dg_call
+dg_sorted:
         ld a, (fn_save)
         cp 17
         jr z, dg_srch

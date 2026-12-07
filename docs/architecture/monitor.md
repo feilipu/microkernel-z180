@@ -10,6 +10,12 @@ Three images are easy to mix up.
 | Socket pack | `build/images/monitor/sc131-yash.bin`, 524288 bytes. `src/monitor/pack.py` builds it. | Do not burn this pack unless a socket burn was asked for. |
 | Smoke file | `rom/sc131.bin`. The layout is `docs/rom/rom-layout.md`. | It halts. It is not this shell. |
 
+The nucleus image `system.bin` frames three fixed clients and a placeholder shell in the spare bank (`BBR` `0xC0`).
+The yash loop, banks 1 to 7, the Ctrl keys, `cpm`, `rmb`, and console detach live in the monitor image and in the bank-switch proof.
+Compute and disk work continue while a task is not blocked.
+This nucleus has no detach primitive.
+A ready monitor at priority 3 runs before the disk thread.
+
 The shell image is the 64 KB file at address 0.
 `flash` writes that file. It does not erase sector 0 when the sector matches, and it does not write at or above `0x80000`.
 `src/monitor/pack.py` copies `rom/sc131.bin` after the shell, then fills four reserved slots with `0xFF`.

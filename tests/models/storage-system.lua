@@ -29,6 +29,10 @@
 -- in a sparse overlay on the immutable image. After both consoles
 -- have armed PORT_WAIT, and the phase is no longer the flood, one
 -- byte is injected on each port 30 PRT periods later.
+--
+-- ticks enables inside EI and can strike the next instruction. A real
+-- Z180 samples after that instruction. PORT_HOLD drops one poll so
+-- ret or reti finishes before the strike. One poll only.
 
 local CHAR0_T = 3520
 local FIFO_MAX = 4
@@ -150,6 +154,7 @@ local mark_value = 0
 
 local banner_on = false
 local frozen = false
+local hold_suppress = false
 local last_pc = 0
 
 local proof_path = os.getenv("MK_DRIVES_CONSOLES_PROOF") or "./host-io.txt"
@@ -606,7 +611,11 @@ function io_out(port, value, cycles)
     if not frozen then
         service_tx(cycles)
     end
-    if port == PORT_OFF or port == PORT_HOLD then
+    if port == PORT_HOLD then
+        hold_suppress = true
+        return 0
+    end
+    if port == PORT_OFF then
         return 0
     end
     if port == PORT_PHASE then
@@ -835,6 +844,10 @@ function interrupt(cycles)
     end
     service_tx(cycles)
     dma_step(DMA_BURST)
+    if hold_suppress then
+        hold_suppress = false
+        return false
+    end
     local vec = asci_vector(cycles)
     if vec ~= nil then
         return vec

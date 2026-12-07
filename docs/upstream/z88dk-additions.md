@@ -185,6 +185,11 @@ Needed behavior. Hold IFF clear from the status read through `in0 RDR`. Enable o
 
 Safe for existing users. This is applied only by those adapt scripts. The shipped driver is unchanged.
 
+The shipped system image then drops the transmit-label enable.
+`tools/tx_nest.py` does that after the receive-order pass.
+An enable there re-enters before the byte is sent.
+Each re-entry pushes a kernel frame.
+
 ## asci-tx-publish
 
 Files: `asm_asci0_putc.asm` and `asm_asci1_putc.asm` in the same directory. The buffer path is `di` / `inc (hl)` on `TxCount` / `ld hl,(TxIn)` / `ei` / `ld (hl),a`.

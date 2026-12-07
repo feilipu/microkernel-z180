@@ -107,6 +107,7 @@ disk_loop:
 ; one-writer rule, pushes the context back, and completes the waiter.
 disk_pulled:
 
+        call disk_reap
         call ctx_pull
         call drives_install
         jr nz, disk_no_bank
@@ -676,6 +677,8 @@ ow_ren_call:
         jr z, ow_ren_take
         xor a
         ret
+; The held source claim was released above. That free slot is the
+; one this take stores. The table cannot be full on this path.
 ow_ren_take:
         ld a, d
         or e
@@ -784,9 +787,12 @@ ra_store:
         ld (hl), a
         ret
 
-; Release claims owned by banks the kernel killed. Runs in the disk
-; thread before accepting the next request. The read-and-clear of each
-; slot is atomic against reap_add. Call. Disk thread. Return. Reaped.
+; Release claims owned by banks the kernel killed. Runs at the top of
+; the loop and again at disk_pulled, before ctx_pull. A wake from
+; FN_ACCEPT resumes after the accept, so the second call covers the
+; request that arrived while this thread was blocked. The read-and-clear
+; of each slot is atomic against reap_add. Call. Disk thread. Return.
+; Reaped.
 ; Clobber. AF, BC, DE, HL.
 disk_reap:
         ld hl, reap_tab

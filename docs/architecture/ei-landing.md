@@ -99,7 +99,7 @@ Non-critical, left enabled once the flag and the stack match:
 | `console-io` and `cpm-personality` `conin_sleep` | `ei` / `jp decision` after `out (PORT_ASLEEP)`. | Kmode, then `decision`, which runs the wake path. | One `out` longer than `ei` / `out` / `jp`. The publish has to retire before a host poll. The `jp` is the real transfer. |
 | `disk-filesystem` task entry, device | `call serve` with IFF still clear, then `ei` / `jp nu_decision`. The driver's first status read has no `di`, because the caller is already masked. It enables after `in0 RDR` and at the transmit label. The FIFO recheck disables, because that enable has opened. PRT's two port reads, and the `prt_ticks` increment, stay before the nucleus `ei`. | Kmode after the driver's `ei`, or after the nucleus `ei`. | No phase pad. `wait_ready` uses elapsed ticks, read with interrupts off. |
 | `disk-filesystem` syscall | `jp` to `entry_syscall`, then `ei`, fall into `svc_dispatch`. The next instruction is the slot load. | Kmode at that load. Dispatch is not a buffer update. | No phase pad. |
-| shipped-system task entry, not syscall | `call serve` with IFF clear, then `ei` / `jp nu_decision`. Same driver window as disk: no entry `di`, recheck `di`, enable after the data read and at the transmit label. | Kmode after the enable. | The `jp` is the transfer into `nu_decision`. |
+| shipped-system task entry, not syscall | `call serve` with IFF clear, then `ei` / `jp nu_decision`. No entry `di`. The receive recheck disables. The drain does not enable after `in0 RDR`. The interrupt body does not enable. | Kmode after the nucleus `ei` that follows `serve`. | The `jp` is the transfer into `nu_decision`. |
 | shipped-system syscall | `jp` to `entry_syscall`, then `ei`, fall into `svc_dispatch`. | Kmode at the first instruction of dispatch. | The `jp` is the transfer. It is not a filler. |
 | Later-image epilogues (io-console, io-personality, storage-disk, the shipped system, and kernel-tick) | `out (PORT_HOLD)` / `ei` / `ret` or `ei` / `reti`. IFF-off frames skip the `ei`. | Return-unwind. The hold covers the host sampling `reti`. | Unchanged. |
 | Install and `wboot_ei` | `wboot` begins with `di`. It switches SP, sets `in_kernel`, captures the bank, then `ei` / `call dma_copy`. Install sets `in_kernel` on the kernel stack before its `ei`. | Kmode. It must not save a task SP. | The DI window covers the stack switch. The filler `jr` sites are gone. |
@@ -125,16 +125,17 @@ is 22 bytes on top of the return address. One frame is 24 bytes. The
 kernel stack is 128 bytes at `STACK_TOP` `0xFFDE`. The canary is the byte
 under it. Five frames are 120 bytes.
 
-The kernel-interrupt stage increments `nest_depth` after the push and compares
-with 5. Depth 5 takes `fail_nest` and does not enable. The other images
-compare with `NEST_LIMIT` (4), so depth 4 fails and the deepest enable
-is 3. A 10000-deep nest stops in `fail_nest`. It does not wrap.
+The kernel-interrupt stage and the shipped nucleus compare with 5.
+Depth 5 takes `fail_nest` and does not enable.
+The frozen proof images compare with `NEST_LIMIT` 4, so depth 4 fails.
+A 10000-deep nest stops in `fail_nest`.
+It does not wrap.
 
 | Path | Where a strike lands | Stack | Flag and TCB |
 | --- | --- | --- | --- |
 | Task entry until the `in_kernel` store | Nowhere. IFF is clear. | Image on the task stack, then SP becomes `STACK_TOP` before the enable. | TCB gets SP, BBR, and I before the flag. |
 | After that enable, in `decision` or `svc_dispatch` | Kmode on the kernel stack. | The kernel stack. The new frame is another 24 bytes. | No TCB store, no BBR write. `nest_depth` increments. The depth compare fails the proof instead of enabling without a bound. |
-| ASCI status/data pair | Nowhere. IFF is clear from the status read through `in0 RDR`. | Kernel stack. The caller's frame is still complete. | The byte is in L before `ei`. |
+| ASCI status/data pair | Nowhere. IFF is clear from the status read through `in0 RDR`. | Kernel stack. The caller's frame is still complete. | Images that enable after `in0 RDR` hold the byte in L. The shipped system stores the byte before the enable. |
 | ASCI ring update and TX, after that `ei` | Kmode. `inc (hl)` on the count is one instruction and does not tear against the consumer's `dec (hl)`. A nested publish can still interleave the pointer update. | Kernel stack, another 24-byte frame. | The measured proofs delivered every queued byte. Masking through the pointer update would lengthen the off window of every byte. That longer window is not the one that stayed within the tick ceilings. |
 | PRT inside `serve` | Nowhere until the nucleus `ei` after `serve`. | Kernel stack. | The clear or `prt_ticks` finishes first. |
 | Kmode `ei` / `nop` / `di` | One nested source, then `di` starts the pop. | Same kernel stack. | `nest_depth` already counted. The pop runs with IFF clear. |

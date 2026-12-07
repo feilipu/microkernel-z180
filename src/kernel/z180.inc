@@ -178,7 +178,13 @@ defc FN_CLIENT          = 14
 defc FRAME_BYTES        = 22
 defc FRAME_A            = 21
 
-defc NEST_LIMIT         = 8
+; One nested frame is the hardware PC plus FRAME_BYTES, 24 bytes.
+; Five frames are 120 bytes. SP is then 0xFF66, nine bytes above the
+; canary. The sixth frame writes through KERNEL_CANARY. Depth 5
+; refuses another enable. The receive drain does not enable inside
+; the FIFO, so one port is one entry. The transmit check does not
+; enable either. A burst does not stack a frame per byte.
+defc NEST_LIMIT         = 5
 
 defc PORT_OFF           = 0x20
 defc PORT_HOLD          = 0x21
@@ -211,14 +217,13 @@ defc q_head             = q_count + 1
 defc q_tail             = q_head + 1
 defc q_waiters          = q_tail + 1
 defc disk_waiter        = q_waiters + (Q_SLOTS * 2)
-defc wait0              = disk_waiter + 2
-defc wait1              = wait0 + 1
-defc wait_tcb0          = wait1 + 1
-defc wait_tcb1          = wait_tcb0 + 2
-defc conin_port         = wait_tcb1 + 2
+; One chain per port. The head word is zero when nobody is waiting.
+; A blocked task's ITEM_NEXT is the next waiter. Ready-list insert
+; uses that word only after the task has left the chain.
+; tx_pend0 and tx_pend1 are that waiter's TCB_RES, not a shared byte.
+defc cq0_head           = disk_waiter + 2
+defc cq1_head           = cq0_head + 2
+defc conin_port         = cq1_head + 2
 defc wait_tx0           = conin_port + 1
-defc wait_tx1           = wait_tx0 + 1
-defc wait_tcb_tx0       = wait_tx1 + 1
-defc wait_tcb_tx1       = wait_tcb_tx0 + 2
-defc tx_pend0           = wait_tcb_tx1 + 2
-defc tx_pend1           = tx_pend0 + 1
+defc wait_tx1           = wait_tx0 + 2
+defc TCB_LINK           = TCB_ITEM + ITEM_NEXT

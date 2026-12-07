@@ -459,6 +459,8 @@ Common Area 1 (`0xF000`–`0xFFFF`), one physical copy, mapped in every bank:
 
 Shell handlers stay in the system bank. The kernel, the queues, and the queue lists come before those handlers. The disk waiter ring and the serial waiter words sit in the system bank with the ready lists. A client bank does not map that RAM. Common memory holds the switch, the byte rings, the wake flags, `pxCurrentTCB`, and `in_kernel`. This CPU has no memory protection. A store in common memory can stop every task, so the common region stays small.
 
+The minimum common set is the switch, the ISR stubs, the two wake bytes, `in_kernel`, and `pxCurrentTCB`. The shipped image also keeps the ASCI driver, serve, the decision, and the resume epilogue in common memory. Those paths run on every character and every tick. The waiter walk is the nucleus code in bank 0. It runs after the system bank is mapped. Common code ends at `0xFE43`, and 282 bytes remain before the canary.
+
 Each user bank, SC131 `BBR` from the table:
 
 - the page-zero template, including `jp` at `0x0000` and `retn` at `0x0066`
@@ -553,6 +555,8 @@ One structure, filled in per machine. The numbered map is `docs/architecture/tar
 22. **HBIOS disk gate.** On the hosted SC131 port the scheduler runs only when `BBR xor 0xF0` is zero and `SP` is below `0xFF00`. That gate is the theory for a disk call that switches banks under the task. The SC131 path through that gate is somewhat unstable. The nucleus keeps the theory as “map `BANK_0`, then decide” and calls the sector backend from the disk server. It does not link the gate or `diskio_hbios`.
 23. **Bank loader.** The system image starts in flash. The scheduler runs in RAM. One bank window cannot see both. A copy without a checksum can pass a banner and fail the first switch.
 24. **FatFs as the first disk.** Directory search, wildcards, extents, the allocation vector, and rename and delete are the BDOS disk half. They exist in mini-FAT. They do not exist as FatFs calls. The port is a later increment.
+
+Caveat 12 names the minimum common set. The shipped image also keeps the driver, serve, the decision, and the resume epilogue in common memory. The waiter walk lives in `BANK_0`. Common code ends at `0xFE43`. 282 bytes remain before the canary. The ASCI0 receive ring stays at 256 bytes.
 
 ## Increments
 

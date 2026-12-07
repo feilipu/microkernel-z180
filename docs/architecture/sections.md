@@ -86,6 +86,10 @@ Rings, `code_common` at `0xF380`, the canary, and the vector table match console
 
 `code_lib`, `code_driver`, `code_clib`, `code_l`, and `bss_compiler` are introduced with no `ORG`, in that order, so they pack from the `code_bank0` tail toward the ceiling. Disk's ceiling is `0xF000`. Drives' ceiling is `CCP_ORG - 0x800`. `code_clib` is empty on the disk link (`l_mirror.asm` opens it and then uses `code_l`). Drives does not link `code_driver`, `code_clib`, or `code_l`.
 
+The shipped system map records these tails. `code_common` ends at `0xFE43`. 282 bytes remain before the canary at `0xFF5D`. `code_bank0` ends at `0x3188`. `code_lib` ends at `0x43A6` and FAT data ends at `0x465A`. The BDOS stub runs from `0xE921` to `0xF000`.
+
+`bank_code_end` at `0x2F48` is the start of the waiter walk. The section continues to `0x3188`. Interrupt entry, the ASCI driver, serve, the decision, and the resume epilogue stay in `code_common`. The waiter walk runs in bank 0 after the system bank is mapped.
+
 The second assembler pass exists because `ld bc, FAT_BSS_BYTES` is `__bss_compiler_size - 1`. The link refuses a bss size that changes between the passes. `fat_bss.asm` does not reference `FAT_BSS_BYTES`.
 
 ## What the stitch still cannot be

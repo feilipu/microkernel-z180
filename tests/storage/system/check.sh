@@ -57,6 +57,8 @@ PY
 python3 "$REPO/tests/fixtures/mkfat_system.py" "$PROOF/fat16.bin" \
     --src "$PROOF/cpm-src"
 python3 "$REPO/tools/adapt/drives_consoles.py" "$BUILD"
+python3 "$REPO/tools/rx_order.py" "$BUILD"
+python3 "$REPO/tools/tx_nest.py" "$BUILD"
 if [ -e "$BUILD/fatfs.inc" ] || [ -e "$BUILD/fatbss.inc" ] || \
    [ -e "$BUILD/sdio.inc" ] || [ -e "$BUILD/diskio_sd.c" ] || \
    [ -e "$BUILD/sdconst.inc" ]; then
@@ -129,7 +131,20 @@ need("wait_tx0" in text and "wait_tx1" in text, "tx waiters missing")
 need("tx_pend0" in text and "tx_pend1" in text, "tx pend missing")
 need("conout_full" in text, "tx block missing")
 need("jp conout_0" not in text and "jp conout_1" not in text, "tx polling spin remains")
-need("defc NEST_LIMIT         = 8" in text, "NEST_LIMIT != 8 for tx burst")
+need("defc NEST_LIMIT         = 5" in text, "NEST_LIMIT != 5")
+need("defc STACK_BYTES        = 128" in text, "STACK_BYTES != 128")
+need(5 * 24 <= 128, "five nested frames do not fit the kernel stack")
+asci_lines = (bin_path.parent / "asci.inc").read_text().splitlines()
+rdr_ei = 0
+for i, line in enumerate(asci_lines[:-1]):
+    if "in0 l,(RDR" in line and asci_lines[i + 1].strip() == "ei":
+        rdr_ei += 1
+need(rdr_ei == 0, "receive path enables before the ring store")
+tx_ei = 0
+for i, line in enumerate(asci_lines[:-1]):
+    if "_tx_check:" in line and asci_lines[i + 1].strip() == "ei":
+        tx_ei += 1
+need(tx_ei == 0, "transmit check enables inside the interrupt")
 need("ccp:" in text and "_cpm_bdos_head" in text, "bdos base missing")
 
 syms = {}
