@@ -225,6 +225,7 @@ install_ei:
         ; Copy the bank window into the shell bank, then start the
         ; ports. The copy includes the disk code. ASCI init follows
         ; so the ring bytes are not overwritten.
+        ei
         ld a, BBR_SHELL
         call install_bank
         ld a, BBR_SHELL
