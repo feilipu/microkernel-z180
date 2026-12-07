@@ -31,11 +31,16 @@ BUILD_ROOT ?= $(REPO)/build
 BUILD := $(BUILD_ROOT)/images/system
 PRODUCT_DIR := $(BUILD_ROOT)/images/product
 MON := $(BUILD_ROOT)/images/monitor/monitor.bin
+BOOT_DIR := $(BUILD_ROOT)/images/boot-rom
+PLAN_DIR := $(BUILD_ROOT)/images/plan
+BOOT_BIN := $(BOOT_DIR)/bootrom_code_boot.bin
+PLAN_PAYLOAD := $(PLAN_DIR)/planload_code_payload.bin
 CPM := $(REPO)/src/cpm
 DISK := $(REPO)/src/disk
+BOOT := $(REPO)/src/boot
 CPM_IDE ?= /home/phillip/src/CPM-IDE
 
-.PHONY: all clean check product
+.PHONY: all clean check product plan
 
 all: $(BUILD)/system.bin
 
@@ -67,7 +72,21 @@ $(MON):
 
 product: $(PRODUCT_DIR)/kern.bin
 
-$(PRODUCT_DIR)/kern.bin: $(HERE)system.asm $(HERE)nucleus.asm $(HERE)z180.inc \
+plan: $(PLAN_DIR)/socket.bin
+
+$(BOOT_BIN): $(BOOT)/bootrom.asm $(BOOT)/payload.asm $(BOOT)/kernelstub.asm \
+		$(BOOT)/shellstub.asm $(BOOT)/z180.inc
+	mkdir -p $(BOOT_DIR)
+	rm -f $(BOOT_DIR)/bootrom.bin $(BOOT_DIR)/bootrom_*.bin $(BOOT_DIR)/bootrom.map
+	( cd $(BOOT) && $(Z80ASM) -mz180 -b -m -s -I. -O$(BOOT_DIR) \
+		bootrom.asm payload.asm kernelstub.asm shellstub.asm )
+
+$(PLAN_PAYLOAD): $(BOOT)/planload.asm $(BOOT)/z180.inc
+	mkdir -p $(PLAN_DIR)
+	rm -f $(PLAN_DIR)/planload.bin $(PLAN_DIR)/planload_*.bin $(PLAN_DIR)/planload.map
+	( cd $(BOOT) && $(Z80ASM) -mz180 -b -m -s -I. -O$(PLAN_DIR) planload.asm )
+
+$(PRODUCT_DIR)/system-raw.bin: $(HERE)system.asm $(HERE)nucleus.asm $(HERE)z180.inc \
 		$(DISK)/disk.asm $(DISK)/ramdisk.asm \
 		$(CPM)/bdos.asm $(CPM)/tasks.asm $(CPM)/spawn.asm \
 		$(CPM)/size.asm $(CPM)/page0.asm \
@@ -75,7 +94,7 @@ $(PRODUCT_DIR)/kern.bin: $(HERE)system.asm $(HERE)nucleus.asm $(HERE)z180.inc \
 		$(REPO)/tools/tx_nest.py \
 		$(REPO)/tests/fixtures/mkfat_system.py \
 		$(REPO)/tools/bank_org.py $(REPO)/tools/z88dk_link.py $(REPO)/tools/section_image.py \
-		$(REPO)/tools/stitch_sector0.py $(REPO)/src/monitor/flash.asm \
+		$(REPO)/tools/cpm_path.py $(REPO)/src/monitor/flash.asm \
 		$(REPO)/src/monitor/monitor.asm $(MON)
 	mkdir -p $(PRODUCT_DIR)
 	python3 $(REPO)/tools/adapt/drives_consoles.py $(PRODUCT_DIR)
@@ -84,15 +103,31 @@ $(PRODUCT_DIR)/kern.bin: $(HERE)system.asm $(HERE)nucleus.asm $(HERE)z180.inc \
 	( cd $(CPM) && $(Z80ASM) -mz180 -b -m -s -I. -I$(HERE) -I$(PRODUCT_DIR) -O$(PRODUCT_DIR) size.asm )
 	python3 $(REPO)/tools/bank_org.py --profile system $(PRODUCT_DIR)/size.map $(PRODUCT_DIR)/bank.inc
 	printf 'defc HOST_BUILD = 0\ndefc PRODUCT = 1\n' > $(PRODUCT_DIR)/host.inc
-	python3 -c 'import pathlib;p=pathlib.Path("$(MON:.bin=.map)");want=["CPM_PATH","hold_sp","bios_alv","bios_dpb","bd_user","bd_drive","bd_dmaa"];f={};[f.__setitem__(a[0],int(a[2][1:],16)) for a in (ln.split() for ln in p.read_text().splitlines()) if len(a)>=3 and a[0] in want and a[1]=="=" and a[2].startswith("$$")];m=[n for n in want if n not in f];assert not m, "missing "+", ".join(m);pathlib.Path("$(PRODUCT_DIR)/cpm_path.inc").write_text("".join("defc %s = %#06x\n"%(n,f[n]) for n in want))'
+	python3 $(REPO)/tools/cpm_path.py emit $(MON:.bin=.map) $(PRODUCT_DIR)/cpm_path.inc
 	python3 $(REPO)/tools/z88dk_link.py --set drives --here $(HERE) --build $(PRODUCT_DIR) \
 		--stem system -I$(CPM) -I$(DISK) -I$(REPO)/src -I$(REPO)/src/monitor \
 		-I$(CPM_IDE)/common \
 		--ceiling-file $(PRODUCT_DIR)/bank.inc --ceiling-minus 0x800 \
 		--common-head 0xF000 --ring-base 0xC000 --bank-origin 0x1000
 	cp $(PRODUCT_DIR)/system.bin $(PRODUCT_DIR)/system-raw.bin
-	python3 $(REPO)/tools/stitch_sector0.py $(PRODUCT_DIR)/system.bin $(MON)
-	cp $(PRODUCT_DIR)/system.bin $(PRODUCT_DIR)/kern.bin
+	python3 $(REPO)/tools/cpm_path.py check $(MON:.bin=.map) $(PRODUCT_DIR)/system.map
+
+$(PRODUCT_DIR)/kern.bin: $(PRODUCT_DIR)/system-raw.bin $(BOOT_BIN) \
+		$(REPO)/tools/seat_bootrom.py $(REPO)/tools/stitch_sector0.py
+	python3 $(REPO)/tools/seat_bootrom.py $(PRODUCT_DIR)/system-raw.bin $(BOOT_BIN) \
+		$(PRODUCT_DIR)/kern.bin
+	python3 $(REPO)/tools/stitch_sector0.py $(PRODUCT_DIR)/kern.bin $(BOOT_BIN)
+
+$(PLAN_DIR)/socket.bin: $(PRODUCT_DIR)/system-raw.bin $(BOOT_BIN) $(PLAN_PAYLOAD) \
+		$(REPO)/tools/pack_plan.py
+	python3 $(REPO)/tools/pack_plan.py \
+		--boot $(BOOT_BIN) \
+		--payload $(PLAN_PAYLOAD) \
+		--payload-map $(PLAN_DIR)/planload.map \
+		--product $(PRODUCT_DIR)/system-raw.bin \
+		--product-map $(PRODUCT_DIR)/system.map \
+		--cpm $(PRODUCT_DIR)/system-raw.bin \
+		--out $(PLAN_DIR)/socket.bin
 
 clean:
-	rm -rf $(BUILD) $(PRODUCT_DIR)
+	rm -rf $(BUILD) $(PRODUCT_DIR) $(BOOT_DIR) $(PLAN_DIR)

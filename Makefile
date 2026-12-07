@@ -30,7 +30,8 @@
 #   make check-<case>     run one nucleus proof case
 #   make image-<case>     build one nucleus image without its proof
 #   make rom              pack the smoke file rom/sc131.bin
-#   make rom-check        rebuild that smoke file and compare it
+#   make rom-check        rebuild the smoke file aside and compare it
+#   make plan             pack build/images/plan/socket.bin
 #   make verify           nucleus suite, smoke rebuild, and shell check
 #   make list             print the ordered nucleus case manifest
 #   make clean            remove build/ and rom/build/
@@ -43,7 +44,7 @@ export BUILD_ROOT PROOF_ROOT
 include $(HERE)tests/cases.mk
 
 .PHONY: all check $(addprefix check-,$(CASES)) $(addprefix image-,$(CASES)) \
-	check-dma-probe rom rom-check monitor-check verify clean list
+	check-dma-probe rom rom-check monitor-check plan verify clean list
 
 all: check
 
@@ -91,8 +92,11 @@ $(addprefix image-,$(CASES)): image-%:
 rom:
 	$(MAKE) -C $(HERE)rom
 
-rom-check: rom
+rom-check:
 	$(MAKE) -C $(HERE)rom check
+
+plan:
+	$(MAKE) -C $(HERE)src/kernel plan
 
 monitor-check:
 	$(MAKE) -C $(HERE)tests/shell/monitor check

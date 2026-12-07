@@ -47,7 +47,7 @@ The yash file uses a different numbering. That file is in the shell document. It
 
 ## Flash image
 
-`tools/pack_plan.py` writes `build/images/plan/socket.bin`. The file is 524288 bytes. Sector 0 is the boot ROM. The payload header starts at `0x1000`. Its length field is `0x1FF7E` and its CRC is `0x1AA8`.
+`make plan` runs `tools/pack_plan.py` and writes `build/images/plan/socket.bin`. The file is 524288 bytes. Sector 0 is the boot ROM. The payload header starts at `0x1000`. Its length field is `0x1FF7E` and its CRC is `0xC169`.
 
 | Physical | Contents |
 | --- | --- |
@@ -55,7 +55,7 @@ The yash file uses a different numbering. That file is in the shell document. It
 | `0x01000`–`0x01FFF` | Payload header and start code. Product bank code does not live here. |
 | `0x02000`–`0x0EFFF` | ROM services. The disk server and mini-FAT are stored here. |
 | `0x0F000`–`0x0FFFF` | Microkernel image. Boot copies this page to common RAM at logical `0xF000`. |
-| `0x10000`–`0x1FFFF` | Shell client page. Boot copies this page to the shell bank, `BBR` `0x80`. |
+| `0x10000`–`0x1FFFF` | Shell page. This is the linked image. Boot copies it to the shell bank, `BBR` `0x80`. The scheduler and the shell client are in that page. |
 | `0x20000`–`0x2FFFF` | CP/M client slot. The image is `0x0F7E` bytes from `0x20000`. The rest of the slot is `0xFF`. |
 | `0x30000`–`0x7FFFF` | Free. The packer leaves these bytes at `0xFF`. |
 

@@ -31,25 +31,33 @@ HERE=$(dirname "$(readlink -f "$0")")
 REPO=$(readlink -f "$HERE/../../..")
 BUILD="$REPO/build/images/product"
 PROOF="$REPO/build/proofs/product"
-MON="$REPO/build/images/monitor/monitor.bin"
+BOOT="$REPO/build/images/boot-rom/bootrom_code_boot.bin"
 
 mkdir -p "$PROOF"
 make -C "$REPO/src/kernel" product
+make -C "$REPO/src/kernel" plan
+python3 "$REPO/tools/stitch_sector0.py" "$BUILD/kern.bin" "$BOOT"
 
-python3 - "$BUILD/kern.bin" "$BUILD/system.map" "$MON" "$REPO/src/monitor/monitor.asm" << 'PY'
+python3 - "$BUILD/kern.bin" "$BUILD/system.map" "$REPO/src/monitor/monitor.asm" \
+    "$REPO/build/images/plan/socket.bin" "$REPO/docs/architecture/targets.md" << 'PY'
 import pathlib, sys
 img = pathlib.Path(sys.argv[1]).read_bytes()
-mon = pathlib.Path(sys.argv[3]).read_bytes()
 text = pathlib.Path(sys.argv[2]).read_text()
+socket = pathlib.Path(sys.argv[4]).read_bytes()
+doc = pathlib.Path(sys.argv[5]).read_text().lower()
 fail = []
 
 def need(cond, msg):
     if not cond:
         fail.append(msg)
 
-need(img[:0x1000] == mon[:0x1000], "sector 0 differs from the seated shell")
 need(img[0x7B:0x85] == bytes.fromhex("afed39f8ed39f9c30000"), "fl_reset moved")
 need(img[0x1000] == 0xC3, "entry at 0x1000 is not a jump")
+need(len(socket) == 524288, f"plan socket {len(socket)}")
+length = socket[0x1007] + socket[0x1008] * 256 + socket[0x1009] * 65536
+crc = socket[0x100A] + socket[0x100B] * 256
+need(f"{length:#x}" in doc, f"plan length {length:#x} missing from the board file")
+need(f"{crc:#06x}" in doc, f"plan crc {crc:#06x} missing from the board file")
 syms = {}
 for line in text.splitlines():
     parts = line.split()
@@ -65,7 +73,7 @@ common = syms.get("common_code_end")
 need(common is not None and common <= 0xFB00, f"common_code_end {common}")
 # Product assembly of the shell. IFNDEF PRODUCT is skipped because this
 # build defines PRODUCT. A direct out0 (BBR) in a live line is a miss.
-src = pathlib.Path(sys.argv[4]).read_text()
+src = pathlib.Path(sys.argv[3]).read_text()
 stack = [True]
 kind = [None]
 live = []

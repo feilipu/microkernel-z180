@@ -30,7 +30,15 @@ REPO=$(readlink -f "$HERE/../../..")
 ROOT="$REPO/src/boot"
 BUILD="$REPO/build/images/boot-rom"
 PROOF="$REPO/build/proofs/boot-rom"
-TICKS=z88dk-ticks
+# Native cold boot waits on DMA0. The 30 Nov 2026 ticks does not move
+# those bytes. Prefer the ticks that does when this tree can see it.
+if [ -n "${TICKS:-}" ]; then
+    TICKS=$TICKS
+elif [ -x /home/phillip/src/z88dk/src/ticks/z88dk-ticks ]; then
+    TICKS=/home/phillip/src/z88dk/src/ticks/z88dk-ticks
+else
+    TICKS=z88dk-ticks
+fi
 MODEL="$REPO/tests/models/boot-rom.lua"
 
 mkdir -p "$BUILD" "$PROOF"

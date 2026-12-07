@@ -48,7 +48,7 @@ $(HERE)sc131.bin: $(HERE)pack.py images
 		--system $(SYSTEM) \
 		--output $@
 
-check: all
+check:
 	BUILD_ROOT=$(BUILD_ROOT) $(REPO)/tests/rom/check.sh
 
 clean:

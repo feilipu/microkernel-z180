@@ -199,9 +199,9 @@ CLIENT_HAVE:
         SECTION code_bank0
         IF PRODUCT
         ORG 0x1000
-; shell_main. Reset stub lands here. The stub is the seated sector 0
-; and its last jump is this address. Bytes through 0x1FFF are the
-; socket payload window. Bank code begins at 0x2000.
+; shell_main. The linked image enters here. The boot ROM in sector 0
+; jumps to 0x1000 when the payload header matches. Bytes through
+; 0x1FFF are the socket payload window. Bank code begins at 0x2000.
 shell_main:
         jp proof_main
         defs 0x0FFD, 0

@@ -24,8 +24,9 @@
 
 Sector 0 is the boot ROM. The payload at 0x1000 copies the kernel and
 the shell page, then enters proof_main. ROM services occupy 0x2000.
-The kernel image is at 0x0F000. The shell client is at 0x10000 plus
-its link address. The CP/M image is at 0x20000. The CRC covers that span.
+The kernel image is at 0x0F000. The shell page at 0x10000 is the
+linked image: the scheduler and the shell client live in that bank.
+The CP/M image is at 0x20000. The CRC covers that span.
 """
 
 import argparse
@@ -128,7 +129,10 @@ def main():
     place(image, 0, boot)
     place(image, PAYLOAD, payload)
     place(image, 0x2000, product[0x2000:0x10000])
-    place(image, 0x10000 + shell, product[shell:shell_end])
+    # The payload copies this whole page into the shell bank. The
+    # scheduler is linked after the shell client, so the page is the
+    # linked image and not the client span alone.
+    place(image, 0x10000, product[:0x10000])
     place(image, CPM_AT, cpm_file[CPM_SRC:CPM_SRC + CPM_LEN])
     image[go_at] = proof & 0xFF
     image[go_at + 1] = (proof >> 8) & 0xFF
@@ -148,6 +152,7 @@ def main():
     zeroed[0x0B] = 0
     need(crc16(zeroed) == crc, "CRC did not round-trip")
     need(image[0x0F000:0x10000] == product[0xF000:0x10000], "kernel image mismatch")
+    need(image[0x10000:0x20000] == product[:0x10000], "shell page mismatch")
     need(image[0x10000 + shell:0x10000 + shell_end] == product[shell:shell_end],
          "shell image mismatch")
     need(image[CPM_AT:SPAN_END] == cpm_file[CPM_SRC:CPM_SRC + CPM_LEN], "CP/M image mismatch")
