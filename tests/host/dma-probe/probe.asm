@@ -20,100 +20,49 @@
 ; OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 ; SOFTWARE.
 ;
-; One-byte DMA0 program with no Lua model. The six host models copy DMA0
-; themselves. If z88dk-ticks also copies, this destination becomes 0xA5
-; and the image stops at probe_dma. check.sh treats that as a failure.
+; No Lua model. 30 x ld a,a is 120 states. The enabling out0 leaves
+; 1 state. 121 states move 40 bytes. The window is 120 + 40*6 = 360.
+; rate_loop is the first ld a,a. rate_end is the disabling out0.
 
         SECTION code
         ORG 0
 
-        PUBLIC probe_quiet
-        PUBLIC probe_dma
+        PUBLIC rate_loop
+        PUBLIC rate_end
 
         di
-        ld a, 0x02
-        call fire_raw
-        ld a, 0x02
-        call fire_reloc
-        call sample
-        jr z, probe_dma
-        xor a
-        call fire_raw
-        xor a
-        call fire_reloc
+        ld hl, 0x0C00
         ld b, 64
-pace:
-        nop
-        djnz pace
-        call sample
-        jr z, probe_dma
-        ld a, 1
-        ld (0x0102), a
-probe_quiet:
-        jp probe_quiet
-
-probe_dma:
-        ld a, 0xFF
-        ld (0x0102), a
-probe_dma_spin:
-        jp probe_dma_spin
-
-; A = DMODE. Unrelocated internal block at 0x20, then DE0.
-fire_raw:
-        out0 (0x31), a
-        ld a, 0x00
+plant:
+        ld (hl), 0xA5
+        inc hl
+        djnz plant
+        xor a
         out0 (0x20), a
-        ld a, 0x01
+        ld a, 0x0C
         out0 (0x21), a
         xor a
         out0 (0x22), a
-        ld a, 0x01
         out0 (0x23), a
-        ld a, 0x01
+        ld a, 0x0C
         out0 (0x24), a
+        ld a, 0x80
+        out0 (0x23), a
         xor a
         out0 (0x25), a
-        ld a, 0x01
+        ld a, 64
         out0 (0x26), a
         xor a
         out0 (0x27), a
+        out0 (0x31), a
+        out0 (0x32), a
         ld a, 0x40
         out0 (0x30), a
-        ret
-
-; A = DMODE. ICR 0xC0, then the relocated block the kernel uses.
-fire_reloc:
-        push af
-        ld a, 0xC0
-        out0 (0x3F), a
-        pop af
-        out0 (0xF1), a
-        ld a, 0x00
-        out0 (0xE0), a
-        ld a, 0x01
-        out0 (0xE1), a
+rate_loop:
+        REPT 30
+        ld a, a
+        ENDR
+rate_end:
         xor a
-        out0 (0xE2), a
-        ld a, 0x01
-        out0 (0xE3), a
-        ld a, 0x01
-        out0 (0xE4), a
-        xor a
-        out0 (0xE5), a
-        ld a, 0x01
-        out0 (0xE6), a
-        xor a
-        out0 (0xE7), a
-        ld a, 0x40
-        out0 (0xF0), a
-        ret
-
-sample:
-        ld a, (0x0101)
-        cp 0xA5
-        ret
-
-        defs 0x0100 - ASMPC
-        defb 0xA5
-        defb 0x00
-        defb 0x00
+        out0 (0x30), a
+        jp rate_end

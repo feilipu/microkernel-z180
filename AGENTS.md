@@ -36,7 +36,7 @@ The assembler is `z88dk-z80asm`. The CCP source is the CPM-IDE tree at `/home/ph
 
 From the repository root, `make -C src/monitor` writes the shell file. `make monitor-check` assembles it again and runs the host check. That check is `tests/shell/monitor/check.sh` and `tests/models/shell-monitor.lua`. It is not part of `make check`.
 
-`z88dk-ticks` does not run Z180 DMA0. The host model owns memory and copies on a DMA0 start. `io_out` still returns `-1` for ports `0x38`, `0x39`, `0x3A`, and `0x3F`. The host check contract is the Host check section of the shell document. Do not add a CP/M program to that script to prove one board run.
+`z88dk-ticks` runs Z180 DMA0. The host model returns `-1` for a DMA register so ticks times the channel, and it mirrors the span into its own table because the CPU reads that table. `io_out` still returns `-1` for ports `0x38`, `0x39`, `0x3A`, and `0x3F`. The host check contract is the Host check section of the shell document. Do not add a CP/M program to that script to prove one board run.
 
 Inside `src/monitor/ccpimage.asm`, `$` is the offset from `ORG 0xE000`. A pad uses that offset. It does not use the absolute address.
 

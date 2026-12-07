@@ -21,9 +21,9 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 #
-# Assemble a one-byte DMA0 program and run it on z88dk-ticks with no Lua
-# model. The destination must stay 0x00. A moved byte means ticks copied
-# DMA0, and the six models would double-copy.
+# Assemble the rate loop and run it on z88dk-ticks with no Lua model.
+# The loop must move 40 bytes and the tick window must be 360.
+# A ticks without Z180 DMA0 fails this check.
 set -eu
 
 HERE=$(dirname "$(readlink -f "$0")")
@@ -34,7 +34,8 @@ TICKS=z88dk-ticks
 
 mkdir -p "$BUILD"
 rm -f "$BUILD/probe.bin" "$BUILD/probe_code.bin" "$BUILD/probe.map" \
-    "$BUILD/ram.bin" "$BUILD/ticks.err" "$BUILD/asm.err"
+    "$BUILD/at-loop.bin" "$BUILD/at-end.bin" "$BUILD/loop.out" "$BUILD/end.out" \
+    "$BUILD/ticks.err" "$BUILD/asm.err"
 
 ( cd "$HERE" && z88dk-z80asm -mz180 -b -m -s -O"$BUILD" probe.asm ) 2>"$BUILD/asm.err"
 if [ -s "$BUILD/asm.err" ]; then
@@ -43,7 +44,6 @@ if [ -s "$BUILD/asm.err" ]; then
     exit 1
 fi
 
-# -b writes one binary per section. The code section is the whole image.
 BIN="$BUILD/probe_code.bin"
 MAP="$BUILD/probe.map"
 if [ ! -f "$BIN" ] || [ ! -f "$MAP" ]; then
@@ -53,39 +53,48 @@ if [ ! -f "$BIN" ] || [ ! -f "$MAP" ]; then
 fi
 
 set +e
-"$TICKS" -mz180 -x "$MAP" -end probe_quiet -counter 200000 -no-cycles \
-    -output "$BUILD/ram.bin" "$BIN" >"$BUILD/ticks.out" 2>"$BUILD/ticks.err"
-rc=$?
+"$TICKS" -mz180 -x "$MAP" -end rate_loop -counter 1000000 \
+    -output "$BUILD/at-loop.bin" "$BIN" >"$BUILD/loop.out" 2>"$BUILD/loop.err"
+rc_loop=$?
+"$TICKS" -mz180 -x "$MAP" -end rate_end -counter 1000000 \
+    -output "$BUILD/at-end.bin" "$BIN" >"$BUILD/end.out" 2>"$BUILD/end.err"
+rc_end=$?
 set -e
 
-python3 - "$BUILD/ram.bin" "$BUILD/ticks.err" "$rc" "$BIN" << 'PY'
+python3 - "$BUILD/at-loop.bin" "$BUILD/at-end.bin" "$BUILD/loop.out" "$BUILD/end.out" \
+    "$rc_loop" "$rc_end" "$BUILD/loop.err" "$BUILD/end.err" << 'PY'
 import pathlib, sys
-ram_path, err_path, rc, bin_path = sys.argv[1:]
-err = pathlib.Path(err_path).read_text(errors="replace") if pathlib.Path(err_path).exists() else ""
-ram_file = pathlib.Path(ram_path)
-blob = pathlib.Path(bin_path).read_bytes()
+loop_bin, end_bin, loop_out, end_out, rc_loop, rc_end, loop_err, end_err = sys.argv[1:]
 fail = []
-if "counter limit" in err or int(rc) != 0:
-    fail.append(f"ticks did not reach probe_quiet (rc={rc})")
-if not ram_file.exists() or ram_file.stat().st_size < 0x103:
-    fail.append("RAM dump missing")
-else:
-    ram = ram_file.read_bytes()
-    dest = ram[0x101]
-    marker = ram[0x102]
-    if dest == 0xA5 or marker == 0xFF:
-        fail.append(
-            "z88dk-ticks moved a DMA0 byte to 0x0101. "
-            "The host models also copy DMA0. Remove that copy before "
-            "this probe can pass, or the suite double-copies."
-        )
-    elif marker != 1:
-        fail.append(f"probe marker is 0x{marker:02X}, expected 0x01")
-if len(blob) < 0x103 or blob[0x100] != 0xA5 or blob[0x101] != 0x00:
-    fail.append("probe image does not plant src 0xA5 and dest 0x00")
+
+def ticks_of(path, err_path, rc, name):
+    err = pathlib.Path(err_path).read_text(errors="replace") if pathlib.Path(err_path).exists() else ""
+    text = pathlib.Path(path).read_text(errors="replace").strip()
+    if "counter limit" in err or int(rc) != 0:
+        fail.append(f"{name} did not reach its label (rc={rc})")
+        return None
+    if not text.isdigit():
+        fail.append(f"{name} tick line is {text!r}")
+        return None
+    return int(text)
+
+def moved(path):
+    raw = pathlib.Path(path).read_bytes()
+    if len(raw) < 0x0CC0:
+        fail.append(f"{path} is {len(raw)} bytes")
+        return None
+    return sum(1 for b in raw[0x0C80:0x0CC0] if b == 0xA5)
+
+start = ticks_of(loop_out, loop_err, rc_loop, "rate_loop")
+end = ticks_of(end_out, end_err, rc_end, "rate_end")
+before = moved(loop_bin)
+after = moved(end_bin)
+if start is not None and end is not None and end - start != 360:
+    fail.append(f"rate window is {end - start} ticks, expected 360")
+if before is not None and after is not None and after - before != 40:
+    fail.append(f"rate loop moved {None if before is None or after is None else after - before} bytes, expected 40")
 if fail:
     print("FAIL dma-probe")
-    print(err)
     for line in fail:
         print(line)
     sys.exit(1)
