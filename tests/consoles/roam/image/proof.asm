@@ -96,7 +96,6 @@ copy_ca1:
         INCLUDE "tasks.asm"
 
 bank_code_end:
-
         SECTION code_lib
         SECTION bss_compiler
 
@@ -459,7 +458,6 @@ flush_n:        defb 0
 g_sent:         defb 0
 
 common_code_end:
-
         SECTION data_canary
         ORG KERNEL_CANARY
 

@@ -30,7 +30,6 @@
 ; DE the length. Return. A holds 0x00 placed or 0xFF refused.
 ; Clobber. AF, BC, DE, HL.
 spawn_image:
-
         ld a, d
         or e
         jr z, spawn_no
@@ -51,15 +50,14 @@ spawn_image:
         jr z, spawn_yes
         cp BBR_SPARE
         jr z, spawn_yes
+
 ; spawn_no. Refusal. Returns A = 0xFF with nothing written.
 spawn_no:
-
         ld a, 0xFF
         ret
 
 ; spawn_yes. Accepted. DMA-copies the image, plants page zero, returns 0.
 spawn_yes:
-
         ld a, BBR_SYSTEM
         ld (dma_src_bbr), a
         ld a, c
@@ -67,8 +65,7 @@ spawn_yes:
         ld (dma_src), hl
         ld hl, 0x0100
         ld (dma_dst), hl
-        ld h, d
-        ld l, e
+        ld hl, de
         ld (dma_len), hl
         call dma_span
         ld a, (dma_dst_bbr)
@@ -135,10 +132,12 @@ spawn_bad_x:
         ; Oversize or system-bank placement was wrongly accepted.
         ld e, 'X'
         jp nu_fail
+
 spawn_bad_f:
         ; A fitting image was refused or landed wrong.
         ld e, 'F'
         jp nu_fail
+
 spawn_bad_g:
         ; The stub canary moved. The plant overwrote it.
         ld e, 'G'

@@ -353,9 +353,11 @@ sf_z:
 fill_11:
         ld a, 0x11
         jr rec_fill
+
 fill_22:
         ld a, 0x22
         jr rec_fill
+
 fill_33:
         ld a, 0x33
 rec_fill:
@@ -396,6 +398,7 @@ pd_lp:
         sub b
         inc c
         jr pd_lp
+
 pd_out:
         push af
         ld a, c
@@ -406,30 +409,39 @@ pd_out:
 fail_a:
         ld e, 'A'
         jp nu_fail
+
 fail_b:
         ld e, 'B'
         jp nu_fail
+
 fail_c:
         ld e, 'C'
         jp nu_fail
+
 fail_h:
         ld e, 'H'
         jp nu_fail
+
 fail_s:
         ld e, 'S'
         jp nu_fail
+
 fail_d:
         ld e, 'D'
         jp nu_fail
+
 fail_o:
         ld e, 'O'
         jp nu_fail
+
 fail_p:
         ld e, 'P'
         jp nu_fail
+
 fail_m:
         ld e, 'M'
         jp nu_fail
+
 fail_z:
         ld e, 'Z'
         jp nu_fail

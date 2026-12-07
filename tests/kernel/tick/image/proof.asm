@@ -460,6 +460,7 @@ u32_eq_loop:
         inc hl
         inc de
         djnz u32_eq_loop
+
 u32_eq_out:
         pop bc
         ret
@@ -474,42 +475,55 @@ print_kv:
 fail_canary_task:
         ld hl, s_canary_task
         jp fail_msg
+
 fail_canary_kernel:
         ld hl, s_canary_kernel
         jp fail_msg
+
 fail_sp:
         ld hl, s_sp
         jp fail_msg
+
 fail_nest:
         ld hl, s_nestbad
         jp fail_msg
+
 fail_empty:
         ld hl, s_empty
         jp fail_msg
+
 fail_off:
         ld hl, s_offbad
         jp fail_msg
+
 fail_ovrn:
         ld hl, s_ovrn
         jp fail_msg
+
 fail_idle:
         ld hl, s_idlebad
         jp fail_msg
+
 fail_nprt:
         ld hl, s_nprtbad
         jp fail_msg
+
 fail_kmode:
         ld hl, s_kmodebad
         jp fail_msg
+
 fail_runs:
         ld hl, s_runs
         jp fail_msg
+
 fail_count:
         ld hl, s_count
         jp fail_msg
+
 fail_spur:
         ld hl, s_spurbad
         jp fail_msg
+
 fail_ticks:
         ld hl, s_ticksbad
         jp fail_msg
@@ -651,7 +665,6 @@ copy_c1:        defb 0, 0, 0, 0
 off_bytes:      defb 0, 0, 0, 0
 
 common_code_end:
-
         SECTION data_canary
         ORG KERNEL_CANARY
 

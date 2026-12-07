@@ -36,32 +36,46 @@
 
 bios_boot:
         jp wboot
+
 bios_wboot:
         jp trap_dispatch
+
 bios_const:
         jp bios_do_const
+
 bios_conin:
         jp bios_do_conin
+
 bios_conout:
         jp bios_do_conout
+
 bios_list:
         jp bios_do_err
+
 bios_punch:
         jp bios_do_err
+
 bios_reader:
         jp bios_do_err
+
 bios_home:
         jp bios_do_err
+
 bios_seldsk:
         jp bios_do_err
+
 bios_settrk:
         jp bios_do_err
+
 bios_setsec:
         jp bios_do_err
+
 bios_setdma:
         jp bios_do_err
+
 bios_read:
         jp bios_do_err
+
 bios_write:
         jp bios_do_err
 
@@ -112,6 +126,7 @@ bios_do_const:
         jr nz, bios_const1
         ld a, (asci0RxCount)
         jr bios_constn
+
 bios_const1:
         ld a, (asci1RxCount)
 bios_constn:

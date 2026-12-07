@@ -28,7 +28,6 @@
 
 ; A = BBR, HL = logical address for fl_addr. Clobber. AF, C, HL.
 fl_bbr:
-
         ld a, (fl_addr+1)
         and 0x0F
         ld h, a
@@ -52,21 +51,18 @@ fl_bbr:
 
 ; Map fl_addr. Caller is already DI. Return. HL logical, BBR set.
 fl_map:
-
         call fl_bbr
         out0 (BBR), a
         ret
 
 ; Bank 0. The chip is not selected in the bank window.
 fl_unmap:
-
         xor a
         out0 (BBR), a
         ret
 
 ; Three memory waits. I/O waits stay as they were.
 fl_slow:
-
         in0 a, (DCNTL)
         ld (fl_dcntl), a
         or 0xC0
@@ -74,7 +70,6 @@ fl_slow:
         ret
 
 fl_fast:
-
         ld a, (fl_dcntl)
         out0 (DCNTL), a
         ret
@@ -82,7 +77,6 @@ fl_fast:
 ; Write A at absolute HL. High bytes of the address are 0.
 ; Clobbers fl_addr and fl_data. Unmaps before return.
 fl_cmd:
-
         ld (fl_data), a
         ld (fl_addr), hl
         xor a
@@ -95,7 +89,6 @@ fl_cmd:
 
 ; AA, 55, then A as the action at 0x5555. Clobbers fl_addr.
 fl_unlock:
-
         push af
         ld hl, 0x5555
         ld a, 0xAA
@@ -108,7 +101,6 @@ fl_unlock:
         jp fl_cmd
 
 fl_hold:
-
         ld hl, fl_addr
         ld de, fl_keep
         ld bc, 4
@@ -116,7 +108,6 @@ fl_hold:
         ret
 
 fl_back:
-
         ld hl, fl_keep
         ld de, fl_addr
         ld bc, 4
@@ -126,7 +117,6 @@ fl_back:
 ; C when fl_addr is a chip sector at or above 0x1000.
 ; NC refuses sector 0 and every address at or above 0x80000.
 fl_safe:
-
         ld a, (fl_addr+3)
         or a
         jr nz, fsa_no
@@ -138,12 +128,12 @@ fl_safe:
         ld a, (fl_addr+1)
         and 0xF0
         jr z, fsa_no
-fsa_yes:
 
+fsa_yes:
         scf
         ret
-fsa_no:
 
+fsa_no:
         xor a
         ld (fl_match), a
         ret
@@ -151,7 +141,6 @@ fsa_no:
 ; Poll the mapped address in HL. C when two equal pairs match.
 ; Timeout writes 0xF0, sets fl_match to 0xFF, and returns NC.
 fl_poll:
-
         ld (fl_log), hl
         xor a
         ld (fl_match), a
@@ -164,7 +153,6 @@ fl_poll:
         ld a, (hl)
         ld c, a
 fpl_lp:
-
         ld hl, (fl_log)
         ld a, (hl)
         cp c
@@ -176,21 +164,18 @@ fpl_lp:
         cp 2
         jr z, fpl_ok
         jr fpl_dec
-fpl_mis:
 
+fpl_mis:
         xor a
         ld (fl_match), a
 fpl_dec:
-
         ld hl, fl_timo
         ld a, (hl)
         sub 1
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         ld a, (hl)
         sbc a, 0
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         ld a, (hl)
         sbc a, 0
         ld (hl), a
@@ -202,14 +187,13 @@ fpl_dec:
         call fl_cmd
         or a
         ret
-fpl_ok:
 
+fpl_ok:
         scf
         ret
 
 ; Erase the 4096-byte sector at fl_addr. C on completion.
 fl_erase:
-
         call fl_safe
         ret nc
         di
@@ -232,7 +216,6 @@ fl_erase:
 
 ; Program fl_data at fl_addr. C when the byte reads back.
 fl_prog:
-
         call fl_safe
         ret nc
         ld a, (fl_data)
@@ -257,13 +240,12 @@ fl_prog:
         jr nz, fpr_bad
         scf
         jr fl_done
-fpr_bad:
 
+fpr_bad:
         xor a
         ld (fl_match), a
 ; fl_done. Unmap, restore waits, keep the carry. Interrupts stay off.
 fl_done:
-
         push af
         call fl_unmap
         call fl_fast
@@ -272,7 +254,6 @@ fl_done:
 
 ; C when the id is 0xBFB7. Always returns the part to read mode.
 fl_id:
-
         di
         call fl_slow
         ld a, 0x90
@@ -302,14 +283,13 @@ fl_id:
         jr nz, fi_no
         scf
         ret
-fi_no:
 
+fi_no:
         or a
         ret
 
 ; Read one array byte at fl_addr into A and fl_data.
 fl_read:
-
         di
         call fl_map
         ld a, (hl)
@@ -327,7 +307,6 @@ fl_read:
 ; This label is in SECTION code_common. The map address must be at or
 ; above 0xF000. z88dk $ is the section offset, so do not test $ here.
 fl_commit:
-
         di
         in0 a, (CBR)
         cp 0xF0
@@ -335,7 +314,6 @@ fl_commit:
         ld hl, 0
         ld (fl_i), hl
 fc_sec:
-
         call fc_zml
         jp z, fc_ok
         call fl_hold
@@ -351,7 +329,6 @@ fc_sec:
         ld l, a
         ld (fl_span), hl
 fc_cmp:
-
         ld a, (fl_span+1)
         cp 0x10
         jr nc, fc_got
@@ -367,11 +344,10 @@ fc_cmp:
         ld a, 1
         ld (fl_diff), a
 fc_eq:
-
         call fc_step
         jp fc_cmp
-fc_got:
 
+fc_got:
         ld a, (fl_diff)
         or a
         jp z, fc_sec
@@ -387,7 +363,6 @@ fc_got:
         ld hl, (fl_span)
         ld (fl_todo), hl
 fc_pr:
-
         ld hl, (fl_todo)
         ld a, h
         or l
@@ -401,14 +376,14 @@ fc_pr:
         call fl_prog
         jp nc, fc_bad
         jr fc_adv
-fc_ff:
 
+fc_ff:
         call fc_flash
         ld a, (fl_data)
         cp 0xFF
         jr nz, fc_vf
-fc_adv:
 
+fc_adv:
         ld hl, fl_addr
         call fc_inc4
         ld hl, (fl_i)
@@ -416,8 +391,8 @@ fc_adv:
         ld (fl_i), hl
         call fc_decml
         jp fc_pr
-fc_sum:
 
+fc_sum:
         ld hl, (fl_wrote)
         ld de, (fl_span)
         add hl, de
@@ -426,8 +401,8 @@ fc_sum:
         ld hl, fl_wrote+2
         inc (hl)
         jp fc_sec
-fc_ok:
 
+fc_ok:
         ld hl, s_fcpr
         call fc_str
         call fc_dec
@@ -436,20 +411,19 @@ fc_ok:
         ld a, 10
         call fc_putc
         jp fl_reset
-fc_bad:
 
+fc_bad:
         ld a, (fl_match)
         cp 0xFF
         jr z, fc_to
-fc_vf:
 
+fc_vf:
         ld hl, s_fcvf
         jr fc_msg
-fc_to:
 
+fc_to:
         ld hl, s_fcto
 fc_msg:
-
         call fc_str
         ld a, (fl_addr+2)
         call fc_hex8
@@ -460,8 +434,8 @@ fc_msg:
         ld a, 10
         call fc_putc
         jp fl_reset
-fc_noram:
 
+fc_noram:
         ld hl, s_fcram
         call fc_str
         xor a
@@ -471,20 +445,15 @@ fc_noram:
 
 ; Z when no staged bytes remain.
 fc_zml:
-
         ld hl, fl_mleft
-        ld a, (hl)
-        inc hl
-        or (hl)
-        inc hl
-        or (hl)
-        inc hl
+        ld a, (hl+)
+        or (hl+)
+        or (hl+)
         or (hl)
         ret
 
 ; One staged byte. Falls through into fc_decml.
 fc_step:
-
         ld hl, fl_addr
         call fc_inc4
         ld hl, (fl_i)
@@ -494,27 +463,22 @@ fc_step:
         inc hl
         ld (fl_span), hl
 fc_decml:
-
         ld hl, fl_mleft
         ld a, (hl)
         sub 1
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         ld a, (hl)
         sbc a, 0
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         ld a, (hl)
         sbc a, 0
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         ld a, (hl)
         sbc a, 0
         ld (hl), a
         ret
 
 fc_inc4:
-
         inc (hl)
         ret nz
         inc hl
@@ -529,7 +493,6 @@ fc_inc4:
 
 ; A is the SRAM byte at fl_i. BBR is 0 on return. Caller is DI.
 fc_sram:
-
         call fc_page
         ld a, (bc)
         push af
@@ -541,7 +504,6 @@ fc_sram:
 ; Map fl_i. BC is the logical address. HL is the index.
 ; BBR stays on that SRAM page. The caller restores BBR 0.
 fc_page:
-
         ld hl, (fl_i)
         ld a, h
         rrca
@@ -560,7 +522,6 @@ fc_page:
 ; Store A at fl_i and advance. BBR is 0 on return, so the shell
 ; fetch after the return still comes from flash. Call before any erase.
 fc_store:
-
         ld (fl_byte), a
         ld a, i
         di
@@ -576,19 +537,16 @@ fc_store:
         jp po, fcs_off
         ei
 fcs_off:
-
         ret
 
 ; Read fl_addr into fl_data. Leaves BBR 0 and interrupts off.
 fc_flash:
-
         call fl_map
         ld a, (hl)
         ld (fl_data), a
         jp fl_unmap
 
 fc_str:
-
         ld a, (hl)
         or a
         ret z
@@ -599,12 +557,10 @@ fc_str:
         jr fc_str
 
 fc_putc:
-
         push af
         push bc
         ld bc, PUT_SPIN
 fcp_w:
-
         in0 a, (STAT0)
         and STAT0_TDRE
         jr nz, fcp_tx
@@ -613,18 +569,16 @@ fcp_w:
         or c
         jr nz, fcp_w
         jr fcp_w1
-fcp_tx:
 
+fcp_tx:
         pop bc
         pop af
         push af
         push bc
         out0 (TDR0), a
 fcp_w1:
-
         ld bc, PUT_SPIN
 fcp_w1l:
-
         in0 a, (STAT1)
         and STAT0_TDRE
         jr nz, fcp_tx1
@@ -635,15 +589,14 @@ fcp_w1l:
         pop bc
         pop af
         ret
-fcp_tx1:
 
+fcp_tx1:
         pop bc
         pop af
         out0 (TDR1), a
         ret
 
 fc_hex8:
-
         push af
         rrca
         rrca
@@ -652,7 +605,6 @@ fc_hex8:
         call fc_nib
         pop af
 fc_nib:
-
         and 0x0F
         add a, '0'
         cp '9'+1
@@ -661,14 +613,13 @@ fc_nib:
         jp fc_putc
 
 fc_dec:
-
         ld a, (fl_wrote+2)
         or a
         jr z, fc_d16
         ld hl, s_fc64
         jp fc_str
-fc_d16:
 
+fc_d16:
         ld hl, (fl_wrote)
         xor a
         ld (fl_match), a
@@ -683,11 +634,10 @@ fc_d16:
         ld a, l
         add a, '0'
         jp fc_putc
-fc_dig:
 
+fc_dig:
         ld a, '0'-1
 fc_dl:
-
         inc a
         or a
         sbc hl, bc
@@ -701,11 +651,9 @@ fc_dl:
         jr z, fc_ds
         ld a, '0'
 fc_do:
-
         ld (fl_match), a
         call fc_putc
 fc_ds:
-
         pop hl
         ret
 

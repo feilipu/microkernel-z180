@@ -61,10 +61,13 @@ defc _cpm_iobyte        = 3
 
 badsctr:
         ret
+
 badslct:
         ret
+
 rodisk:
         ret
+
 rofile:
         ret
 
@@ -110,6 +113,7 @@ not_ready:
 
 punch:
         ret
+
 list:
         ret
 

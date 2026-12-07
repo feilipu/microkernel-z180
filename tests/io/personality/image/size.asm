@@ -37,7 +37,9 @@
 
 wboot:
         ret
+
 syscall:
         ret
+
 report:
         ret

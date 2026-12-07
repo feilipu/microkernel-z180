@@ -73,7 +73,6 @@
 ; 8N2, then runs the self-check, the HZ measurement, the banner, and the
 ; flood. Call. Hardware reset. Return. Never returns; ends at smoke_done.
 start:
-
         di
 
         ld a, IO_BASE
@@ -111,7 +110,6 @@ start:
 ; common code is in RAM before any fetch from it. Call. HL set, BC holds
 ; 0x1000. Return. Copied. Clobber. AF, BC, DE, HL.
 copy_ca1:
-
         ld a, (hl)
         ld e, a
         ld a, 0xF0
@@ -176,7 +174,6 @@ copy_ca1:
         ld a, (hl)
 ; sync_ticks. Tick-edge sync. Spins until tick_count advances.
 sync_ticks:
-
         cp (hl)
         jr z, sync_ticks
         ld a, (hl)
@@ -189,7 +186,6 @@ sync_ticks:
 ; advanced MEASURE_TICKS. LOOP_T is the pass length in T-states.
 ; Call. tick_mark armed. Return. BCDE holds the pass count.
 meas_loop:
-
         xor a
         ld a, e
         add a, 1
@@ -207,9 +203,9 @@ meas_loop:
         cp (hl)
         jr z, meas_done
         jp meas_loop
+
 ; meas_done. Measurement done. Stores the pass count in iter_save.
 meas_done:
-
         ld a, e
         ld (iter_save), a
         ld a, d
@@ -250,7 +246,6 @@ meas_done:
 ; flood_wait. 64-byte flood wait. Spins until rx_count reaches FLOOD_N.
 ; A multi-byte drain can step over 64; at or above is done.
 flood_wait:
-
         ld a, (rx_count)
         cp FLOOD_N
         ; A multi-byte drain can step over 64. At or above is done.
@@ -259,9 +254,9 @@ flood_wait:
         ld hl, flood_deadline
         cp (hl)
         jr nz, flood_wait
+
 ; flood_done. Flood complete. Prints the result line and halts.
 flood_done:
-
         call print_result
         jp smoke_done
 
@@ -272,7 +267,6 @@ flood_done:
 ; Call. Helpers linked. Return. Checked; MATH printed and stopped on
 ; 100/3 /= 33. Clobber. AF, BC, DE, HL.
 math_self_check:
-
         ld hl, 100
         ld de, 0
         exx
@@ -286,9 +280,9 @@ math_self_check:
         ld a, l
         cp 33
         ret z
+
 ; math_bad. Self-check failed. Prints MATH and stops.
 math_bad:
-
         ld hl, s_math
         call puts
         jp smoke_done
@@ -297,7 +291,6 @@ math_bad:
 ; LED/ITER then OVRN/RX/SUM. Call. rb_* and hz_quot ready. Return. Printed.
 ; Clobber. AF, BC, DE, HL.
 print_banner:
-
         ld hl, s_cbar
         call puts
         ld a, (rb_cbar)
@@ -347,7 +340,6 @@ print_banner:
 
 ; print_result. Print the flood result line. OVRN/RX/SUM after the drain.
 print_result:
-
         ld hl, s_ovrn
         call puts
         ld hl, (ovrn_count)
@@ -369,7 +361,6 @@ print_result:
 ; Call. HL holds the string. Return. Z, HL past the terminator.
 ; Clobber. AF.
 puts:
-
         ld a, (hl)
         or a
         ret z
@@ -382,11 +373,9 @@ puts:
 ; putc. Polled ASCI0 byte out. Waits for TDRE, then writes TDR0.
 ; Call. A holds the byte. Return. Sent. Clobber. AF.
 putc:
-
         push af
 ; putc_wait. TDRE wait. Spins until the transmitter is empty.
 putc_wait:
-
         in0 a, (STAT0)
         and STAT0_TDRE
         jr z, putc_wait
@@ -396,7 +385,6 @@ putc_wait:
 
 ; phex8. Print A as two hex digits. Call. A set. Return. Printed.
 phex8:
-
         push af
         rrca
         rrca
@@ -406,7 +394,6 @@ phex8:
         pop af
 ; phex_nib. Print the low nibble of A. Call. A set. Return. Printed.
 phex_nib:
-
         and 0x0f
         add a, '0'
         cp '9'+1
@@ -414,13 +401,11 @@ phex_nib:
         add a, 7
 ; phex_out. Emit the hex digit in A.
 phex_out:
-
         jp putc
 
 ; HL = value. Leading zeros suppressed. At least one digit.
 ; pdec16. Print HL as decimal. Call. HL holds the value. Return. Printed.
 pdec16:
-
         ld c, 0
         ld de, 10000
         call pdec_dig
@@ -436,11 +421,9 @@ pdec16:
 
 ; pdec_dig. Emit one decimal digit plus '0'.
 pdec_dig:
-
         ld a, '0'-1
 ; pdec_loop. Decimal place loop. One failing subtract per place.
 pdec_loop:
-
         inc a
         or a
         sbc hl, de
@@ -453,9 +436,9 @@ pdec_loop:
         or a
         ld a, b
         ret z
+
 ; pdec_emit. Emit the units digit. Always prints.
 pdec_emit:
-
         ld c, 1
         push hl
         push de
@@ -470,7 +453,6 @@ pdec_emit:
 ; ticks, then ei/reti. Call. Hardware interrupt. Return. reti.
 ; Clobber. AF.
 prt0_isr:
-
         push af
         push hl
         in0 a, (TCR)
@@ -482,7 +464,6 @@ prt0_isr:
         inc (hl)
 ; prt_div. LED divide. Counts 128 ticks per toggle.
 prt_div:
-
         ld hl, tick_div
         inc (hl)
         ld a, (hl)
@@ -497,7 +478,6 @@ prt_div:
         inc (hl)
 ; prt_out. LED output. Toggles port 0x0E bit 2.
 prt_out:
-
         pop hl
         pop af
         ei
@@ -507,13 +487,11 @@ prt_out:
 ; counts a host-side overrun past the 4-deep FIFO.
 ; Call. Hardware interrupt. Return. reti. Clobber. AF, HL.
 asci0_isr:
-
         push af
         push hl
         push bc
 ; asci_rx. Receive byte path. Stores the byte and updates RX/SUM.
 asci_rx:
-
         in0 a, (STAT0)
         tst STAT0_RDRF
         jr z, asci_done
@@ -529,15 +507,14 @@ asci_rx:
         inc (hl)
 ; asci_ov_hi. Overrun path. Counts the dropped byte when the ring is full.
 asci_ov_hi:
-
         in0 a, (CNTLA0)
         and ~CNTLA0_EFR
         out0 (CNTLA0), a
         pop af
         jr asci_rx
+
 ; asci_keep. Kept byte path. Stores the byte when room remains.
 asci_keep:
-
         ld c, a
         ld b, 0
         ld hl, (rx_sum)
@@ -546,9 +523,9 @@ asci_keep:
         ld hl, rx_count
         inc (hl)
         jr asci_rx
+
 ; asci_done. Receive done. Common ISR exit.
 asci_done:
-
         pop bc
         pop hl
         pop af
@@ -558,14 +535,12 @@ asci_done:
 ; spur_isr. Spurious vector stub. Returns at once. Call. Any unclaimed
 ; vector. Return. reti.
 spur_isr:
-
         ei
         reti
 
 ; smoke_done. End of image. Disables interrupts and halts; the host proof
 ; stops at the banner. Call. Banner printed. Return. Never.
 smoke_done:
-
         di
         halt
 
@@ -599,7 +574,6 @@ s_math: defm "MATH"
 hz_num: defb HZ_NUM_0, HZ_NUM_1, HZ_NUM_2, HZ_NUM_3
 
 code_end:
-
         ; Helpers have no ORG. Introducing the sections here packs them
         ; after code_boot and before the common-area ORG.
         SECTION code_clib
@@ -630,7 +604,6 @@ tick_mark:      defb 0
 flood_deadline: defb 0
 hz_quot:        defw 0
 ca1_data_end:
-
         SECTION code_vectors
         ORG VEC_BASE
 

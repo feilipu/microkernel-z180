@@ -56,11 +56,9 @@ defc __Exit         = mon_break
 ; Return. A and L hold the result. H is 0, except functions 24, 27, and 31.
 ; Clobber. AF, HL. The table walk keeps BC and DE.
 bdos:
-
         jp bd_go
         defb 0, 0, 0
 bd_go:
-
         ld a, c
         cp 36
         jr nc, bd_bad
@@ -71,18 +69,17 @@ bd_go:
         jr nc, bd_pick
         inc h
 bd_pick:
-
         ld a, (hl)
         inc hl
         ld h, (hl)
         ld l, a
         jp (hl)
-bd_bad:
 
+bd_bad:
         ld a, 0xFF
         jp bd_hl
-bd_tab:
 
+bd_tab:
         defw ccp_warm
         defw bd_in
         defw bd_out
@@ -122,66 +119,57 @@ bd_tab:
 
 ; bd_ok. Call done. Returns to the CCP with the status.
 bd_ok:
-
         xor a
         jp bd_hl
 
 ; bd_hl. Status in A and L. H is 0. A is kept.
 bd_hl:
-
         ld l, a
         ld h, 0
         ret
 
 ; bd_ver. Version call. Returns the 0x22 version word.
 bd_ver:
-
         ld hl, 0x0022
         ld a, l
         ret
 
 ; bd_sel. Select drive call. Records the drive, then asks the ROM.
 bd_sel:
-
         ld a, e
         ld (bd_drive), a
         jp bd_gate
 
 ; bd_drv. Current drive call. Returns the drive in A and L.
 bd_drv:
-
         ld a, (bd_drive)
         jr bd_hl
 
 ; bd_usr. User number call. Records and returns it in A and L.
 bd_usr:
-
         ld a, e
         cp 0xFF
         jr z, bd_uget
         ld (bd_user), a
         jp bd_hl
+
 ; bd_uget. User get. Returns the recorded number in A and L.
 bd_uget:
-
         ld a, (bd_user)
         jp bd_hl
 
 ; bd_dma. Set DMA call. Records the address.
 bd_dma:
-
         ld (bd_dmaa), de
         jp bd_ok
 
 ; bd_out. Console out call. Sends E on the console path.
 bd_out:
-
         ld a, e
         jp bd_putc
 
 ; bd_raw. Raw console call. Returns the byte without cooking.
 bd_raw:
-
         ld a, e
         cp 0xFF
         jr nz, bd_out
@@ -192,7 +180,6 @@ bd_raw:
 
 ; bd_str. Print string call. $-terminated output.
 bd_str:
-
         ld a, (de)
         cp '$'
         ret z
@@ -202,7 +189,6 @@ bd_str:
 
 ; bd_stat. Console status. Returns ready or not in A and L.
 bd_stat:
-
         ld a, (3)
         ld d, a
         ld hl, sh_cstat
@@ -212,7 +198,6 @@ bd_stat:
 
 ; bd_in. Console in. Echoes through the console output path.
 bd_in:
-
         call bd_in_ne
         push af
         call bd_putc
@@ -222,7 +207,6 @@ bd_in:
 ; bd_in_ne. One byte and no echo. A rotation key steps the ring.
 ; The shell routine tries once. This loop pulls the UART again.
 bd_in_ne:
-
         ei
         ld a, (3)
         ld d, a
@@ -236,7 +220,6 @@ bd_in_ne:
 
 ; bd_rdr. Reader call. A reader that is not TTY returns Ctrl-Z.
 bd_rdr:
-
         ei
         ld a, (3)
         ld d, a
@@ -248,16 +231,13 @@ bd_rdr:
 
 ; bd_pun. Punch call. E is the byte. A punch that is not TTY drops it.
 bd_pun:
-
         ld c, e
         jr bd_punch_c
 
 ; bd_lst. List call. E is the byte. LPT: and UL1: drop it.
 bd_lst:
-
         ld c, e
 bd_list_c:
-
         ld a, (3)
         ld d, a
         ld hl, sh_list
@@ -267,7 +247,6 @@ bd_list_c:
 
 ; bd_punch_c. Punch with the byte in C.
 bd_punch_c:
-
         ld a, (3)
         ld d, a
         ld hl, sh_punch
@@ -277,13 +256,11 @@ bd_punch_c:
 
 ; bd_gio. Read the I/O byte into A and L.
 bd_gio:
-
         ld a, (3)
         jp bd_hl
 
 ; bd_sio. Store E into the I/O byte. A is 0.
 bd_sio:
-
         ld a, e
         ld (3), a
         xor a
@@ -294,7 +271,6 @@ bd_sio:
 ; Ctrl-U and Ctrl-X clear the line. Call. DE holds the buffer.
 ; Return. Line staged. Clobber. AF, BC, DE, HL.
 bd_line:
-
         ld a, (de)
         ld b, a
         inc de
@@ -302,7 +278,6 @@ bd_line:
         ld (de), a
 ; bdl_lp. Line edit loop. One keystroke per pass.
 bdl_lp:
-
         push bc
         push de
         call bd_in_ne
@@ -334,9 +309,9 @@ bdl_lp:
         add hl, de
         ld (hl), c
         jr bdl_lp
+
 ; bdl_bs. Edit backspace. Erases one character.
 bdl_bs:
-
         ld a, (de)
         or a
         jr z, bdl_lp
@@ -349,9 +324,9 @@ bdl_bs:
         ld a, 0x08
         call bd_putc
         jr bdl_lp
+
 ; bdl_kill. Edit kill. Clears the line.
 bdl_kill:
-
         ld a, (de)
         or a
         jr z, bdl_lp
@@ -364,9 +339,9 @@ bdl_kill:
         ld a, 0x08
         call bd_putc
         jr bdl_kill
+
 ; bdl_cr. Edit done. Terminates the line.
 bdl_cr:
-
         ld a, 0x0D
         call bd_putc
         ld a, 0x0A
@@ -377,7 +352,6 @@ bdl_cr:
 ; Call. A holds the byte. Return. Sent or dropped.
 ; Clobber. AF. BC, DE, and HL stay.
 bd_putc:
-
         push bc
         push de
         push hl
@@ -415,7 +389,6 @@ bdos_end:
 ; Call. Mapped bank. Return. To the caller. Clobber. AF, BC, DE, HL.
 
 io_arm:
-
         ld a, (rx_port)
         and 1
         ld (io_tty), a
@@ -428,7 +401,6 @@ io_arm:
 ; sh_cstat. Console status. D holds the I/O byte. A is 0xFF or 0.
 ; BAT: polls TTY only. UC1 follows CRT.
 sh_cstat:
-
         ld a, d
         and 3
         cp 2
@@ -437,26 +409,24 @@ sh_cstat:
         jr nc, sc_tty
         ld b, 1
         jr sc_go
-sc_tty:
 
+sc_tty:
         ld b, 0
 sc_go:
-
         call sh_pick
         jr nc, sc_no
         call sh_peek
         jr z, sc_no
         ld a, 0xFF
         ret
-sc_no:
 
+sc_no:
         xor a
         ret
 
 ; sh_conin. One console byte. D holds the I/O byte. Carry and A hold
 ; the byte, or carry is clear when the ring is empty. BAT: uses the reader.
 sh_conin:
-
         ld a, d
         and 3
         cp 2
@@ -465,32 +435,29 @@ sh_conin:
         jr c, ic_crt
         ld b, 0
         jr sh_take_b
-ic_crt:
 
+ic_crt:
         ld b, 1
         jr sh_take_b
 
 ; sh_reader. Reader byte. A reader that is not TTY returns Ctrl-Z.
 sh_reader:
-
         ld a, d
         and 0x0C
         jr z, rd_tty
         ld a, 0x1A
         scf
         ret
-rd_tty:
 
+rd_tty:
         ld b, 0
 sh_take_b:
-
         call sh_pick
         jp nc, tq_empty
         jp sh_take
 
 ; sh_conout. Send C. D holds the I/O byte. BAT: uses the list.
 sh_conout:
-
         ld a, d
         and 3
         cp 2
@@ -499,14 +466,13 @@ sh_conout:
         jr c, oc_crt
         ld b, 0
         jr sh_emit
-oc_crt:
 
+oc_crt:
         ld b, 1
         jr sh_emit
 
 ; sh_list. Send C. Bit 7 set discards the byte. CRT is the list device 01.
 sh_list:
-
         ld a, d
         rlca
         ret c
@@ -514,14 +480,13 @@ sh_list:
         jr c, il_crt
         ld b, 0
         jr sh_emit
-il_crt:
 
+il_crt:
         ld b, 1
         jr sh_emit
 
 ; sh_punch. Send C. A punch that is not TTY discards the byte.
 sh_punch:
-
         ld a, d
         and 0x30
         ret nz
@@ -529,7 +494,6 @@ sh_punch:
 
 ; sh_emit. Send C on slot B. A stuck port drops the byte.
 sh_emit:
-
         ld a, c
         push af
         call sh_pick
@@ -541,7 +505,6 @@ sh_emit:
         ld c, a
         ld hl, PUT_SPIN
 se_w0:
-
         in0 a, (STAT0)
         and STAT0_TDRE
         jr nz, se_t0
@@ -550,18 +513,17 @@ se_w0:
         or l
         jr nz, se_w0
         ret
-se_t0:
 
+se_t0:
         ld a, c
         out0 (TDR0), a
         ret
-se_1:
 
+se_1:
         pop af
         ld c, a
         ld hl, PUT_SPIN
 se_w1:
-
         in0 a, (STAT1)
         and STAT0_TDRE
         jr nz, se_t1
@@ -570,13 +532,13 @@ se_w1:
         or l
         jr nz, se_w1
         ret
-se_t1:
 
+se_t1:
         ld a, c
         out0 (TDR1), a
         ret
-se_drop:
 
+se_drop:
         pop af
         ret
 
@@ -584,17 +546,15 @@ se_drop:
 ; An empty slot uses the other attached port. Both empty clears carry.
 ; The slots and the I/O byte stay unchanged.
 sh_pick:
-
         ld a, b
         or a
         jr nz, pk_crt
         ld a, (io_tty)
         jr pk_got
-pk_crt:
 
+pk_crt:
         ld a, (io_crt)
 pk_got:
-
         cp 0xFF
         jr nz, pk_ok
         ld a, b
@@ -602,17 +562,16 @@ pk_got:
         jr nz, pk_oth
         ld a, (io_crt)
         jr pk_alt
-pk_oth:
 
+pk_oth:
         ld a, (io_tty)
 pk_alt:
-
         cp 0xFF
         jr nz, pk_ok
         xor a
         ret
-pk_ok:
 
+pk_ok:
         ld c, a
         scf
         ret
@@ -621,7 +580,6 @@ pk_ok:
 ; The first byte on an empty TTY slot attaches and is queued.
 ; The first byte on an empty CRT slot attaches and is not queued.
 sh_byte:
-
         ld a, c
         and 1
         ld c, a
@@ -640,20 +598,19 @@ sh_byte:
         cp c
         ret nz
         jp sh_put
-by_tty:
 
+by_tty:
         ld a, c
         ld (io_tty), a
         jp sh_put
-by_crt:
 
+by_crt:
         ld a, c
         ld (io_crt), a
         ret
 
 ; sh_detach. C holds the port. A TTY detach promotes CRT.
 sh_detach:
-
         ld a, (io_tty)
         cp c
         jr nz, dt_crt
@@ -662,8 +619,8 @@ sh_detach:
         ld a, 0xFF
         ld (io_crt), a
         ret
-dt_crt:
 
+dt_crt:
         ld a, (io_crt)
         cp c
         ret nz
@@ -673,7 +630,6 @@ dt_crt:
 
 ; sh_qp. C holds the port. HL returns the tail index. DE returns the buffer.
 sh_qp:
-
         ld hl, rx_q
         ld de, rx_buf
         ld a, c
@@ -686,7 +642,6 @@ sh_qp:
 
 ; sh_put. Queue B on port C. A full ring drops the byte.
 sh_put:
-
         call sh_qp
         ld a, (hl)
         ld c, a
@@ -705,7 +660,6 @@ sh_put:
 
 ; sh_peek. Port C. Z when that ring is empty. The byte stays queued.
 sh_peek:
-
         call sh_qp
         ld a, (hl)
         inc hl
@@ -714,7 +668,6 @@ sh_peek:
 
 ; sh_take. Port C. Carry and A hold the byte. Carry is clear when empty.
 sh_take:
-
         call sh_qp
         ld a, (hl)
         inc hl
@@ -731,8 +684,8 @@ sh_take:
         ld a, (hl)
         scf
         ret
-tq_empty:
 
+tq_empty:
         or a
         ret
 
@@ -745,7 +698,6 @@ hold_sp:        defw 0
 ; The routine is in the copied image, so the BBR change fetches here.
 ; Call. As above. Return. BBR is 0. Clobber. AF, BC.
 bank_hold:
-
         ld c, a
         out0 (BBR), a
         ld (hold_sp), hl
@@ -758,7 +710,6 @@ bank_hold:
 ; Call. A holds BBR. Return. Z when hold_sp is zero. BBR is 0.
 ; Clobber. AF, HL.
 bank_held:
-
         di
         out0 (BBR), a
         ld hl, (hold_sp)
@@ -775,7 +726,6 @@ bank_held:
 ; The three pops match the pushes in bank_key.
 ; Call. BBR is 0. Return. Only when the slot is empty. Clobber. AF, HL.
 bank_back:
-
         di
         ld c, a
         out0 (BBR), a
@@ -791,8 +741,8 @@ bank_back:
         pop de
         pop hl
         ret
-bb_none:
 
+bb_none:
         xor a
         out0 (BBR), a
         ret
@@ -826,7 +776,6 @@ bios_dpb:       defw 128
 ; BC and DE survive the pull, so C still holds a character.
 ; The router is in this bank. Call. Mapped bank. Return. From HL.
 io_task:
-
         push bc
         push de
         push hl
@@ -840,7 +789,6 @@ io_task:
 ; The read stays in this bank. Call. Mapped bank.
 ; Return. Rings updated. Clobber. AF, BC, HL.
 io_pull:
-
         di
         in0 a, (STAT0)
         and STAT0_RDRF
@@ -849,7 +797,6 @@ io_pull:
         ld c, 0
         call io_feed
 ip_1:
-
         in0 a, (STAT1)
         and STAT0_RDRF
         jr z, ip_dn
@@ -857,7 +804,6 @@ ip_1:
         ld c, 1
         call io_feed
 ip_dn:
-
         ret
 
 ; io_feed. Deliver one console byte in the mapped bank.
@@ -867,7 +813,6 @@ ip_dn:
 ; Return. Only when the byte did not step the bank.
 ; Clobber. AF, BC, DE, HL.
 io_feed:
-
         push af
         ld a, c
         and 1
@@ -880,8 +825,8 @@ io_feed:
         jr z, fd_key
         ld b, a
         jp sh_byte
-fd_key:
 
+fd_key:
         call bank_key
         ret
 
@@ -892,6 +837,7 @@ fd_key:
 
 bios_base:
         jp ccp_warm
+
 bios_wboot:
         jp ccp_warm
         jp bd_stat
@@ -914,33 +860,28 @@ bios_wboot:
 ; Call. C holds the byte. Return. Sent or dropped.
 ; Clobber. AF. BC, DE, and HL stay.
 bios_out:
-
         ld a, c
         jp bd_putc
 
 ; bios_rdr. Reader stub. Not in the jump table. The table uses bd_rdr.
 ; Call. None. Return. A holds Ctrl-Z. Clobber. AF.
 bios_rdr:
-
         ld a, 0x1A
         ret
 
 ; bios_ret. Unused BIOS slot. Call. None. Return. Immediate.
 ; Clobber. None.
 bios_ret:
-
         ret
 
 ; bios_io. HOME and SETIO stubs. Call. None. Return. A holds 1.
 ; Clobber. AF.
 bios_io:
-
         ld a, 1
         ret
 
 ; bios_lst. LISTST. Call. None. Return. A holds 0xFF. Clobber. AF.
 bios_lst:
-
         ld a, 0xFF
         ret
 
@@ -948,7 +889,6 @@ bios_lst:
 ; Call. BC holds the sector. DE holds the table.
 ; Return. HL holds the same sector. Clobber. HL.
 bios_trn:
-
         ld hl, bc
         ret
 
@@ -957,13 +897,11 @@ bios_trn:
 ; Return. HL is bios_dph, or 0 when that letter has no cluster.
 ; Clobber. AF, BC, DE.
 bios_sel:
-
         ld a, c
         cp 0xFF
         jr nz, bs_num
         ld a, (bd_drive)
 bs_num:
-
         cp 16
         jr nc, bs_no
         ld b, a
@@ -992,21 +930,19 @@ bs_num:
         cp 2
         jr c, bs_no
         jr bs_dph
-bs_hi:
 
+bs_hi:
         pop hl
 bs_dph:
-
         ld hl, bios_dph
         ret
-bs_no:
 
+bs_no:
         ld hl, 0
         ret
 
 ; The directory record starts here. cpm_load does not copy it.
 CPM_PATH:
-
         IF $ + 89 > 0x1000
                 ERROR "bank path crosses common RAM"
         ENDIF

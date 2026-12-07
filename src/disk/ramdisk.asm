@@ -38,7 +38,6 @@ PUBLIC ide_write_sector
 ; asm_disk_initialize. Disk ready. Reports the card present at once.
 ; Call. Mount path. Return. HL holds 0, carry set. Clobber. HL.
 asm_disk_initialize:
-
         ld hl, 0
         scf
         ret
@@ -46,7 +45,6 @@ asm_disk_initialize:
 ; ide_read_sector. Named sector read. Issues command 1 with the LBA.
 ; Call. HL holds the buffer, BCDE the LBA. Return. Carry set on success.
 ide_read_sector:
-
         ld a, 1
         jr ide_sector
 
@@ -54,7 +52,6 @@ ide_read_sector:
 ; command 2 with the LBA. Call. HL holds the buffer, BCDE the LBA.
 ; Return. Carry set on success.
 ide_write_sector:
-
         ld a, (write_hits)
         inc a
         ld (write_hits), a
@@ -63,7 +60,6 @@ ide_write_sector:
 ; ide_sector. Shared command path. Writes E/D/C/B/L/H then the command,
 ; reads the accept flag, and advances HL by 512 on success.
 ide_sector:
-
         push af
         ld a, e
         out (PORT_DISK_E), a

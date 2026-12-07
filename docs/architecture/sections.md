@@ -82,13 +82,17 @@ Rings, `code_common` at `0xF380`, the canary, and the vector table match console
 | `bss_bank0` | `0x0200`–`0x0400` |
 | `code_bank0` | `0x0400` |
 | `code_bdos` (drives) | `CCP_ORG`, tail `0xF000` |
-| rings and `code_common` | same as console-io |
+| storage-disk rings and `code_common` | same as console-io |
 
 `code_lib`, `code_driver`, `code_clib`, `code_l`, and `bss_compiler` are introduced with no `ORG`, in that order, so they pack from the `code_bank0` tail toward the ceiling. Disk's ceiling is `0xF000`. Drives' ceiling is `CCP_ORG - 0x800`. `code_clib` is empty on the disk link (`l_mirror.asm` opens it and then uses `code_l`). Drives does not link `code_driver`, `code_clib`, or `code_l`.
 
-The shipped system map records these tails. `code_common` ends at `0xFE43`. 282 bytes remain before the canary at `0xFF5D`. `code_bank0` ends at `0x3188`. `code_lib` ends at `0x43A6` and FAT data ends at `0x465A`. The BDOS stub runs from `0xE921` to `0xF000`.
+The shipped system map records these tails. The common section starts at `0xF000` and ends at `0xFAB6`. 1191 bytes remain before the canary at `0xFF5D`. `code_bank0` ends at `0x32B7`. `code_lib` ends at `0x4628` and FAT data ends at `0x48DD`. The BDOS stub runs from `0xE91D` to `0xF000`.
 
-`bank_code_end` at `0x2F48` is the start of the waiter walk. The section continues to `0x3188`. Interrupt entry, the ASCI driver, serve, the decision, and the resume epilogue stay in `code_common`. The waiter walk runs in bank 0 after the system bank is mapped.
+`bank_code_end` at `0x2F6B` is the start of the waiter walk. The section continues to `0x32B7`. Interrupt entry, the ASCI driver, serve, the decision, and the resume epilogue stay in `code_common`. The waiter walk, `install_bank`, `dma_span`, and `idle_task` run in bank 0. The four count bytes stay in common memory. The ring buffers live at `0xC000` in the system bank.
+
+A second link with the rings at `0xF000` and common code at `0xF380` matched these cycle counts. The common tail on that link was `0xFE36`. The rings stay at `0xC000`. The method document records the counts.
+
+The sources use the z88dk post-increment form for a load or a store plus `inc` or `dec` of that pointer. The sources use `ld de, hl` for a register-pair copy. Those forms expand to the same bytes as the hand sequence.
 
 The second assembler pass exists because `ld bc, FAT_BSS_BYTES` is `__bss_compiler_size - 1`. The link refuses a bss size that changes between the passes. `fat_bss.asm` does not reference `FAT_BSS_BYTES`.
 

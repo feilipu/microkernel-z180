@@ -22,8 +22,9 @@
 # SOFTWARE.
 #
 # Assemble the storage-system image and run the two-console proof under z88dk-ticks.
-# -mz180 selects the Z180. model.lua owns memory, both ASCI ports, DMA,
-# and the FAT16 RAM disk. A zero-length assembler diagnostic is required.
+# -mz180 selects the Z180. Ticks moves the DMA bytes. The model owns
+# memory, both ASCI ports, and the FAT16 RAM disk. A zero-length
+# assembler diagnostic is required.
 set -eu
 
 HERE=$(dirname "$(readlink -f "$0")")
@@ -73,9 +74,11 @@ if [ -s "$BUILD/size.err" ]; then
     exit 1
 fi
 python3 "$REPO/tools/bank_org.py" --profile system "$BUILD/size.map" "$BUILD/bank.inc"
+printf 'defc HOST_BUILD = 1\n' > "$BUILD/host.inc"
 python3 "$REPO/tools/z88dk_link.py" --set drives --here "$KERNEL" --build "$BUILD" \
     --stem system -I"$CPM" -I"$DISK" \
-    --ceiling-file "$BUILD/bank.inc" --ceiling-minus 0x800 2>"$BUILD/asm.err"
+    --ceiling-file "$BUILD/bank.inc" --ceiling-minus 0x800 \
+    --common-head 0xF000 --ring-base 0xC000 2>"$BUILD/asm.err"
 if [ -s "$BUILD/asm.err" ]; then
     echo "assembler warnings or errors:" >&2
     cat "$BUILD/asm.err" >&2
@@ -128,7 +131,15 @@ rule = "The operational rule is one writer per file until an MP/M lock layer exi
 need(rule in text, "one-writer rule missing")
 need("wake_tx" in text, "tx wake missing")
 need("wait_tx0" in text and "wait_tx1" in text, "tx waiters missing")
-need("tx_pend0" in text and "tx_pend1" in text, "tx pend missing")
+need("ld de, TCB_RES" in text and "tx_pend0" in text and "tx_pend1" in text,
+     "pending tx byte is not stored on the waiter")
+need("call detach_chains" in text and "waiter_dead" in text and "wq_unlink" in text,
+     "kill leaves a waiter linked")
+need("jr z, shell_take" in text and "SHELL_FROM" in text, "second shell take is unguarded")
+need("defs REAP_N, 0" in text, "reap table has no bound")
+need("ld (0x0066), hl" in text and "0x45ED" in text, "system bank NMI epilogue missing")
+need("IF HOST_BUILD" in text and "PORT_HOLD" in text, "host ports are not gated")
+need("ld i, a" in text, "I is not restored on the entry path")
 need("conout_full" in text, "tx block missing")
 need("jp conout_0" not in text and "jp conout_1" not in text, "tx polling spin remains")
 need("defc NEST_LIMIT         = 5" in text, "NEST_LIMIT != 5")
@@ -165,11 +176,11 @@ for name, addr in (
     ("__bss_bank0_head", 0x200),
     ("__bss_bank0_tail", 0x400),
     ("__code_bank0_head", 0x400),
-    ("__data_asci0_rx_head", 0xF000),
-    ("__data_asci0_tx_head", 0xF100),
-    ("__data_asci1_rx_head", 0xF200),
-    ("__data_asci1_tx_head", 0xF300),
-    ("__code_common_head", 0xF380),
+    ("__data_asci0_rx_head", 0xC000),
+    ("__data_asci0_tx_head", 0xC100),
+    ("__data_asci1_rx_head", 0xC200),
+    ("__data_asci1_tx_head", 0xC300),
+    ("__code_common_head", 0xF000),
     ("__data_canary_head", 0xFF5D),
     ("__code_vectors_head", 0xFFE0),
     ("__code_vectors_tail", 0x10000),
@@ -228,10 +239,10 @@ entry = at("proof_main")
 if entry is not None:
     need(entry >= 0xF000, f"proof_main {entry:#06x} is not in common")
 for name, addr_expect in (
-    ("asci0RxBuffer", 0xF000),
-    ("asci0TxBuffer", 0xF100),
-    ("asci1RxBuffer", 0xF200),
-    ("asci1TxBuffer", 0xF300),
+    ("asci0RxBuffer", 0xC000),
+    ("asci0TxBuffer", 0xC100),
+    ("asci1RxBuffer", 0xC200),
+    ("asci1TxBuffer", 0xC300),
 ):
     addr = at(name)
     if addr is not None:

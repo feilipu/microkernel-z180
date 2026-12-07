@@ -37,7 +37,6 @@ defc LCK_N = 8
 ; Return. bd_ret holds A. bd_ret_h holds H for function 24.
 ; Clobber. AF, BC, DE, HL.
 bd_rom:
-
         xor a
         ld (bd_dmacopy), a
         ld a, LED_SLOW
@@ -81,14 +80,12 @@ bd_rom:
 
 ; bdr_out. Store A and clear the high byte. Restores the bank lamp.
 bdr_out:
-
         ld (bd_ret), a
         xor a
         ld (bd_ret_h), a
 ; bdr_led. Bank lamp. Depth 0 so the next shell prompt owns the lamp.
 ; led_leave is not used. A nested sector must not snap the lamp on.
 bdr_led:
-
         xor a
         ld (led_depth), a
         ld a, LED_BANK
@@ -100,19 +97,16 @@ bdr_led:
 
 ; bdr_ff. Not found. A is 0xFF.
 bdr_ff:
-
         ld a, 0xFF
         jr bdr_out
 
 ; bdr_e1. End of file. A is 1 so the CCP DEC A sees a clean end.
 bdr_e1:
-
         ld a, 1
         jr bdr_out
 
 ; bdr_e2. Read error. A is 2. The CCP prints Bad load.
 bdr_e2:
-
         ld a, 2
         jr bdr_out
 
@@ -120,7 +114,6 @@ bdr_e2:
 ; Call. bd_fn and the staged arguments are set.
 ; Clobber. AF, BC, DE, HL.
 bdr_out_h:
-
         ld a, h
         ld (bd_ret_h), a
         ld a, l
@@ -130,7 +123,6 @@ bdr_out_h:
 ; Drive from the FCB. Byte 0 means the current drive.
 ; C when the drive is 0-15. bd_res holds it.
 bdr_drive:
-
         ld a, (bd_fcb)
         cp '?'
         jr z, bdd_cur
@@ -138,11 +130,10 @@ bdr_drive:
         jr z, bdd_cur
         dec a
         jr bdd_st
-bdd_cur:
 
+bdd_cur:
         ld a, (bd_drv_c)
 bdd_st:
-
         cp 16
         ret nc
         ld (bd_res), a
@@ -151,7 +142,6 @@ bdd_st:
 
 ; Directory for this FCB. Users 0 to 15. C when dir_clus is mounted.
 bdr_dir:
-
         ld a, (bd_usr_c)
         cp 16
         ret nc
@@ -164,20 +154,16 @@ bdr_dir:
         ex de, hl
         ld hl, dir_clus
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         scf
         ret
@@ -186,10 +172,8 @@ bdr_dir:
 ; Call. bd_fn and the staged arguments are set.
 ; Clobber. AF, BC, DE, HL.
 bdr_reset:
-
         ld c, 0
 brs_lp:
-
         call lck_at
         ld a, (hl)
         or a
@@ -201,11 +185,10 @@ brs_lp:
         dec hl
         ld (hl), 0
         jr brs_nx
-brs_back:
 
+brs_back:
         dec hl
 brs_nx:
-
         inc c
         ld a, c
         cp LCK_N
@@ -217,7 +200,6 @@ brs_nx:
 ; Call. bd_fn and the staged arguments are set.
 ; Clobber. AF, BC, DE, HL.
 bdr_select:
-
         ld a, (bd_param)
         cp 16
         jp nc, bdr_ff
@@ -232,7 +214,6 @@ bdr_select:
 ; Call. bd_fn and the staged arguments are set.
 ; Clobber. AF, BC, DE, HL.
 bdr_open:
-
         call bdr_dir
         jp nc, bdr_ff
         ld hl, bd_fcb+1
@@ -263,7 +244,6 @@ bdr_open:
 ; RC from the directory size. A full extent is 128 records.
 ; A 128-byte file is RC 1. An empty file is RC 0.
 bdr_rc:
-
         ld a, (dirent+30)
         or a
         jr nz, brc_full
@@ -278,15 +258,14 @@ bdr_rc:
         add hl, de
         ld b, 7
 brc_sh:
-
         srl h
         rr l
         djnz brc_sh
         ld a, l
         ld (bd_fcb+15), a
         ret
-brc_full:
 
+brc_full:
         ld a, 128
         ld (bd_fcb+15), a
         ret
@@ -295,7 +274,6 @@ brc_full:
 ; Call. bd_fn and the staged arguments are set.
 ; Clobber. AF, BC, DE, HL.
 bdr_close:
-
         call bdr_drive
         jr nc, bcl_ok
         ld hl, bd_fcb+1
@@ -304,16 +282,13 @@ bdr_close:
         ldir
         call lck_free
 bcl_ok:
-
         xor a
         jp bdr_out
 
 ; lck_free. Drop this bank's lock for name11. A missing lock returns.
 lck_free:
-
         ld c, 0
 lfr_lp:
-
         call lck_at
         ld a, (hl)
         or a
@@ -331,7 +306,6 @@ lfr_lp:
         ld de, name11
         ld b, 11
 lfr_nm:
-
         ld a, (de)
         cp (hl)
         jr nz, lfr_no
@@ -342,11 +316,10 @@ lfr_nm:
         call lck_at
         ld (hl), 0
         ret
-lfr_no:
 
+lfr_no:
         pop bc
 lfr_nx:
-
         inc c
         ld a, c
         cp LCK_N
@@ -357,7 +330,6 @@ lfr_nx:
 ; Call. bd_fn and the staged arguments are set.
 ; Clobber. AF, BC, DE, HL.
 bdr_first:
-
         ld hl, 0
         ld (bd_di), hl
         ld (bd_xn), hl
@@ -367,11 +339,10 @@ bdr_first:
 ; Call. bd_fn and the staged arguments are set.
 ; Clobber. AF, BC, DE, HL.
 bdr_next:
-
         call bdr_dir
         jp nc, bdr_ff
-bn_lp:
 
+bn_lp:
         ld hl, (bd_di)
         ld a, h
         cp 16
@@ -385,14 +356,14 @@ bn_lp:
         call dir_load
         jp nc, bn_skip
         jr bn_ent
-bn_load:
 
+bn_load:
         ld hl, (bd_di)
         ld (dir_i), hl
         call dir_load
         jp nc, bdr_ff
-bn_ent:
 
+bn_ent:
         ld a, (dirent)
         or a
         jp z, bdr_ff
@@ -412,8 +383,8 @@ bn_ent:
         call bdr_one
         jp nc, bn_skip
         jp bn_done
-bn_wild:
 
+bn_wild:
         ld hl, (bd_xn)
         call bdr_one
         jp nc, bn_skip
@@ -425,21 +396,20 @@ bn_wild:
         jr nc, bn_done
         ld (bd_xn), hl
         jp bn_out
-bn_done:
 
+bn_done:
         ld hl, 0
         ld (bd_xn), hl
         ld hl, (bd_di)
         inc hl
         ld (bd_di), hl
 bn_out:
-
         ld a, 1
         ld (bd_dmacopy), a
         xor a
         jp bdr_out
-bn_skip:
 
+bn_skip:
         ld hl, 0
         ld (bd_xn), hl
         ld hl, (bd_di)
@@ -449,12 +419,10 @@ bn_skip:
 
 ; C when the 11-byte name matches. A question mark matches any byte.
 bdr_match:
-
         ld hl, bd_fcb+1
         ld de, dirent
         ld b, 11
 bm_lp:
-
         ld a, (hl)
         cp '?'
         jr z, bm_nx
@@ -463,8 +431,8 @@ bm_lp:
         jr z, bm_nx
         or a
         ret
-bm_nx:
 
+bm_nx:
         inc hl
         inc de
         djnz bm_lp
@@ -476,7 +444,6 @@ bm_nx:
 ; Call. bd_fn and the staged arguments are set.
 ; Clobber. AF, BC, DE, HL.
 bdr_read:
-
         call bdr_hold
         jp nc, bdr_e2
         call rec_off
@@ -484,8 +451,8 @@ bdr_read:
         jr c, brd_body
         call lck_free
         jp bdr_e1
-brd_body:
 
+brd_body:
         call rec_load
         jp nc, bdr_e2
         ld a, 1
@@ -498,12 +465,10 @@ brd_body:
 ; Call. bd_fn and the staged arguments are set.
 ; Clobber. AF, BC, DE, HL.
 bdr_login:
-
         ld hl, 0
         ld de, 1
         ld c, 0
 bl_lp:
-
         push hl
         push de
         ld a, c
@@ -519,7 +484,6 @@ bl_lp:
         or d
         ld h, a
 bl_nx:
-
         ld a, e
         add a, a
         ld e, a
@@ -534,7 +498,6 @@ bl_nx:
 
 ; HL = lock slot C. C is kept. A slot is 24 bytes.
 lck_at:
-
         push bc
         ld h, c
         ld l, 24
@@ -547,11 +510,9 @@ lck_at:
 ; C and C = slot when this bank may hold the name.
 ; Carry clear when another bank already holds it, or the table is full.
 lck_take:
-
         ld c, 0
         ld b, 0xFF
 ltk_lp:
-
         call lck_at
         ld a, (hl)
         or a
@@ -569,7 +530,6 @@ ltk_lp:
         ld de, name11
         ld b, 11
 ltk_nm:
-
         ld a, (de)
         cp (hl)
         jr nz, ltk_nmno
@@ -579,12 +539,12 @@ ltk_nm:
         pop bc
         scf
         ret
-ltk_nmno:
 
+ltk_nmno:
         pop bc
         jr ltk_next
-ltk_other:
 
+ltk_other:
         inc hl
         ld a, (bd_res)
         cp (hl)
@@ -594,7 +554,6 @@ ltk_other:
         ld de, name11
         ld b, 11
 ltk_o:
-
         ld a, (de)
         cp (hl)
         jr nz, ltk_ono
@@ -604,11 +563,10 @@ ltk_o:
         pop bc
         or a
         ret
-ltk_ono:
 
+ltk_ono:
         pop bc
 ltk_next:
-
         inc c
         ld a, c
         cp LCK_N
@@ -619,30 +577,27 @@ ltk_next:
         ld c, a
         scf
         ret
-ltk_free:
 
+ltk_free:
         ld a, b
         cp 0xFF
         jr nz, ltk_next
         ld b, c
         jr ltk_next
-ltk_none:
 
+ltk_none:
         or a
         ret
 
 ; Fill slot C from the open directory entry.
 lck_fill:
-
         call lck_at
         ld (hl), 1
         inc hl
         ld a, (cpm_bank)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         ld a, (bd_res)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         ex de, hl
         ld hl, name11
         ld bc, 11
@@ -652,10 +607,8 @@ lck_fill:
         ld de, dirent+28
         ld b, 4
 lcf_s:
-
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         djnz lcf_s
         ret
@@ -663,10 +616,8 @@ lcf_s:
 ; C when a lock matches this bank, drive, and name.
 ; clus and file_size are copied from the slot.
 lck_load:
-
         ld c, 0
 ll_lp:
-
         call lck_at
         ld a, (hl)
         or a
@@ -684,7 +635,6 @@ ll_lp:
         ld de, name11
         ld b, 11
 ll_nm:
-
         ld a, (de)
         cp (hl)
         jr nz, ll_no
@@ -695,7 +645,6 @@ ll_nm:
         ld de, clus
         ld b, 4
 ll_c:
-
         ld a, (hl)
         ld (de), a
         inc hl
@@ -704,7 +653,6 @@ ll_c:
         ld de, file_size
         ld b, 4
 ll_z:
-
         ld a, (hl)
         ld (de), a
         inc hl
@@ -712,11 +660,10 @@ ll_z:
         djnz ll_z
         scf
         ret
-ll_no:
 
+ll_no:
         pop bc
 ll_nx:
-
         inc c
         ld a, c
         cp LCK_N
@@ -726,7 +673,6 @@ ll_nx:
 
 ; bd_off = EX * 16384 + CR * 128.
 rec_off:
-
         ld hl, bd_off
         call u32_zero
         ld a, (bd_fcb+32)
@@ -751,14 +697,12 @@ rec_off:
 
 ; C when bd_off is below file_size.
 rec_have:
-
         ld hl, bd_off
         ld de, file_size
         jp u32_cmp
 
 ; Advance CR. At 128, CR returns to 0 and EX increments.
 rec_bump:
-
         ld hl, bd_fcb+32
         inc (hl)
         ld a, (hl)
@@ -772,27 +716,22 @@ rec_bump:
 ; Read one record at bd_off into bd_rec. Short tails stay 0x1A.
 ; C when the record is staged. Carry clear on a broken chain.
 rec_load:
-
         ld a, (vol_csize)
         or a
         ret z
         ld hl, bd_tmp
         ld de, file_size
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, bd_tmp
         ld de, bd_off
@@ -811,11 +750,10 @@ rec_load:
         ret z
         cp 128
         jr c, rl_set
-rl_128:
 
+rl_128:
         ld a, 128
 rl_set:
-
         ld (bd_left), a
         ld hl, bd_bpc4
         call u32_zero
@@ -828,25 +766,20 @@ rl_set:
         ld hl, bd_skip
         ld de, bd_off
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, 255
         ld (bd_hop), a
 rl_walk:
-
         ld a, (bd_hop)
         or a
         ret z
@@ -866,31 +799,25 @@ rl_walk:
         ld hl, clus
         ld de, fatent
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         jr rl_walk
-rl_here:
 
+rl_here:
         ld hl, bd_rec
         ld b, 128
         ld a, 0x1A
 rl_pad:
-
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         djnz rl_pad
         ld hl, bd_rec
         ld (bd_dst), hl
@@ -903,7 +830,6 @@ rl_pad:
         and 1
         ld (bd_boff+1), a
 rl_sec:
-
         ld a, (bd_left)
         or a
         jp z, rl_yes
@@ -918,27 +844,22 @@ rl_sec:
         ld hl, clus
         ld de, fatent
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         xor a
         ld (bd_sector), a
         ld (bd_boff), a
         ld (bd_boff+1), a
 rl_rd:
-
         call clus_ge2m
         ret nc
         call clus_lba
@@ -948,12 +869,11 @@ rl_rd:
         jr z, rl_got
         ld b, a
 rl_inc:
-
         ld hl, lba
         call u32_inc
         djnz rl_inc
-rl_got:
 
+rl_got:
         call sd_read
         ret nc
         ld hl, 512
@@ -968,11 +888,10 @@ rl_got:
         jr c, rl_cnt
         ld a, l
         jr rl_cnt
-rl_all:
 
+rl_all:
         ld a, (bd_left)
 rl_cnt:
-
         or a
         ret z
         ld (bd_n), a
@@ -982,7 +901,6 @@ rl_cnt:
         add hl, de
         ld de, (bd_dst)
 rl_cp:
-
         ld a, (hl)
         ld (de), a
         inc hl
@@ -999,8 +917,8 @@ rl_cp:
         ld hl, bd_sector
         inc (hl)
         jp rl_sec
-rl_yes:
 
+rl_yes:
         scf
         ret
 
@@ -1010,7 +928,6 @@ rl_yes:
 ; Call. FCB staged. Return. Carry set. clus and file_size loaded.
 ; Clobber. AF, BC, DE, HL.
 bdr_hold:
-
         call bdr_dir
         ret nc
         ld hl, bd_fcb+1
@@ -1022,8 +939,8 @@ bdr_hold:
         call fcb_store
         scf
         ret
-bh_fcb:
 
+bh_fcb:
         call fcb_ok
         ret nc
         call dir_find
@@ -1034,21 +951,19 @@ bh_fcb:
         jr nc, bh_full
         call lck_fill
 bh_full:
-
         call fcb_take
         ret nc
         call lck_size
         scf
         ret
-bh_gone:
 
+bh_gone:
         jp fcb_take
 
 ; bd_off = random record * 128. The record is FCB bytes 33 to 35.
 ; bdr_roff. Random offset. Call. FCB staged. Return. bd_off set.
 ; Clobber. AF, BC, HL.
 bdr_roff:
-
         ld hl, bd_off
         call u32_zero
         ld a, (bd_fcb+33)
@@ -1059,7 +974,6 @@ bdr_roff:
         ld (bd_off+2), a
         ld b, 7
 brf_sh:
-
         ld hl, bd_off
         call u32_shl1
         djnz brf_sh
@@ -1070,7 +984,6 @@ brf_sh:
 ; Call. bd_fn and the staged arguments are set.
 ; Clobber. AF, BC, DE, HL.
 bdr_rrd:
-
         call bdr_hold
         jp nc, bdr_e2
         call bdr_roff
@@ -1088,7 +1001,6 @@ bdr_rrd:
 ; Call. bd_fn and the staged arguments are set.
 ; Clobber. AF, BC, DE, HL.
 bdr_write:
-
         call bdr_hold
         jp nc, bdr_e2
         call rec_off
@@ -1099,13 +1011,11 @@ bdr_write:
 ; Call. bd_fn and the staged arguments are set.
 ; Clobber. AF, BC, DE, HL.
 bdr_wran:
-
         call bdr_hold
         jp nc, bdr_e2
         call bdr_roff
 ; bdr_wrec. Record write. Stores bd_rec and commits the size.
 bdr_wrec:
-
         call rec_store
         jp nc, bdr_e1
         ld a, (bd_fn)
@@ -1113,7 +1023,6 @@ bdr_wrec:
         jr nz, bwr_com
         call rec_bump
 bwr_com:
-
         call bdr_commit
         jp nc, bdr_e2
         xor a
@@ -1124,7 +1033,6 @@ bwr_com:
 ; Call. bd_fn and the staged arguments are set.
 ; Clobber. AF, BC, DE, HL.
 bdr_size:
-
         call bdr_dir
         jp nc, bdr_ff
         ld hl, bd_fcb+1
@@ -1136,43 +1044,35 @@ bdr_size:
         ld hl, bd_tmp
         ld de, dirent+28
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, bd_tmp
         ld de, const127
         or a
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         dec hl
         dec hl
@@ -1180,7 +1080,6 @@ bdr_size:
         dec hl
         ld b, 7
 bsz_sh:
-
         ld hl, bd_tmp
         call u32_shr1
         djnz bsz_sh
@@ -1198,7 +1097,6 @@ bsz_sh:
 ; Call. bd_fn and the staged arguments are set.
 ; Clobber. AF, BC, DE, HL.
 bdr_make:
-
         call bdr_dir
         jp nc, bdr_ff
         ld hl, bd_fcb+1
@@ -1228,11 +1126,9 @@ bdr_make:
 ; bdr_qmark. Wildcard test. Call. Name packed. Return. Carry set if wild.
 ; Clobber. AF, BC, HL.
 bdr_qmark:
-
         ld hl, name11
         ld b, 11
 bq_lp:
-
         ld a, (hl)
         cp '?'
         jr z, bq_yes
@@ -1240,8 +1136,8 @@ bq_lp:
         djnz bq_lp
         or a
         ret
-bq_yes:
 
+bq_yes:
         scf
         ret
 
@@ -1250,7 +1146,6 @@ bq_yes:
 ; Call. bd_fn and the staged arguments are set.
 ; Clobber. AF, BC, DE, HL.
 bdr_del:
-
         call bdr_dir
         jp nc, bdr_ff
         ld hl, bd_fcb+1
@@ -1268,13 +1163,11 @@ bdr_del:
 
 ; bdr_wild. Wildcard erase. Counts erased files in bd_hop.
 bdr_wild:
-
         ld hl, 0
         ld (bd_di), hl
         xor a
         ld (bd_hop), a
 bw_lp:
-
         ld hl, (bd_di)
         ld a, h
         cp 16
@@ -1296,13 +1189,12 @@ bw_lp:
         ld hl, bd_hop
         inc (hl)
 bw_nx:
-
         ld hl, (bd_di)
         inc hl
         ld (bd_di), hl
         jr bw_lp
-bw_end:
 
+bw_end:
         ld a, (bd_hop)
         or a
         jp z, bdr_ff
@@ -1313,7 +1205,6 @@ bw_end:
 ; bdr_kill. Erase one entry. Call. dirent staged. Return. Carry set.
 ; Clobber. AF, BC, DE, HL.
 bdr_kill:
-
         ld a, (dirent+11)
         and 0x18
         ret nz
@@ -1333,7 +1224,6 @@ bdr_kill:
 ; Call. bd_fn and the staged arguments are set.
 ; Clobber. AF, BC, DE, HL.
 bdr_ren:
-
         call bdr_dir
         jp nc, bdr_ff
         ld hl, bd_fcb+1
@@ -1375,7 +1265,6 @@ bdr_ren:
 ; The FCB keeps the start cluster from open. Call. name11 and
 ; file_size set. Return. Carry set when the directory entry is stored.
 bdr_commit:
-
         call lck_size
         call fcb_grow
         call dir_find
@@ -1384,10 +1273,8 @@ bdr_commit:
         ld de, file_size
         ld b, 4
 bcm_cp:
-
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         djnz bcm_cp
         jp dir_store
@@ -1396,51 +1283,43 @@ bcm_cp:
 ; rec_store. Store one record. Call. clus is the file start. Return.
 ; Carry set and file_size at least bd_off+128. Clobber. AF, BC, DE, HL.
 rec_store:
-
         ld a, (vol_csize)
         or a
         ret z
         ld hl, bd_tmp
         ld de, bd_off
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld b, 9
 rs_sec:
-
         ld hl, bd_tmp
         call u32_shr1
         djnz rs_sec
         ld a, (vol_csize)
         ld b, 0
 rs_log:
-
         srl a
         jr z, rs_logd
         inc b
         jr rs_log
-rs_logd:
 
+rs_logd:
         ld a, b
         or a
         jr z, rs_rem0
         ld a, 1
         ld c, b
 rs_one:
-
         add a, a
         dec c
         jr nz, rs_one
@@ -1451,26 +1330,24 @@ rs_one:
         ld (bd_sector), a
         ld c, b
 rs_div:
-
         ld hl, bd_tmp
         call u32_shr1
         dec c
         jr nz, rs_div
         jr rs_cnt
-rs_rem0:
 
+rs_rem0:
         xor a
         ld (bd_sector), a
 rs_cnt:
-
         ld a, (bd_tmp+2)
         or a
         ret nz
         ld a, (bd_tmp+3)
         or a
         ret nz
-rs_walk:
 
+rs_walk:
         ld hl, (bd_tmp)
         ld a, h
         or l
@@ -1484,29 +1361,25 @@ rs_walk:
         ld hl, clus
         ld de, fatent
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         jr rs_walk
-rs_grow:
 
+rs_grow:
         call rs_ext
         ret nc
         jr rs_walk
-rs_here:
 
+rs_here:
         call clus_ge2m
         ret nc
         call clus_lba
@@ -1516,12 +1389,11 @@ rs_here:
         jr z, rs_got
         ld b, a
 rs_add:
-
         ld hl, lba
         call u32_inc
         djnz rs_add
-rs_got:
 
+rs_got:
         call sd_read
         ret nc
         ld a, (bd_off)
@@ -1540,43 +1412,35 @@ rs_got:
         ld hl, bd_tmp
         ld de, bd_off
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, bd_tmp
         ld de, const127
         or a
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         dec hl
         dec hl
@@ -1591,23 +1455,18 @@ rs_got:
         ld hl, file_size
         ld de, bd_tmp
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
 rs_ok:
-
         scf
         ret
 
@@ -1615,82 +1474,65 @@ rs_ok:
 ; rs_ext. Extend the chain. Call. clus is the last cluster. Return.
 ; Carry set with clus on the new cluster.
 rs_ext:
-
         ld hl, file_clus
         ld de, clus
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         call alloc_clus
         ret nc
         ld hl, fatent
         ld de, clus
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, clus
         ld de, file_clus
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         call fat_put
         ret nc
         ld hl, clus
         ld de, fatent
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         scf
         ret
@@ -1699,10 +1541,8 @@ rs_ext:
 ; lck_other. Foreign lock. Call. dirent staged. Return. Carry clear
 ; when another bank holds the name.
 lck_other:
-
         ld c, 0
 lo_lp:
-
         call lck_at
         ld a, (hl)
         or a
@@ -1720,7 +1560,6 @@ lo_lp:
         ld de, dirent
         ld b, 11
 lo_nm:
-
         ld a, (de)
         cp (hl)
         jr nz, lo_no
@@ -1730,11 +1569,10 @@ lo_nm:
         pop bc
         or a
         ret
-lo_no:
 
+lo_no:
         pop bc
 lo_nx:
-
         inc c
         ld a, c
         cp LCK_N
@@ -1745,10 +1583,8 @@ lo_nx:
 ; Drop this bank's lock on the dirent name.
 ; lck_drop. Drop own lock. Call. dirent staged. Return. Lock clear.
 lck_drop:
-
         ld c, 0
 ldp_lp:
-
         call lck_at
         ld a, (hl)
         or a
@@ -1767,7 +1603,6 @@ ldp_lp:
         ld de, dirent
         ld b, 11
 ldp_nm:
-
         ld a, (de)
         cp (hl)
         jr nz, ldp_no
@@ -1779,12 +1614,11 @@ ldp_nm:
         call lck_at
         ld (hl), 0
         ret
-ldp_no:
 
+ldp_no:
         pop hl
         pop bc
 ldp_nx:
-
         inc c
         ld a, c
         cp LCK_N
@@ -1794,10 +1628,8 @@ ldp_nx:
 ; Store file_size into this bank's lock for name11.
 ; lck_size. Lock size. Call. name11 and file_size set. Return. Stored.
 lck_size:
-
         ld c, 0
 lsz_lp:
-
         call lck_at
         ld a, (hl)
         or a
@@ -1815,7 +1647,6 @@ lsz_lp:
         ld de, name11
         ld b, 11
 lsz_nm:
-
         ld a, (de)
         cp (hl)
         jr nz, lsz_no
@@ -1828,19 +1659,16 @@ lsz_nm:
         ld de, file_size
         ld b, 4
 lsz_wr:
-
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         djnz lsz_wr
         scf
         ret
-lsz_no:
 
+lsz_no:
         pop bc
 lsz_nx:
-
         inc c
         ld a, c
         cp LCK_N
@@ -1851,10 +1679,8 @@ lsz_nx:
 ; Rename this bank's lock from the dirent name to name11.
 ; lck_ren. Lock rename. Call. dirent is the old name. Return. Renamed.
 lck_ren:
-
         ld c, 0
 lrn_lp:
-
         call lck_at
         ld a, (hl)
         or a
@@ -1873,7 +1699,6 @@ lrn_lp:
         ld de, dirent
         ld b, 11
 lrn_nm:
-
         ld a, (de)
         cp (hl)
         jr nz, lrn_no
@@ -1884,20 +1709,17 @@ lrn_nm:
         ld de, name11
         ld b, 11
 lrn_wr:
-
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         djnz lrn_wr
         pop bc
         ret
-lrn_no:
 
+lrn_no:
         pop hl
         pop bc
 lrn_nx:
-
         inc c
         ld a, c
         cp LCK_N
@@ -1907,7 +1729,6 @@ lrn_nx:
 ; Requested extent. (S2 & 0x3F) * 32 + (EX & 0x1F).
 ; Call. FCB staged. Return. HL is the index.
 bdr_req:
-
         ld a, (bd_fcb+14)
         and 0x3F
         ld h, a
@@ -1923,47 +1744,38 @@ bdr_req:
 ; Records in bd_tmp. ceil(size/128), and at most 65536.
 ; Call. dirent staged. Return. bd_tmp set. Clobber. AF, BC, DE, HL.
 bdr_recs:
-
         ld hl, bd_tmp
         ld de, dirent+28
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, bd_tmp
         ld de, const127
         or a
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         dec hl
         dec hl
@@ -1971,7 +1783,6 @@ bdr_recs:
         dec hl
         ld b, 7
 brc_r:
-
         ld hl, bd_tmp
         call u32_shr1
         djnz brc_r
@@ -1988,8 +1799,8 @@ brc_r:
         ld a, (bd_tmp+1)
         or a
         jr z, brc_ok
-brc_cap:
 
+brc_cap:
         xor a
         ld (bd_tmp), a
         ld (bd_tmp+1), a
@@ -1997,14 +1808,12 @@ brc_cap:
         ld a, 1
         ld (bd_tmp+2), a
 brc_ok:
-
         ret
 
 ; C when extent HL exists. Index 0 always exists.
 ; bd_skip becomes the byte threshold, index * 128.
 ; Call. bd_tmp holds the record count. Return. Carry set to emit.
 bdr_fit:
-
         ld a, h
         or l
         jr z, bft_0
@@ -2015,15 +1824,14 @@ bdr_fit:
         ld (bd_skip), hl
         ld b, 7
 bft_sh:
-
         ld hl, bd_skip
         call u32_shl1
         djnz bft_sh
         ld hl, bd_skip
         ld de, bd_tmp
         jp u32_cmp
-bft_0:
 
+bft_0:
         ld hl, bd_skip
         call u32_zero
         scf
@@ -2033,7 +1841,6 @@ bft_0:
 ; Call. dirent staged. Return. Carry set when the extent exists.
 ; bd_bpc keeps the index. Clobber. AF, BC, DE, HL.
 bdr_one:
-
         ld (bd_bpc), hl
         call bdr_recs
         ld hl, (bd_bpc)
@@ -2043,9 +1850,7 @@ bdr_one:
         ld b, 128
         xor a
 bo_z:
-
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         djnz bo_z
         ld a, (bd_usr_c)
         ld (bd_rec), a
@@ -2056,29 +1861,23 @@ bo_z:
         ld hl, bd_rec+1
         ld b, 11
 bo_nm:
-
         ld a, (hl)
         and 0x7F
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         djnz bo_nm
         ld hl, bd_off
         ld de, bd_tmp
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, bd_off
         ld de, bd_skip
@@ -2095,11 +1894,10 @@ bo_nm:
         ld a, (bd_off)
         cp 128
         jr c, bo_rc
-bo_128:
 
+bo_128:
         ld a, 128
 bo_rc:
-
         ld (bd_rec+15), a
         ld hl, (bd_bpc)
         ld a, l
@@ -2107,7 +1905,6 @@ bo_rc:
         ld (bd_rec+12), a
         ld b, 5
 bo_s2:
-
         srl h
         rr l
         djnz bo_s2
@@ -2128,30 +1925,24 @@ bo_s2:
         add hl, hl
         ld de, bd_rec+16
 bo_al:
-
         ld a, l
-        ld (de), a
-        inc de
+        ld (de+), a
         ld a, h
-        ld (de), a
-        inc de
+        ld (de+), a
         inc hl
         djnz bo_al
-bo_yes:
 
+bo_yes:
         scf
         ret
 
 ; Seal bytes 16 to 23. Byte 30 is 0xC5. Byte 31 is their XOR.
 fcb_seal:
-
         ld hl, bd_fcb+16
         xor a
         ld b, 8
 fsl_x:
-
-        xor (hl)
-        inc hl
+        xor (hl+)
         djnz fsl_x
         ld (bd_fcb+31), a
         ld a, 0xC5
@@ -2161,16 +1952,13 @@ fsl_x:
 ; Store the directory cluster and size, then seal the FCB.
 ; Call. dirent staged. Return. Sealed. Clobber. AF, BC, DE, HL.
 fcb_arm:
-
         ld hl, bd_fcb+16
         call ent_clus
         ld de, dirent+28
         ld b, 4
 fa_s:
-
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         djnz fa_s
         jr fcb_seal
@@ -2178,73 +1966,58 @@ fa_s:
 ; Refresh the FCB from clus and file_size.
 ; Call. Both set. Return. Sealed. Clobber. AF, BC, DE, HL.
 fcb_store:
-
         ld hl, bd_fcb+16
         ld de, clus
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, bd_fcb+20
         ld de, file_size
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         jr fcb_seal
 
 ; Keep the start cluster. Store file_size and seal again.
 ; Call. file_size set. Return. Sealed. Clobber. AF, BC, DE, HL.
 fcb_grow:
-
         ld hl, bd_fcb+20
         ld de, file_size
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         jr fcb_seal
 
 ; C when byte 30 is 0xC5 and byte 31 matches the XOR.
 ; Call. FCB staged. Return. Carry set when the chain is valid.
 fcb_ok:
-
         ld a, (bd_fcb+30)
         cp 0xC5
         jr nz, fo_no
@@ -2252,61 +2025,50 @@ fcb_ok:
         xor a
         ld b, 8
 fo_x:
-
-        xor (hl)
-        inc hl
+        xor (hl+)
         djnz fo_x
         ld hl, bd_fcb+31
         cp (hl)
         jr nz, fo_no
         scf
         ret
-fo_no:
 
+fo_no:
         or a
         ret
 
 ; Load clus and file_size from a sealed FCB.
 ; Call. FCB staged. Return. Carry set when the seal matches.
 fcb_take:
-
         call fcb_ok
         ret nc
         ld hl, clus
         ld de, bd_fcb+16
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, file_size
         ld de, bd_fcb+20
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         scf
         ret
@@ -2318,7 +2080,6 @@ fcb_take:
 ; Call. bd_fn and the staged arguments are set.
 ; Clobber. AF, BC, DE, HL.
 bdr_alv:
-
         ld a, (bd_drv_c)
         cp 16
         jp nc, ba_none
@@ -2328,20 +2089,16 @@ bdr_alv:
         ex de, hl
         ld hl, dir_clus
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         call fat_free
         ld a, (ls_fok)
@@ -2353,25 +2110,20 @@ bdr_alv:
         ld hl, bd_tmp
         ld de, ls_free
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (vol_csize)
         ld b, a
 ba_shl:
-
         srl b
         jr z, ba_div
         ld a, (bd_tmp+3)
@@ -2380,8 +2132,8 @@ ba_shl:
         ld hl, bd_tmp
         call u32_shl1
         jr ba_shl
-ba_div:
 
+ba_div:
         ld hl, bd_tmp
         call u32_shr1
         ld hl, bd_tmp
@@ -2400,21 +2152,19 @@ ba_div:
         ld a, (bd_tmp)
         or a
         jr z, ba_walk
-ba_cap:
 
+ba_cap:
         ld hl, 0x1000
         ld (bd_tmp), hl
         xor a
         ld (bd_tmp+2), a
         ld (bd_tmp+3), a
 ba_walk:
-
         ld hl, bd_skip
         call u32_zero
         ld hl, 0
         ld (dir_i), hl
 ba_lp:
-
         call dir_load
         jp nc, ba_mix
         ld a, (dirent)
@@ -2430,43 +2180,35 @@ ba_lp:
         ld hl, bd_off
         ld de, dirent+28
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, bd_off
         ld de, const2047
         or a
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         dec hl
         dec hl
@@ -2475,7 +2217,6 @@ ba_lp:
         jr c, ba_full
         ld b, 11
 ba_sz:
-
         ld hl, bd_off
         call u32_shr1
         djnz ba_sz
@@ -2484,23 +2225,19 @@ ba_sz:
         or a
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         dec hl
         dec hl
@@ -2521,21 +2258,20 @@ ba_sz:
         ld a, (bd_skip)
         or a
         jr nz, ba_full
-ba_nx:
 
+ba_nx:
         ld hl, (dir_i)
         inc hl
         ld (dir_i), hl
         jp ba_lp
-ba_full:
 
+ba_full:
         ld hl, 0x1000
         ld (bd_skip), hl
         xor a
         ld (bd_skip+2), a
         ld (bd_skip+3), a
 ba_mix:
-
         ld a, (bd_skip+3)
         or a
         jr nz, ba_none
@@ -2563,11 +2299,10 @@ ba_mix:
         jr c, ba_bits
         ld hl, de
         jr ba_bits
-ba_none:
 
+ba_none:
         ld hl, 0
 ba_bits:
-
         push hl
         ld hl, secbuf
         ld de, secbuf+1
@@ -2587,8 +2322,8 @@ ba_bits:
         ld (hl), 0xFF
         ldir
         jp ba_copy
-ba_some:
 
+ba_some:
         ld de, hl
         ld hl, 0x1000
         or a
@@ -2609,28 +2344,24 @@ ba_some:
         jr z, ba_rem
         ld a, 0xFF
 ba_ff:
-
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         dec bc
         ld a, b
         or c
         jr nz, ba_ff
-ba_rem:
 
+ba_rem:
         ld a, e
         or a
         jr z, ba_copy
         ld b, a
         xor a
 ba_rb:
-
         scf
         rra
         djnz ba_rb
         ld (hl), a
 ba_copy:
-
         ld hl, 512
         ld (copy_n), hl
         xor a
@@ -2643,7 +2374,6 @@ ba_copy:
         jr nz, ba_bbr
         ld a, 0x80
 ba_bbr:
-
         ld c, a
         call copy_to_bank
         ld hl, bios_alv
@@ -2653,11 +2383,9 @@ ba_bbr:
 ; Call. bd_fn and the staged arguments are set.
 ; Clobber. AF, BC, DE, HL.
 bdr_dpb:
-
         ld hl, bios_dpb
 ; bdr_ptr. Pointer result. H and L both return. A returns L.
 bdr_ptr:
-
         ld a, h
         ld (bd_ret_h), a
         ld a, l

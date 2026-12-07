@@ -47,10 +47,12 @@ prt0_isr:
         push af
         ld a, SRC_PRT
         jr isr_frame
+
 asci0_isr:
         push af
         ld a, SRC_ASCI0
         jr isr_frame
+
 asci1_isr:
         push af
         ld a, SRC_ASCI1
@@ -181,10 +183,12 @@ decision:
         pop hl
         or a
         jr z, dec_consider
+
 dec_walk:
         ld a, (iy+LIST_COUNT)
         or (iy+LIST_COUNT+1)
         jr nz, dec_pick
+
 dec_lower:
         ld a, b
         or a
@@ -198,6 +202,7 @@ dec_lower:
         push hl
         pop iy
         jr dec_walk
+
 dec_pick:
         push bc
         call select_next
@@ -305,6 +310,7 @@ kmode_ei:
         ; Flag-plus-stack before enable (N1).
         ei
         reti
+
 kmode_iff:
         pop af
         reti
@@ -351,6 +357,7 @@ conout_0:
         jr z, conout_ok
         ei
         jp conout_0
+
 conout_ok:
         xor a
         jp return_a
@@ -413,6 +420,7 @@ conin_spin:
         ld (asci0_rx_wake), a
         call asm_asci0_getc
         jr nc, conin_remark
+
 conin_stay:
         push hl
         ld a, (win_armed)
@@ -687,6 +695,7 @@ task_resume:
         xor a
         ld (need_resched), a
         jp decision
+
 resume_body:
         out (PORT_OFF), a
         ld a, (nest_depth)
@@ -775,6 +784,7 @@ task_resume_ei:
         ; Flag-plus-stack before enable (N1).
         ei
         ret
+
 resume_iret:
         pop af
         push af
@@ -785,6 +795,7 @@ resume_iret_ei:
         ; Flag-plus-stack before enable (N1).
         ei
         reti
+
 task_iff0:
         xor a
         ld (in_kernel), a
@@ -799,6 +810,7 @@ task_iff0:
         jr z, task_iff0_iret
         pop af
         ret
+
 task_iff0_iret:
         pop af
         push af

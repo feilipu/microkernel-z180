@@ -115,6 +115,7 @@ yield_flag_set:
         jr z, yield_to_a
         ld hl, TCB2
         jr yield_have
+
 yield_to_a:
         ld hl, TCB1
 yield_have:
@@ -160,6 +161,7 @@ yield_bbr_task:
         out (PORT_TAIL), a
         pop af
         jp po, yield_iff_off
+
 yield_tail_ei:
         ; The switch is done. Task stack, registers restored except the
         ; real AF still under SP, in_kernel still 1. A strike takes the
@@ -171,6 +173,7 @@ yield_tail_wait:
         ld a, (tail_arm)
         or a
         jr nz, yield_tail_wait
+
 yield_iff_off:
         pop af
 yield_ret:
@@ -189,6 +192,7 @@ kernel_mode_isr:
         ld hl, tail_hits
         call inc32
         jr isr_count_done
+
 isr_from_task:
         ld hl, task_entry_hits
         call inc32
@@ -221,6 +225,7 @@ inc32_loop:
         jr nz, inc32_done
         inc hl
         djnz inc32_loop
+
 inc32_done:
         pop bc
         pop hl

@@ -277,6 +277,7 @@ ta_qrep:
         cp 0xFF
         jr z, ta_qgot
         djnz ta_qrep
+
 ta_qgot:
         ld (res_fn11f), a
         cp 0xFF
@@ -1006,45 +1007,59 @@ puthex_nib:
 fail_canary_task:
         ld hl, s_canary_task
         jp fail_msg
+
 fail_canary_kernel:
         ld hl, s_canary_kernel
         jp fail_msg
+
 fail_sp:
         ld hl, s_spbad
         jp fail_msg
+
 fail_nest:
         ld hl, s_nestbad
         jp fail_msg
+
 fail_svc:
         ld hl, s_svc
         jp fail_msg
+
 fail_empty:
         ld hl, s_empty
         jp fail_msg
+
 fail_spin:
         ld hl, s_spinbad
         jp fail_msg
+
 fail_state:
         ld hl, s_state
         jp fail_msg
+
 fail_fn:
         ld hl, s_fnbad
         jp fail_msg
+
 fail_line:
         ld hl, s_linebad
         jp fail_msg
+
 fail_stack:
         ld hl, s_stackbad
         jp fail_msg
+
 fail_wboot:
         ld hl, s_wbootbad
         jp fail_msg
+
 fail_wgap:
         ld hl, s_wgapbad
         jp fail_msg
+
 fail_warm:
         ld hl, s_warmbad
         jp fail_msg
+
 fail_peer:
         ld hl, s_peerbad
         jp fail_msg
@@ -1122,7 +1137,6 @@ frame_pc:       defw 0
 frame_bbr:      defb 0
 
 common_code_end:
-
         SECTION data_canary
         ORG KERNEL_CANARY
 

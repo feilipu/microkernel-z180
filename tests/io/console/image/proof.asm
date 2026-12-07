@@ -256,6 +256,7 @@ a_task:
         or a
         sbc hl, de
         jr c, a_task
+
 a_rx:
         ld hl, (a_loops)
         inc hl
@@ -281,6 +282,7 @@ a_rx:
         ld a, PHASE_TYPED
         out (PORT_PHASE), a
         jp a_rx
+
 a_flood_phase:
         ld hl, (echo_i)
         ld de, WAKE_N + TYPED_N
@@ -301,6 +303,7 @@ check_echo:
         jr nc, check_typed
         ld a, (echo_i)
         jr check_cmp
+
 check_typed:
         ld de, TYPED_N
         or a
@@ -314,6 +317,7 @@ check_typed:
         add hl, de
         ld a, (hl)
         jr check_cmp
+
 check_flood:
         ld hl, (echo_i)
         ld de, WAKE_N + TYPED_N
@@ -447,6 +451,7 @@ prove_banner:
         or a
         sbc hl, de
         jp nc, fail_lat
+
 prove_ok:
         ret
 
@@ -505,39 +510,51 @@ puthex_nib:
 fail_canary_task:
         ld hl, s_canary_task
         jp fail_msg
+
 fail_canary_kernel:
         ld hl, s_canary_kernel
         jp fail_msg
+
 fail_sp:
         ld hl, s_sp
         jp fail_msg
+
 fail_nest:
         ld hl, s_nestbad
         jp fail_msg
+
 fail_svc:
         ld hl, s_svc
         jp fail_msg
+
 fail_empty:
         ld hl, s_empty
         jp fail_msg
+
 fail_spin:
         ld hl, s_spinbad
         jp fail_msg
+
 fail_echo:
         ld hl, s_echobad
         jp fail_msg
+
 fail_wake:
         ld hl, s_wakebad
         jp fail_msg
+
 fail_yield:
         ld hl, s_yieldbad
         jp fail_msg
+
 fail_slept:
         ld hl, s_sleptbad
         jp fail_msg
+
 fail_lat:
         ld hl, s_latbad
         jp fail_msg
+
 fail_spur:
         ld hl, s_spurbad
         jp fail_msg
@@ -625,7 +642,6 @@ frame_pc:       defw 0
 frame_bbr:      defb 0
 
 common_code_end:
-
         SECTION data_canary
         ORG KERNEL_CANARY
 

@@ -29,11 +29,9 @@
 ; and the flush replays them on reattach. Call. Framed once at boot.
 ; Return. Never returns; parks after the run.
 task_a:
-
         ld a, 64
         ld (a_left), a
 ta_ch:
-
         ld a, (a_left)
         or a
         jr z, ta_park
@@ -48,19 +46,17 @@ ta_ch:
         out (PORT_AS), a
         call yield
         jp ta_ch
+
 ; ta_park. Parked hang. Yields forever; the bank stays runnable.
 ta_park:
-
         call yield
         jp ta_park
 
 ; task_b. Bank 2 counter printer. Emits 16 Bs, counting each on PORT_BS,
 ; then parks. Call. Framed once at boot. Return. Never returns.
 task_b:
-
         ld b, 16
 tb_lp:
-
         push bc
         ld e, 'B'
         ld c, 2
@@ -72,9 +68,9 @@ tb_lp:
         call yield
         pop bc
         djnz tb_lp
+
 ; tb_park. Parked hang. Yields forever while detached or attached.
 tb_park:
-
         call yield
         jp tb_park
 
@@ -82,7 +78,6 @@ tb_park:
 ; so the shell and started banks have somewhere to roam from. Call.
 ; Framed once at boot. Return. Never returns; yields forever.
 task_c:
-
         call yield
         jp task_c
 
@@ -92,7 +87,6 @@ task_c:
 ; FN_START, and line editing is proved by the COM proof. Call. Framed
 ; once at boot. Return. Never returns; parks after the start.
 task_shell:
-
         ld hl, s_prompt
         call puts_line
         ld e, 0xFF
@@ -113,18 +107,16 @@ task_shell:
         call bdos_call
 ; sh_park. Parked shell. Yields forever; the port roams on.
 sh_park:
-
         call yield
         jr sh_park
+
 ; sh_full. No free bank. Prints FULL and parks. Call. Start refused.
 ; Return. Reported.
 sh_full:
-
         ld hl, s_full
         call puts_line
 ; sh_fullpark. Parked on full. Yields forever.
 sh_fullpark:
-
         call yield
         jr sh_fullpark
 
@@ -132,7 +124,6 @@ sh_fullpark:
 ; instance, then reports PASS and stops the machine. Call. Framed on
 ; demand by FN_START. Return. Never; ends at proof_done.
 guest_task:
-
         ld a, (g_sent)
         cp 32
         jr nc, guest_done
@@ -143,9 +134,9 @@ guest_task:
         inc (hl)
         call yield
         jr guest_task
+
 ; guest_done. Guest report. Prints PASS and stops the machine.
 guest_done:
-
         ld a, 1
         out (PORT_BANNER), a
         ld hl, s_frep
@@ -161,10 +152,10 @@ guest_done:
         ld a, 1
         out (PORT_STOP), a
         jp proof_done
+
 ; putdec3. Print A (0-255) as three decimal digits to the banner.
 ; Call. A holds the value. Return. Printed. Clobber. AF, BC, DE, HL.
 putdec3:
-
         ld b, 0
         ld c, 100
         call putdec_d
@@ -172,9 +163,9 @@ putdec3:
         call putdec_d
         add a, '0'
         jp putc
+
 ; putdec_d. One decimal digit. C holds the place. Call. A/C staged.
 putdec_d:
-
         ld b, '0' - 1
 pd_lp:
         inc b
@@ -190,14 +181,12 @@ pd_lp:
 ; bdos_call. BDOS call. Calls CALL 5 with C/E/DE staged. Call. C holds
 ; the function. Return. HL/A hold the status. Clobber. AF, BC, DE, HL.
 bdos_call:
-
         call 0x0005
         ret
 
 ; yield. Yield the CPU. Issues FN_YIELD and returns on resume.
 ; Call. Any task. Return. Resumed. Clobber. AF, BC.
 yield:
-
         ld c, FN_YIELD
         call syscall
         ret
@@ -206,14 +195,17 @@ yield:
 fail_a:
         ld e, 'A'
         jp nu_fail
+
 ; fail_b. Task B failed. Stops with 'B'.
 fail_b:
         ld e, 'B'
         jp nu_fail
+
 ; fail_s. Shell failed. Stops with 'S'.
 fail_s:
         ld e, 'S'
         jp nu_fail
+
 ; fail_g. Guest failed. Stops with 'G'.
 fail_g:
         ld e, 'G'

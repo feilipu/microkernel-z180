@@ -45,10 +45,12 @@ prt0_isr:
         push af
         ld a, SRC_PRT
         jr isr_frame
+
 asci0_isr:
         push af
         ld a, SRC_ASCI0
         jr isr_frame
+
 asci1_isr:
         push af
         ld a, SRC_ASCI1
@@ -194,6 +196,7 @@ kmode_ei:
         ; Flag-plus-stack before enable (N1).
         ei
         reti
+
 kmode_iff:
         pop af
         reti
@@ -368,6 +371,7 @@ list_for_prio:
         ld a, b
         or a
         jr z, lfp_done
+
 lfp_step:
         push iy
         pop hl
@@ -376,6 +380,7 @@ lfp_step:
         push hl
         pop iy
         djnz lfp_step
+
 lfp_done:
         pop bc
         pop de
@@ -393,6 +398,7 @@ dec_walk:
         ld a, (iy+LIST_COUNT)
         or (iy+LIST_COUNT+1)
         jr nz, dec_pick
+
 dec_lower:
         ld a, b
         or a
@@ -406,6 +412,7 @@ dec_lower:
         push hl
         pop iy
         jr dec_walk
+
 dec_pick:
         call select_next
         ld (pxCurrentTCB), hl
@@ -578,6 +585,7 @@ task_resume_ei:
         ; Flag-plus-stack before enable (N1).
         ei
         ret
+
 resume_iret:
         pop af
         push af
@@ -588,6 +596,7 @@ resume_iret_ei:
         ; Flag-plus-stack before enable (N1).
         ei
         reti
+
 task_iff0:
         xor a
         ld (in_kernel), a
@@ -602,6 +611,7 @@ task_iff0:
         jr z, task_iff0_iret
         pop af
         ret
+
 task_iff0_iret:
         pop af
         push af
@@ -749,24 +759,31 @@ nu_fail:
 fail_canary_task:
         ld e, 'C'
         jp nu_fail
+
 fail_canary_kernel:
         ld e, 'K'
         jp nu_fail
+
 fail_sp:
         ld e, 'S'
         jp nu_fail
+
 fail_nest:
         ld e, 'N'
         jp nu_fail
+
 fail_svc:
         ld e, 'V'
         jp nu_fail
+
 fail_queue:
         ld e, 'Q'
         jp nu_fail
+
 fail_empty:
         ld e, 'E'
         jp nu_fail
+
 fail_spin:
         ld e, 'P'
         jp nu_fail

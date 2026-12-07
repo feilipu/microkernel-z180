@@ -117,6 +117,8 @@ def parse_args():
     parser.add_argument("--ceiling-file", type=pathlib.Path)
     parser.add_argument("--ceiling-symbol", default="CCP_ORG")
     parser.add_argument("--ceiling-minus", default="0")
+    parser.add_argument("--common-head", default="0xF380")
+    parser.add_argument("--ring-base", default=None)
     parser.add_argument("--z80asm", default="z88dk-z80asm")
     parser.add_argument(
         "-I",
@@ -203,7 +205,7 @@ def sections_from(build, stem):
     return section_image.sections_of(records)
 
 
-def check_layout(sections, ceiling, ccp):
+def check_layout(sections, ceiling, ccp, common_head, ring_base):
     allowed = set(OURS) | set(PACKED)
     for name, info in sections.items():
         if info["size"] == 0 and name in PACKED:
@@ -236,12 +238,20 @@ def check_layout(sections, ceiling, ccp):
         cursor = info["tail"]
     if cursor > ceiling:
         raise SystemExit(f"packed library ends at {cursor:#x}, ceiling is {ceiling:#x}")
-    for name, addr in RINGS.items():
+    rings = dict(RINGS)
+    if ring_base is not None:
+        rings = {
+            "data_asci0_rx": ring_base,
+            "data_asci0_tx": ring_base + 0x100,
+            "data_asci1_rx": ring_base + 0x200,
+            "data_asci1_tx": ring_base + 0x300,
+        }
+    for name, addr in rings.items():
         info = sections.get(name)
         if info is None or info["head"] != addr:
             raise SystemExit(f"{name} is {info}")
     common = sections.get("code_common")
-    if common is None or common["head"] != 0xF380 or common["tail"] > 0xFF5D:
+    if common is None or common["head"] != common_head or common["tail"] > 0xFF5D:
         raise SystemExit(f"code_common is {common}")
     canary = sections.get("data_canary")
     if canary is None or canary["head"] != 0xFF5D or canary["size"] != 1:
@@ -298,13 +308,23 @@ def main():
             f"bss size changed between passes: {bss['size']:#x} then "
             f"{None if bss2 is None else bss2['size']:#x}"
         )
-    check_layout(second, ceiling, ccp)
+    common_head = parse_int(args.common_head)
+    ring_base = None if args.ring_base is None else parse_int(args.ring_base)
+    check_layout(second, ceiling, ccp, common_head, ring_base)
+    rings = dict(RINGS)
+    if ring_base is not None:
+        rings = {
+            "data_asci0_rx": ring_base,
+            "data_asci0_tx": ring_base + 0x100,
+            "data_asci1_rx": ring_base + 0x200,
+            "data_asci1_tx": ring_base + 0x300,
+        }
     ats = [
         ("code_reset", 0),
         ("bss_bank0", 0x200),
         ("code_bank0", 0x400),
-        *RINGS.items(),
-        ("code_common", 0xF380),
+        *rings.items(),
+        ("code_common", common_head),
         ("data_canary", 0xFF5D),
         ("code_vectors", 0xFFE0),
     ]

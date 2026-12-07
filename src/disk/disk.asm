@@ -61,13 +61,11 @@ defc ROM_STATUS_FAIL   = 0x00FF
 ; Call. C holds the BDOS disk function. Return. HL holds the BDOS status.
 ; Clobber. AF, BC, DE, HL.
 rom_go:
-
         ld hl, romfns
         ld b, 0
         add hl, bc
         add hl, bc
-        ld a, (hl)
-        inc hl
+        ld a, (hl+)
         ld h, (hl)
         ld l, a
         jp (hl)
@@ -78,7 +76,6 @@ rom_go:
 ; FN_DONE. Priority 2, the only caller of mini-FAT. Call. Framed once
 ; at boot. Return. Never returns.
 disk_thread:
-
         call disk_clear
         call fat_mount
         jp nc, disk_mount_bad
@@ -89,7 +86,6 @@ disk_thread:
 ; disk_loop. Request loop. Accepts the next caller; a paired overlap takes
 ; one FN_PAUSE turn first. Call. Mounted. Return. Never returns.
 disk_loop:
-
         call disk_reap
         ld c, FN_ACCEPT
         call syscall
@@ -106,7 +102,6 @@ disk_loop:
 ; caller's drive row, runs the ROM for the staged function under the
 ; one-writer rule, pushes the context back, and completes the waiter.
 disk_pulled:
-
         call disk_reap
         call ctx_pull
         call drives_install
@@ -130,28 +125,34 @@ disk_pulled:
 ; 13, 14, 15, 17, 18, 20, 24, 33, 35, 36. A new mutating function must
 ; join the guard list above, not fall through to disk_dispatch.
         jr disk_dispatch
+
 ow_close:
         call ow_release
         jr disk_dispatch
+
 ow_erase:
         call ow_other
         jr nz, ow_deny
         call ow_release
         jr disk_dispatch
+
 ow_claim:
         call ow_take
         jr nz, ow_deny
         call disk_dispatch_call
         call ow_drop_if_fail
         jr disk_after
+
 ow_rename:
         call ow_rename_go
         jr nz, ow_deny
         jr disk_after
+
 ow_attr:
         call ow_other
         jr nz, ow_deny
         jr disk_dispatch
+
 ; disk_no_bank. drives_install refused a bank with no drive row. Deny
 ; instead of running the ROM under whatever row the previous caller
 ; left installed.
@@ -159,10 +160,12 @@ disk_no_bank:
         ld hl, ROM_STATUS_FAIL
         ld (status), hl
         jr disk_after
+
 ow_deny:
         ld hl, ROM_STATUS_FAIL
         ld (status), hl
         jr disk_after
+
 disk_dispatch:
         call disk_dispatch_call
 disk_after:
@@ -182,11 +185,11 @@ disk_dispatch_call:
         jr z, disk_reg
         ld de, bdos_fcb
         jr disk_rom
+
 ; disk_reg. Register-only call. Functions 13, 14, 24 pass E unstaged.
 ; Function 14 selects a letter, so check the installed row here: the
 ; one-writer claim does not cover select.
 disk_reg:
-
         ld a, (fn_save)
         cp 14
         jr nz, disk_reg_go
@@ -202,6 +205,7 @@ disk_reg:
         ld a, (hl)
         or a
         jr z, disk_reg_bad
+
 disk_reg_go:
         ld a, (eparam)
         ld e, a
@@ -209,15 +213,16 @@ disk_reg_go:
         ld a, (fn_save)
         ld c, a
         jr disk_rom
+
 disk_reg_bad:
         ld hl, ROM_STATUS_FAIL
         ld (status), hl
         ret
+
 ; disk_rom. ROM call. Runs rom_go for the staged function and stores HL
 ; in status. Call. C holds the function. Return. Status stored.
 ; Clobber. AF, BC, DE, HL.
 disk_rom:
-
         call rom_go
         ld (status), hl
         ret
@@ -237,7 +242,6 @@ disk_mount_bad:
 ; The block is z88dk libsrc/classic/minifat/fat_bss.asm.
 ; Call. Mount path. Return. Zeroed. Clobber. AF, BC, DE, HL.
 disk_clear:
-
         ld hl, _cpm_dir_sclust
         ld de, _cpm_dir_sclust+1
         ; FAT_BSS_BYTES is __bss_compiler_size - 1 from the link map.
@@ -263,24 +267,19 @@ disk_clear:
 ; write the table, so a later function 13 keeps these letters.
 ; Call. Mounted. Return. Table recorded. Clobber. AF, BC, DE, HL.
 disk_letters:
-
         ld hl, _cpm_dir_sclust
         ld (hl), 2
         inc hl
         xor a
-        ld (hl), a
-        inc hl
-        ld (hl), a
-        inc hl
+        ld (hl+), a
+        ld (hl+), a
         ld (hl), a
         ld hl, _cpm_dir_sclust+4
         ld (hl), 6
         inc hl
         xor a
-        ld (hl), a
-        inc hl
-        ld (hl), a
-        inc hl
+        ld (hl+), a
+        ld (hl+), a
         ld (hl), a
         ld bc, 0
         ld de, 2
@@ -320,6 +319,7 @@ let_lp:
         pop de
         inc de
         jr let_lp
+
 let_done:
         ret
 
@@ -354,7 +354,6 @@ expect_map:
 
 ; disk_letter_bad. Fixture mismatch. Stops the proof with 'L'.
 disk_letter_bad:
-
         ld e, 'L'
         jp nu_fail
 
@@ -362,7 +361,6 @@ disk_letter_bad:
 ; bank into the system bank at the same logical address.
 ; Call. disk_waiter holds the TCB. Return. Pulled. Clobber. AF, BC, HL.
 ctx_pull:
-
         ld hl, (disk_waiter)
         inc hl
         inc hl
@@ -373,7 +371,6 @@ ctx_pull:
 ; ctx_push. Push the waiter context back. DMA-copies disk_ctx from the
 ; system bank to the user bank. Return. Pushed. Clobber. AF, BC, HL.
 ctx_push:
-
         ld hl, (disk_waiter)
         inc hl
         inc hl
@@ -385,7 +382,6 @@ ctx_push:
 ; address. Call. A holds the source BBR, C the destination BBR.
 ; Return. Copied; falls into dma_span. Clobber. AF, HL.
 ctx_dma:
-
         ld (dma_src_bbr), a
         ld a, c
         ld (dma_dst_bbr), a
@@ -427,19 +423,16 @@ drives_install:
         ld b, 16
 di_lp:
         ld a, (hl)
-        ld (de), a
-        inc de
+        ld (de+), a
         xor a
-        ld (de), a
-        inc de
-        ld (de), a
-        inc de
-        ld (de), a
-        inc de
+        ld (de+), a
+        ld (de+), a
+        ld (de+), a
         inc hl
         djnz di_lp
         xor a
         ret
+
 di_no_row:
         or 1
         ret
@@ -465,6 +458,7 @@ bank_index:
         jr nc, bi_no
         scf
         ret
+
 bi_no:
         or a
         ret
@@ -502,6 +496,8 @@ ow_old_held:    defb 0
 ; Carry set when the staged FCB names a mounted letter.
 ; ow_id. Identify the staged name. Resolves the FCB drive (explicit or
 ; current) through the installed letter table to a directory cluster.
+; A zero drive byte is the current drive. That letter is written back
+; into the FCB so a later close names the same directory.
 ; Call. disk_waiter and bdos_fcb staged. Return. Carry with ow_cl and
 ; ow_nm set, or clear for an unmounted letter. Clobber. AF, BC, DE, HL.
 ow_id:
@@ -517,7 +513,16 @@ ow_id:
         cp 16
         jr nc, ow_bad
         jr ow_drv
+
 ow_cur:
+        ld a, (bdos_fcb)
+        and 0xE0
+        ld c, a
+        ld a, (bdos_drive)
+        inc a
+        and 0x1F
+        or c
+        ld (bdos_fcb), a
         ld a, (bdos_drive)
 ow_drv:
         add a, a
@@ -536,6 +541,7 @@ ow_drv:
         ldir
         scf
         ret
+
 ow_bad:
         or a
         ret
@@ -570,24 +576,23 @@ ow_take:
         ld a, (ow_bbr)
         cp (hl)
         ret z
+
 ow_no:
         or 1
         ret
+
 ow_alloc:
         ld a, d
         or e
         jr z, ow_no
         ld (ow_fresh), de
-        ld h, d
-        ld l, e
+        ld hl, de
         ld (hl), 1
         inc hl
         ld a, (ow_bbr)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         ld a, (ow_cl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         ex de, hl
         ld hl, ow_nm
         ld bc, 11
@@ -627,6 +632,7 @@ ow_other:
         ret z
         or 1
         ret
+
 ow_none:
         xor a
         ret
@@ -660,6 +666,7 @@ ow_ren_dst:
         ld a, (ow_bbr)
         cp (hl)
         jp nz, ow_no
+
 ow_ren_call:
         call disk_dispatch_call
         ld hl, ROM_STATUS_FAIL
@@ -677,22 +684,20 @@ ow_ren_call:
         jr z, ow_ren_take
         xor a
         ret
+
 ; The held source claim was released above. That free slot is the
 ; one this take stores. The table cannot be full on this path.
 ow_ren_take:
         ld a, d
         or e
         jp z, ow_no
-        ld h, d
-        ld l, e
+        ld hl, de
         ld (hl), 1
         inc hl
         ld a, (ow_bbr)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         ld a, (ow_cl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         ex de, hl
         ld hl, ow_nm
         ld bc, 11
@@ -720,6 +725,7 @@ ow_drop_if_fail:
         ld hl, 0
         ld (ow_fresh), hl
         ret
+
 ow_drop_ok:
         ld hl, 0
         ld (ow_fresh), hl
@@ -747,6 +753,7 @@ orb_lp:
         xor a
         ld (hl), a
         jr orb_step
+
 orb_back:
         dec hl
 orb_step:
@@ -764,15 +771,17 @@ ow_rel_bbr:     defb 0
 ; reap_tab. One slot per launched bank. The kernel records a killed
 ; task's BBR here; disk_reap releases that bank's claims before the
 ; next request, so ow_tab keeps a single writer, the disk thread.
-reap_tab:       defs 4, 0
+defc REAP_N            = 5
+reap_tab:       defs REAP_N, 0
 
 ; A = BBR of a killed bank. reap_add records it for disk_reap.
 ; Called from sys_kill with interrupts off. Return. Recorded, or a
-; duplicate ignored. Clobber. AF, B, E, HL.
+; duplicate ignored. A full table does not overwrite an occupied slot.
+; Clobber. AF, B, E, HL.
 reap_add:
         ld e, a
         ld hl, reap_tab
-        ld b, 4
+        ld b, REAP_N
 ra_lp:
         ld a, (hl)
         or a
@@ -781,7 +790,8 @@ ra_lp:
         ret z
         inc hl
         djnz ra_lp
-        ld hl, reap_tab
+        ret
+
 ra_store:
         ld a, e
         ld (hl), a
@@ -796,7 +806,7 @@ ra_store:
 ; Clobber. AF, BC, DE, HL.
 disk_reap:
         ld hl, reap_tab
-        ld b, 4
+        ld b, REAP_N
 dr_lp:
         di
         ld a, (hl)
@@ -851,18 +861,19 @@ of_nm:
         pop hl
         or 1
         ret
+
 of_nm_no:
         pop bc
         pop de
 of_pop:
         pop hl
         jr of_next
+
 of_free:
         ld a, d
         or e
         jr nz, of_next
-        ld d, h
-        ld e, l
+        ld de, hl
 of_next:
         ld a, OW_SZ
         add a, l

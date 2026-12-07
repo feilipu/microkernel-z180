@@ -346,6 +346,7 @@ regs_cmp:
         djnz regs_cmp
         xor a
         ret
+
 regs_bad:
         ld a, c
         ld (fail_index), a
@@ -590,6 +591,7 @@ u32_eq_loop:
         pop bc
         xor a
         ret
+
 u32_eq_no:
         pop bc
         or 1
@@ -598,27 +600,35 @@ u32_eq_no:
 fail_canary_task:
         ld hl, s_canary_task
         jp fail_msg
+
 fail_canary_kernel:
         ld hl, s_canary_kernel
         jp fail_msg
+
 fail_sp:
         ld hl, s_sp
         jp fail_msg
+
 fail_iff:
         ld hl, s_iff
         jp fail_msg
+
 fail_task:
         ld hl, s_taskbad
         jp fail_msg
+
 fail_bbr:
         ld hl, s_bbr
         jp fail_msg
+
 fail_spur:
         ld hl, s_spur
         jp fail_msg
+
 fail_marker:
         ld hl, s_marker
         jp fail_msg
+
 fail_regs:
         di
         ld sp, STACK_TOP
@@ -631,9 +641,11 @@ fail_regs:
         ld a, 10
         call putc
         jp proof_stop
+
 fail_vec:
         ld hl, s_vec
         jp fail_msg
+
 fail_tail:
         ld hl, s_tailbad
         jp fail_msg
@@ -759,7 +771,6 @@ pat_a2:         defb 0
 pat_i:          defb 0
 
 common_code_end:
-
         SECTION code_vec_a
         ORG VEC_A
 

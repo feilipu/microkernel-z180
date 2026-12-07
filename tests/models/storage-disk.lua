@@ -22,17 +22,15 @@
 --
 -- Host model for the storage-disk server.
 --
--- z88dk-ticks does not move bytes for Z180 DMA, and a lua memory hook
--- replaces the built-in MMU. This script owns the 1 MB, the MMU, PRT0,
--- ASCI0, DMA0, the CSI/O data register, and the FAT16 RAM disk.
--- Cycle-steal (DMODE bit MMOD clear) copies a few bytes per interrupt
--- poll. The card-ready wait is a real PRT deadline: TRDR stays 0, so
+-- z88dk-ticks moves Z180 DMA0 bytes. This script owns the 1 MB, the
+-- MMU, PRT0, ASCI0, the CSI/O data register, and the FAT16 RAM disk.
+-- A DSTAT start returns -1 so ticks copies the bytes. dma_done clears
+-- the busy flag. The card-ready wait is a real PRT deadline: TRDR stays 0, so
 -- asm_sd_read_byte never returns 0xFF, and the only exit is the tick.
 
 local CHAR0_T = 3520
 local FIFO_MAX = 4
 local PRT_DIV = 20
-local DMA_BURST = 4
 
 local VEC_PRT0 = 0xE4
 local VEC_ASCI0 = 0xEE
@@ -69,6 +67,7 @@ local OFF_BCR0L = 0x26
 local OFF_BCR0H = 0x27
 local OFF_DSTAT = 0x30
 local OFF_DMODE = 0x31
+local OFF_DCNTL = 0x32
 local OFF_CNTR = 0x0A
 local OFF_TRDR = 0x0B
 
@@ -105,11 +104,7 @@ local delivered1 = 0
 local flood_i = 0
 local next_flood = nil
 
-local sar_l, sar_h, sar_b = 0, 0, 0
-local dar_l, dar_h, dar_b = 0, 0, 0
 local bcr_l, bcr_h = 0, 0
-local sar, dar, bcr = 0, 0, 0
-local dstat = 0
 local dmode = 0
 local dma_on = false
 local dma_runs = 0
@@ -247,49 +242,36 @@ local function stat_byte(ie, fifo, latch)
     return v
 end
 
-local function sync_dma_regs()
-    sar_l = sar & 255
-    sar_h = (sar >> 8) & 255
-    sar_b = (sar >> 16) & 15
-    dar_l = dar & 255
-    dar_h = (dar >> 8) & 255
-    dar_b = (dar >> 16) & 15
-    bcr_l = bcr & 255
-    bcr_h = (bcr >> 8) & 255
+local function dma_len()
+    local n = (bcr_h * 256) + bcr_l
+    if n == 0 then
+        n = 65536
+    end
+    return n
 end
 
-local function dma_byte()
-    if bcr <= 0 then
-        return false
+-- DWE0 is bit 0x10. A start has that bit clear and DE0 set.
+-- Ticks moves the bytes. This count is the programmed length.
+local function arm_dma(value)
+    if (value & 0x10) ~= 0 then
+        return nil
     end
-    mem[dar] = mem_byte(sar)
-    sar = (sar + 1) & 0xFFFFF
-    dar = (dar + 1) & 0xFFFFF
-    bcr = bcr - 1
-    dma_bytes = dma_bytes + 1
-    return true
-end
-
-local function dma_finish()
-    dma_on = false
-    dstat = dstat & (~0x40)
-    sync_dma_regs()
-end
-
-local function dma_step(n)
-    if not dma_on then
-        return
+    if (value & 0x40) == 0 then
+        dma_on = false
+        return nil
     end
-    for _ = 1, n do
-        if not dma_byte() then
-            break
-        end
+    local n = dma_len()
+    dma_runs = dma_runs + 1
+    dma_bytes = dma_bytes + n
+    if dmode ~= 0 then
+        dmode_bad = dmode_bad + 1
     end
-    if bcr <= 0 then
-        dma_finish()
+    if (dmode & 0x02) ~= 0 then
+        dma_on = false
     else
-        sync_dma_regs()
+        dma_on = true
     end
+    return n
 end
 
 local function note_progress(cycles)
@@ -326,29 +308,6 @@ local function service_tx(cycles)
         prt_pending = true
         next_prt = next_prt + n * p
     end
-end
-
-local function dma_start(cycles)
-    sar = ((sar_b & 15) << 16) | (sar_h << 8) | sar_l
-    dar = ((dar_b & 15) << 16) | (dar_h << 8) | dar_l
-    bcr = (bcr_h << 8) | bcr_l
-    if bcr == 0 then
-        bcr = 65536
-    end
-    dma_runs = dma_runs + 1
-    if dmode ~= 0 then
-        dmode_bad = dmode_bad + 1
-    end
-    if (dmode & 0x02) ~= 0 then
-        while dma_byte() do
-        end
-        dma_finish()
-        note_progress(cycles)
-        return
-    end
-    dma_on = true
-    dstat = dstat | 0x40
-    note_progress(cycles)
 end
 
 local function disk_read()
@@ -493,7 +452,7 @@ function io_out(port, value, cycles)
     end
     if off == OFF_ICR then
         icr = value
-        return 0
+        return -1
     end
     if off == OFF_CBAR then
         cbar = value
@@ -510,26 +469,22 @@ function io_out(port, value, cycles)
         end
         return 0
     end
-    if off == OFF_SAR0L then sar_l = value; return 0 end
-    if off == OFF_SAR0H then sar_h = value; return 0 end
-    if off == OFF_SAR0B then sar_b = value; return 0 end
-    if off == OFF_DAR0L then dar_l = value; return 0 end
-    if off == OFF_DAR0H then dar_h = value; return 0 end
-    if off == OFF_DAR0B then dar_b = value; return 0 end
-    if off == OFF_BCR0L then bcr_l = value; return 0 end
-    if off == OFF_BCR0H then bcr_h = value; return 0 end
+    if off == OFF_SAR0L or off == OFF_SAR0H or off == OFF_SAR0B
+        or off == OFF_DAR0L or off == OFF_DAR0H or off == OFF_DAR0B
+        or off == OFF_BCR0L or off == OFF_BCR0H or off == OFF_DCNTL then
+        if off == OFF_BCR0L then bcr_l = value end
+        if off == OFF_BCR0H then bcr_h = value end
+        return -1
+    end
     if off == OFF_DMODE then
         dmode = value
-        return 0
+        return -1
     end
     if off == OFF_DSTAT then
-        dstat = value
-        if (value & 0x40) ~= 0 then
-            dma_start(cycles)
-        else
-            dma_on = false
+        if arm_dma(value) ~= nil then
+            note_progress(cycles)
         end
-        return 0
+        return -1
     end
     if off == OFF_CNTR then
         cntr = value
@@ -604,16 +559,9 @@ function io_in(port, cycles)
     if off == OFF_CBAR then return cbar & 255 end
     if off == OFF_BBR then return bbr & 255 end
     if off == OFF_CBR then return cbr & 255 end
-    if off == OFF_SAR0L then return sar_l end
-    if off == OFF_SAR0H then return sar_h end
-    if off == OFF_SAR0B then return sar_b end
-    if off == OFF_DAR0L then return dar_l end
-    if off == OFF_DAR0H then return dar_h end
-    if off == OFF_DAR0B then return dar_b end
-    if off == OFF_BCR0L then return bcr_l end
-    if off == OFF_BCR0H then return bcr_h end
-    if off == OFF_DSTAT then return dstat & 255 end
-    if off == OFF_DMODE then return dmode & 255 end
+    if (off >= OFF_SAR0L and off <= OFF_DMODE) or off == OFF_DCNTL then
+        return nil
+    end
     if off == OFF_CNTR then return cntr & 255 end
     if off == OFF_TRDR then return trdr & 255 end
     if off == 0x00 then return cntla0 & 255 end
@@ -637,12 +585,17 @@ function io_in(port, cycles)
     return 0
 end
 
+function dma_done(channel, cycles)
+    if channel == 0 then
+        dma_on = false
+    end
+end
+
 function interrupt(cycles)
     if frozen then
         return false
     end
     service_tx(cycles)
-    dma_step(DMA_BURST)
     local vec = asci_vector()
     if vec ~= nil then
         return vec

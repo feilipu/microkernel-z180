@@ -134,23 +134,30 @@ There is no Common Area 0. The bank boundary in `CBAR` is 0, so the whole window
 
 `BANK_0` in the sources is the system bank, `BBR = 0x80` (`src/kernel/z180.inc:75`). User banks are `0x90` (console A), `0xA0` (console B), and `0xB0` (task C). `0xC0` is a spare bank that spawn may write and that the filesystem does not occupy (`src/cpm/spawn.asm:23–34`).
 
-Inside one bank window the image is laid out as follows (`src/kernel/system.asm:29–33`):
+Inside one bank window the image is laid out as follows (`src/kernel/system.asm:29–34`):
 
 | Logical range | Resident |
 | --- | --- |
 | `0x0000`–`0x01FF` | Reset stub, then the task DMA buffers. `plant_page0` then writes the CP/M jumps, the BIOS table, and the RST slots into a user bank. The default FCB is zeroed. `retn` is then written at `0x0066`, because the FCB overlaps that address. |
 | `0x0200`–`0x03FF` | Ready lists and TCBs. The scheduler reads and writes these only while `BBR` is the system bank. |
-| `0x0400` up to the BDOS stub | Mini-FAT, the disk ROM, the disk thread, spawn, and the task bodies. `CODE_ORIGIN` is `0x0400` (`src/kernel/z180.inc:83`). |
+| `0x0400`–`0xBFFF` | Mini-FAT, the disk ROM, the disk thread, spawn, and the task bodies. `CODE_ORIGIN` is `0x0400` (`src/kernel/z180.inc:84`). |
+| `0xC000`–`0xC37F` | ASCI ring buffers. The live bytes are the system-bank copy. |
 | `CCP_ORG`–`0xEFFF` | The per-bank BDOS stub. `CCP_ORG` is `0xF000` minus the stub length, measured by `src/cpm/size.asm`. |
-| `0xF000`–`0xFFFF` | ASCI rings, the generated ASCI driver, the nucleus, the kernel stack, the vector table. |
+| `0xF000`–`0xFFFF` | The four count bytes, the ASCI driver, the nucleus, the kernel stack, and the vector table. |
 
-The shipped system map puts common code at `0xF380`. That code is 2755 bytes and ends at `0xFE43`. 282 bytes remain before the canary at `0xFF5D`. The four ASCI rings use 768 bytes from `0xF000`. ASCI0 transmit ends at `0xF180` and ASCI1 receive starts at `0xF200`. Boot helpers in that common code run once at start.
+The shipped system map puts the common section at `0xF000`. That section is 2742 bytes and ends at `0xFAB6`. 1191 bytes remain before the canary at `0xFF5D`. The four count bytes stay in common memory. The ring buffers live in the system bank at `0xC000`.
 
-Bank 0 code ends at `0x3188`. The waiter walk runs from `0x2F48` to that tail. Mini-FAT runs from `0x3188` to `0x43A6`. FAT data ends at `0x465A`. 41671 bytes stay free before the BDOS stub at `0xE921`. The stub is 1759 bytes and each client bank holds its own copy.
+A second link put the four rings at `0xF000` and common code at `0xF380`. Ticks moved the DMA bytes on both links. `MAX_CYCLES` stayed 37473536 and `FLOOD` stayed 241. `DMA_RUNS` stayed 497 and `DMA_BYTES` stayed 436248. The printed tick count stayed 32392. Every host-io field matched.
 
-The program area in each client bank runs from `0x0100` to `0xE921`. That area is 59425 bytes. The client bank holds the program and the BDOS stub. The system bank holds the ready lists, the TCBs, the disk thread, and mini-FAT.
+The common tail moved from `0xFAB6` to `0xFE36`. The common layout leaves 295 bytes before the canary. The system-bank rings leave 1191 bytes. The move does not change serial throughput. The rings stay at `0xC000`. `disk_ctx` was already a per-bank block and did not move.
+
+Bank 0 code ends at `0x32B7`. The waiter walk runs from `0x2F6B` to that tail. Mini-FAT runs from `0x32B7` to `0x4628`. FAT data ends at `0x48DD`. 30499 bytes sit between that tail and the rings. 9629 bytes sit between the rings and the BDOS stub at `0xE91D`. The stub is 1763 bytes and each client bank holds its own copy.
+
+The program area in each client bank runs from `0x0100` to `0xE91D`. That area is 59421 bytes. A client may overwrite the dead ring copy in that area. The live rings are the system-bank copy.
 
 Interrupt entry stays in common memory. The two `BBR` and SP pairs stay there. The ASCI driver, serve, the decision, and the resume epilogue stay there. Those paths run on every character and every tick. The waiter walk runs in bank 0 after the system bank is mapped. A call from common memory into bank 0 is valid while `BBR` is the system bank.
+
+`install_bank`, `dma_span`, and `idle_task` run in bank 0. `plant_page0` and `build_frame` stay in common memory. Each of those two fetches an instruction after `out0 (BBR)` while another bank is mapped.
 
 The UART service runs after the kernel stack load. The task frame already sits on the task stack at the `BBR` write. A call before that load uses the task stack. One character costs 3520 T-states. The `BBR` write and the stack load take a few T-states. That order stays.
 
@@ -158,7 +165,7 @@ This placement keeps the hot path in common memory. Bank 0 keeps the free bytes.
 
 The kernel stack grows down from `0xFFDE` and is 128 bytes (`src/kernel/z180.inc:68–69`). The byte under that stack is the kernel canary. The interrupt table is at `0xFFE0`, with `I = 0xFF` and `IL = 0xE0`. PRT0, ASCI0, and ASCI1 vectors are `0xE4`, `0xEE`, and `0xF0` added to that base (`src/kernel/z180.inc:131–133`).
 
-A task stack lives in the bank window, so its saved SP is below `0xF000`. The entry path rejects a stack that has climbed into common (`src/kernel/nucleus.asm:127–128`).
+A task stack lives in the bank window, so its saved SP is below `0xF000`. The entry path rejects a stack that has climbed into common (`src/kernel/nucleus.asm:132–133`).
 
 Two writes of `BBR` switch banks. Both are in the nucleus. `task_bbr_system` maps `BANK_0` and the next instruction loads the kernel SP. `task_bbr_task` maps the task and the next instruction is `ld sp, hl`. Kernel-mode entry does neither write.
 
@@ -182,7 +189,7 @@ The boot chain keeps one header: the loader assembles beside `src/boot/z180.inc`
 
 ### 2.3 Install banks and enter the scheduler
 
-Once the system image is loaded, its reset stub is the boot of that image (`src/kernel/system.asm:46–92`):
+Once the system image is loaded, its reset stub is the boot of that image (`src/kernel/system.asm:54–96`):
 
 1. Disable interrupts.
 2. Relocate internal I/O to `0xC0`.
@@ -190,15 +197,16 @@ Once the system image is loaded, its reset stub is the boot of that image (`src/
 4. Load the kernel stack, set `I = 0xFF`, `IL = 0xE0`, and select interrupt mode 2.
 5. Jump to `proof_main`.
 
-`proof_main` (`src/kernel/system.asm:104–226`) then:
+`proof_main` (`src/kernel/system.asm:161–260`) then:
 
-1. Stores the kernel canary, maps the system bank, and sets `in_kernel`.
-2. Initialises ASCI0 and ASCI1 and starts PRT0 at reload 7199.
-3. Enables interrupts. The kernel stack is already `STACK_TOP` and `in_kernel` is already set, so a strike during the copy is kernel mode and does not save a task SP. The copy runs enabled so the host poll can advance the DMA.
-4. `install_bank` cycle-steal DMA-copies logical `0x0000`–`0xEFFF` into the system bank and into `0x90`, `0xA0`, `0xB0`, and `0xC0`. Source bank base is 0, which is the image just loaded.
-5. `spawn_prove` checks the refusal rules. `plant_page0` writes the CP/M page into banks A, B, and C. A successful `spawn_image` also plants that page in its destination, including the spare.
-6. Four ready lists are initialised. Boot inserts the monitor at priority 3, the disk thread at priority 2, and idle at priority 0. The monitor starts ready. The proof monitor then creates tasks A, B, and C with `FN_CLIENT`. It binds ASCI0 to task A and ASCI1 to task B. The monitor then blocks.
-7. `jp nu_decision` runs the first thread. That decision is the end of boot.
+1. Stores the kernel canary, loads the kernel stack, and sets `in_kernel`. `BBR` stays 0. `install_bank` still lives in the loaded bank.
+2. Starts PRT0 at reload 7199 and enables interrupts. A strike during the copy is kernel mode and does not save a task SP.
+3. `install_bank` copies logical `0x0000`–`0xEFFF` into the system bank. The source bank base is 0.
+4. Maps the system bank and stores `retn` at `0x0066`. It then initialises ASCI0 and ASCI1. `asm_asci1_init` programs 9600 baud. The next write sets `CNTLB1` to `0x01` so the port runs at 115200.
+5. Copies the same window into `0x90`, `0xA0`, `0xB0`, and `0xC0`.
+6. `spawn_prove` checks the refusal rules. `plant_page0` writes the CP/M page into banks A, B, and C. It does not run for the system bank. A successful `spawn_image` also plants that page in its destination, including the spare.
+7. Four ready lists are initialised. Boot inserts the monitor at priority 3, the disk thread at priority 2, and idle at priority 0. The monitor starts ready. The proof monitor then creates tasks A, B, and C with `FN_CLIENT`. It binds ASCI0 to task A and ASCI1 to task B. The monitor then blocks.
+8. `jp nu_decision` runs the first thread. That decision is the end of boot.
 
 The cycle-steal DMA primitive that a warm boot uses is `tests/io/personality/image/wboot.asm`. That entry starts with `di`, switches to the kernel stack, sets `in_kernel`, and only then enables interrupts for the copy. In the shipped system, `wboot` is `FN_KILL` while `com_mode` is set, and `nu_fail` with `W` otherwise. Page zero still points at it. The copier to read for a real warm boot of a resident CCP is the one in `tests/io/personality/image/wboot.asm`.
 
@@ -208,25 +216,34 @@ A thread is a TCB plus a register image on a stack in its bank. The TCB fields a
 
 Boot inserts the monitor ready, with the disk server and idle. The placeholder shell creates banks A, B, and C with `FN_CLIENT`, then blocks. A task bound to a serial port may call `FN_SHELL`. That call blocks the caller and readies the monitor. `FN_RELEASE` blocks the monitor, stores `SHELL_RAN`, and readies that caller.
 
+A second `FN_SHELL` while one take is current returns `0xFF`. The first taker stays blocked. `FN_RELEASE` clears `SHELL_FROM`. A kill of the monitor wakes that taker and clears `SHELL_FROM`. A kill of the taker clears `SHELL_FROM` and does not wake it.
+
+`sys_kill` detaches the caller from the disk waiter, the disk queue, and every console chain. It then blocks that caller. A later wake cannot insert the dead task. The storage proof still retries a kill. It does not park two readers on one port.
+
 Shell bank 7 uses `BBR` `0x80` in the monitor image.
 In this nucleus that value is the system bank, and it is not a client.
 This nucleus has no detach primitive.
-A ready task keeps running when it does not use the console.
+Compute and disk work continue.
+A task blocked on the console stays parked until a byte arrives or that task is killed.
+A ready task at priority 3 runs before the disk thread.
+A yield from that task does not run the disk thread.
 
 ### 3.1 Create
 
-`build_frame` (`src/kernel/system.asm:296`) maps the thread's bank, plants the task canary, and pushes a FreeRTOS Z180 register image: PC, AF, a synthesised IFF word, then the remaining registers. The IFF word is `ld a, 0x7F` / `inc a`, which sets the overflow flag. The restore treats overflow as "interrupts were enabled" (`src/kernel/nucleus.asm:28–31`). The list item is inserted at the tail of that priority's ready list.
+`build_frame` (`src/kernel/system.asm:344`) maps the thread's bank, plants the task canary, and pushes a FreeRTOS Z180 register image: PC, AF, a synthesised IFF word, then the remaining registers. The IFF word is `ld a, 0x7F` / `inc a`, which sets the overflow flag. The restore treats overflow as "interrupts were enabled" (`src/kernel/nucleus.asm:29–32`). The list item is inserted at the tail of that priority's ready list.
 
 Spawn of a COM image is a placement, not a new TCB. `spawn_image` accepts a user bank or the spare bank, refuses a zero length, a length past `CCP_ORG - 0x0100`, and the system bank, and DMA-copies the bytes to `0x0100` of the destination. On success it calls `plant_page0` in that bank. Refusal returns `A = 0xFF` and writes nothing. The host proof then runs the planted COM on banks B and C, one console each. `jp 0` at the end of that COM is a warm boot. z88dk-ticks zeroes its cycle counter when PC returns to the start address, so the banner's last number is only the tail after that jump. `MAX_CYCLES` in the drives host-io file is the highest cycle count the model saw.
 
 ### 3.2 Run
 
-`nu_decision` wakes any console whose ring has a byte, checks the kernel canary, then walks ready lists from `READY_TOP` downward (`src/kernel/nucleus.asm:818–868`). The first list with a non-zero count is taken. `select_next` returns that list's next owner. A TCB whose state is blocked at that point stops in `fail_spin`. A blocked thread is removed from its list when it blocks, so a healthy list contains ready threads only.
+`nu_decision` wakes any console whose ring has a byte, checks the kernel canary, then walks ready lists from `READY_TOP` downward (`src/kernel/nucleus.asm:1437–1482`). The first list with a non-zero count is taken. `select_next` returns that list's next owner. A TCB whose state is blocked at that point stops in `fail_spin`. A blocked thread is removed from its list when it blocks, so a healthy list contains ready threads only.
 
 `task_resume` loads SP and BBR from the TCB and forces `I` to `0xFF`.
 It writes `BBR`, switches to that stack, and pops the image.
 It rewrites `IL` to `0xE0` before the enable.
-A tick before the next resume still uses an `I` value the task stored. The enable is `ei` / `ret` or `ei` / `reti`. A syscall return patches A in the image and uses `ret`. An interrupt return uses `reti`. `entry_syscall` rewrites `IL` before its own `ei`, because dispatch runs enabled. A task that stored another `IL` still vectors at the common table on the next interrupt.
+The enable is `ei` / `ret` or `ei` / `reti`. A syscall return patches A in the image and uses `ret`. An interrupt return uses `reti`.
+The kernel loads `I` with `0xFF` and `IL` with `0xE0` before each enable.
+A task may change `I` while it runs. The next kernel enable restores the common table.
 
 ### 3.3 Block and wake
 
@@ -250,7 +267,7 @@ This image has no thread-delete call. A proof ends by writing `PORT_STOP` and ju
 
 ## 4. Syscall path
 
-Page zero of a user bank is `JP` at address 0 to `wboot`, and `JP` at address 5 to `_cpm_bdos_fbase` (`src/kernel/system.asm:276–293`). A task reaches BDOS with `call 0x0005` (`src/cpm/tasks.asm:699–707`).
+Page zero of a user bank is `JP` at address 0 to `wboot`, and `JP` at address 5 to `_cpm_bdos_fbase` (`src/kernel/system.asm:291–307`). A task reaches BDOS with `call 0x0005` (`src/cpm/tasks.asm:1212–1216`).
 
 `_cpm_bdos_fbase` is the CPM-IDE fragment `cpm22bdos.asm` lines 170–217, copied unchanged into `bdos_fbase.inc`. It indexes `functns` in the stub (`src/cpm/bdos.asm`).
 
@@ -260,29 +277,29 @@ BDOS entry shape matches CPM-IDE 3.0 (and classic BDOS): 6 serial bytes at +0 (`
 | --- | --- |
 | 0 warm boot | `wboot` in the stub. In this image that stops the proof. |
 | 1, 2, 11 console | `const`, `conin`, `conout` call `syscall` with `FN_CONST`, `FN_CONIN`, `FN_CONOUT`. |
-| 10 line editor | `go_line` calls the CPM-IDE `ed_line` in this bank (`src/cpm/bdos.asm:83–101`). |
+| 10 line editor | `go_line` calls the CPM-IDE `ed_line` in this bank (`src/cpm/bdos.asm:88–109`). |
 | 13–24 and 33–35 | `disk_go`. The disk thread runs the ROM. |
-| 25, 26, 32 | Stay in this bank: current drive, DMA address, user number (`src/cpm/bdos.asm:30–31`). |
+| 25, 26, 32 | Stay in this bank: current drive, DMA address, user number (`src/cpm/bdos.asm:33–34`). |
 | 27–31, 36–37, 40 | `not_ready`, status `0x00FF`. |
 | 38, 39 | Return the zero status the fbase stored. |
 
-`bind_port` selects the console. Bank `0xA0` is ASCI1. Every other bank, including console A, is ASCI0 (`src/cpm/bdos.asm:161–171`). Register C of a console syscall is the function. Register B is the port. Register E is the small argument (`src/kernel/z180.inc:139–148`).
+`bind_port` selects the console. Bank `0xA0` is ASCI1. Every other bank, including console A, is ASCI0 (`src/cpm/bdos.asm:156–165`). Register C of a console syscall is the function. Register B is the port. Register E is the small argument (`src/kernel/z180.inc:139–148`).
 
-`syscall` (`src/kernel/nucleus.asm:85–106`) disables interrupts, saves B and E, and pushes the same register image an interrupt pushes. `task_join` then:
+`syscall` (`src/kernel/nucleus.asm:85–113`) disables interrupts, saves B and E, and pushes the same register image an interrupt pushes. `task_join` then:
 
-- If `in_kernel` is already set, takes `kmode_entry`. A syscall from kernel mode stops in `fail_svc` (`src/kernel/nucleus.asm:196–197`).
+- If `in_kernel` is already set, takes `kmode_entry`. A syscall from kernel mode stops in `fail_svc` (`src/kernel/nucleus.asm:192–193`).
 - Otherwise saves the task SP and BBR, stores `I` as `0xFF`, maps `BANK_0`, loads the kernel stack, sets `in_kernel`, enables interrupts, and enters `svc_dispatch` (`src/kernel/nucleus.asm` `entry_syscall`).
 
 The frame records interrupts enabled.
 Return from a syscall always enables.
 A program that entered with `DI` resumes with `EI`.
 
-`svc_dispatch` (`src/kernel/nucleus.asm:276–292`) selects one of `sys_accept`, `sys_done`, `sys_const`, `sys_conin`, `sys_conout`, `sys_disk`, `sys_yield`. Any other function stops in `fail_svc`.
+`svc_dispatch` (`src/kernel/nucleus.asm:286`) selects the disk, console, yield, pause, kill, and COM calls. `shell_svc` (`src/cpm/tasks.asm:1248`) selects `FN_CLIENT`, `FN_SHELL`, and `FN_RELEASE`. Any other function stops in `fail_svc`.
 
 A caller that is not the disk thread gets `A = 0xFF` from `FN_ACCEPT`, `FN_PAUSE`, and `FN_DONE`.
-`FN_COM` returns `A = 0xFF` when bank B or bank C is still live.
+`FN_COM` returns `A = 0xFF` unless banks B and C are blocked and off every waiter chain. A zero-filled TCB is not blocked, so that call is refused.
 
-A result returns through `return_a`, which stores the byte in the TCB and resumes that same thread, or through `return_switch`, which stores the byte and calls `nu_decision` so another ready thread can run. On resume the byte is written into the stacked A (`src/kernel/nucleus.asm:862–868`).
+A result returns through `return_a`, which stores the byte in the TCB and resumes that same thread, or through `return_switch`, which stores the byte and calls `nu_decision` so another ready thread can run. On resume the byte is written into the stacked A (`src/kernel/nucleus.asm:1612–1615`).
 
 Console output calls `asm_asci0_putc` or `asm_asci1_putc`. Console input calls `asm_asci0_getc` or `asm_asci1_getc`. Those bodies are the z88dk SCZ180 driver, generated into `asci.inc` by `tools/adapt/drives_consoles.py`. The nucleus calls them and does not reimplement the ring.
 
@@ -290,33 +307,37 @@ Transmit is interrupt-driven in normal operation on both channels under the same
 
 ## 5. Interrupt path
 
-Mode 2 delivers PRT0, ASCI0, and ASCI1 through the table at `0xFFE0`. The stubs `prt0_isr`, `asci0_isr`, and `asci1_isr` push AF, record the source, and build the register image (`src/kernel/nucleus.asm:42–82`).
+Mode 2 delivers PRT0, ASCI0, and ASCI1 through the table at `0xFFE0`. The stubs `prt0_isr`, `asci0_isr`, and `asci1_isr` push AF, record the source, and build the register image (`src/kernel/nucleus.asm:43–83`).
 
 ![PRT0 through the decision and back](../diagrams/tick-path.svg)
 
-On the task path, a PRT source clears the timer before the bank switch: `in0 TCR`, then `in0 TMDR0L` (`src/kernel/nucleus.asm:138–140`). That pair is the `asm_system_tick` clear, written at this site. The task stack is still the mapped stack. Then `task_bbr_system` maps `BANK_0`.
+On the task path, `task_bbr_system` maps `BANK_0` before the timer clear. `serve` then reads `TCR` and `TMDR0L` once (`src/kernel/nucleus.asm:255–256`). The entry path does not clear PRT0 a second time.
 
 After `in_kernel` is set (`src/kernel/nucleus.asm` `tick_flag`):
 
 - Source syscall enables and enters `svc_dispatch`.
 - Any other source calls `serve` while interrupts are still off, then enables and enters `nu_decision`. The receive drain stores each byte before it returns. The interrupt body does not enable. The status and data pair stays off. PRT's count stays off until the `ei` after `serve`.
 
-`serve` (`src/kernel/nucleus.asm:249–269`) is the top half:
+`serve` (`src/kernel/nucleus.asm:244–270`) is the top half:
 
 - ASCI0 calls `asm_asci0_interrupt`. ASCI1 calls `asm_asci1_interrupt`. The generated driver stores the byte and sets `asci0_rx_wake` or `asci1_rx_wake`, then `ret`. The driver's own `ei` / `ret` pair is not what returns from the interrupt. The nucleus returns.
-- PRT counts `prt_ticks` and issues the TCR / TMDR0L clear pair again.
+- PRT reads `TCR` and `TMDR0L` once.
 
 Kernel-mode entry runs when `in_kernel` is already set (`src/kernel/nucleus.asm`). The image was pushed on the kernel stack. This path does not write a TCB and does not write `BBR`. It increments `nest_depth`, calls `serve`, decrements the depth, pops the image, and `reti`. Depth at or above `NEST_LIMIT` stops in `fail_nest`. The shipped nucleus compares with 5. Five frames fit in the 128 byte stack. The frozen proof images compare with 4. The ASCI top half does not touch a TCB.
 
 A kernel enable runs only after the kernel stack is the live stack and `in_kernel` is already 1. Task resume clears `in_kernel` before its `ei`. The epilogue is `ei` / `ret` or `ei` / `reti`. `docs/architecture/ei-landing.md` is the map of which regions are critical and why each enable has the shape it has.
 
+`PORT_OFF` and `PORT_HOLD` assemble only when `HOST_BUILD` is 1. The storage proof sets that symbol. A burn image leaves it clear. Do not flash the proof image.
+
 ## 6. Disk path
 
 One disk thread owns the filesystem. Its body is `disk_thread` in `src/disk/disk.asm`. It is priority 2. A ready monitor at priority 3 runs first. A ready disk thread runs before a client at priority 1. The comment at the top of that file is the rule: this thread is the only caller of mini-FAT, it runs one request at a time, and it does not take record locks.
 
+A zero FCB drive byte means the current drive. `ow_id` writes that letter back into the FCB. A later close names the same directory. The reap table holds five bank bytes. A full table does not overwrite a recorded bank.
+
 ### 6.1 From the user bank
 
-`disk_go` (`src/cpm/bdos.asm:170–202`) runs in the caller's bank with interrupts disabled while it stages the request:
+`disk_go` (`src/cpm/bdos.asm:171–214`) runs in the caller's bank with interrupts disabled while it stages the request:
 
 - Functions 13, 14, and 24 pass E and do not copy an FCB.
 - Function 18 does not stage DE.
@@ -336,13 +357,13 @@ The loop is `FN_ACCEPT`.
 The loop also reaps at the top.
 A request that arrived while the thread was blocked is reaped before service.
 
-On a request, `ctx_pull` DMA-copies `disk_ctx` from the user bank into the system bank at the same logical address (`src/disk/disk.asm:196–231`). `rom_go` indexes `romfns` with the function number and jumps to the CPM-IDE disk ROM (`src/disk/disk.asm:43–56`). `ctx_push` copies the context back. `FN_DONE` wakes the user with result 0 from the disk thread's point of view. The user's BDOS status is the HL the ROM returned, stored in `disk_ctx` before the copy back.
+On a request, `ctx_pull` DMA-copies `disk_ctx` from the user bank into the system bank at the same logical address (`src/disk/disk.asm:360–396`). `rom_go` indexes `romfns` with the function number and jumps to the CPM-IDE disk ROM (`src/disk/disk.asm:59–71`). `ctx_push` copies the context back. `FN_DONE` wakes the user with result 0 from the disk thread's point of view. The user's BDOS status is the HL the ROM returned, stored in `disk_ctx` before the copy back.
 
-After `FN_DISK` returns, the stub copies an opened FCB or a read record back to the caller's addresses (`src/cpm/bdos.asm:217–287`).
+After `FN_DISK` returns, the stub copies an opened FCB or a read record back to the caller's addresses (`src/cpm/bdos.asm:221–298`).
 
 ### 6.3 Sectors, and the card
 
-In this image `ide_read_sector` and `ide_write_sector` are `src/disk/ramdisk.asm`. A write increments `write_hits` and then both calls write the LBA and a command byte to host ports. Command 1 reads. Command 2 writes. Carry is set when the model accepts the command (`src/disk/ramdisk.asm:56–88`). The ticks model supplies the bytes from a FAT16 image built by `tests/fixtures/mkfat_system.py`.
+In this image `ide_read_sector` and `ide_write_sector` are `src/disk/ramdisk.asm`. A write increments `write_hits` and then both calls write the LBA and a command byte to host ports. Command 1 reads. Command 2 writes. Carry is set when the model accepts the command (`src/disk/ramdisk.asm:47–84`). The ticks model supplies the bytes from a FAT16 image built by `tests/fixtures/mkfat_system.py`.
 
 Mini-FAT is the z88dk classic sources linked by `tools/z88dk_link.py`. This image links `libsrc/classic/minifat/fat_bss.asm`, `z80/fatfs.asm`, `z80/fat_mount.asm`, `z80/dir_create.asm`, `z80/dir_zap.asm`, and `z80/fat_getfree.asm`.
 

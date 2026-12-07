@@ -46,10 +46,12 @@ prt0_isr:
         push af
         ld a, SRC_PRT
         jr isr_frame
+
 asci0_isr:
         push af
         ld a, SRC_ASCI0
         jr isr_frame
+
 asci1_isr:
         push af
         ld a, SRC_ASCI1
@@ -200,6 +202,7 @@ kmode_ei:
         ; Flag-plus-stack before enable (N1).
         ei
         reti
+
 kmode_iff:
         pop af
         reti
@@ -224,6 +227,7 @@ serve:
 serve0:
         xor a
         jp serve_port
+
 serve1:
         ld a, 1
         jp serve_port
@@ -280,6 +284,7 @@ sys_pause:
         jr nz, pause_ready
         call mark_blocked
         jp nu_decision
+
 pause_ready:
         xor a
         jp return_a
@@ -376,6 +381,7 @@ sys_const:
         jr nz, const_1
         ld a, (asci0RxCount)
         jr const_count
+
 const_1:
         ld a, (asci1RxCount)
 const_count:
@@ -383,9 +389,11 @@ const_count:
         jr z, const_yield
         ld a, 0xFF
         jp return_a
+
 const_yield:
         xor a
         jp return_switch
+
 const_detach:
         xor a
         jp return_switch
@@ -399,6 +407,7 @@ sys_conout:
         jp z, cout_detached
         or a
         jr nz, conout_1
+
 conout_0:
         ld a, (svc_arg)
         ld l, a
@@ -410,6 +419,7 @@ conout_0:
         out0 (IL), a
         ei
         jp conout_0
+
 conout_1:
         ld a, (svc_arg)
         ld l, a
@@ -421,6 +431,7 @@ conout_1:
         out0 (IL), a
         ei
         jp conout_1
+
 conout_ok:
         xor a
         jp return_a
@@ -449,6 +460,7 @@ conin_empty:
         call conin_disarm
         call unmark_ready
         jr conin_take
+
 conin_sleep:
         ; mark, arm, and the pending recheck already ran under DI.
         ; Nothing here publishes a sleeper the model has to see first.
@@ -474,6 +486,7 @@ conin_arm:
         ld a, 1
         ld (wait0), a
         ret
+
 conin_arm1:
         ld (wait_tcb1), hl
         ld a, 1
@@ -488,6 +501,7 @@ conin_disarm:
         ld (wait0), a
         ld (asci0_rx_wake), a
         ret
+
 conin_dis1:
         xor a
         ld (wait1), a
@@ -502,6 +516,7 @@ conin_pending:
         ld a, (asci0_rx_wake)
         or a
         ret
+
 conin_pend1:
         ld a, (asci1_rx_wake)
         or a
@@ -519,6 +534,7 @@ sys_disk:
         ld a, (q_count)
         or a
         jr z, disk_enq
+
 disk_mark_pair:
         ld a, 1
         ld (pair_seen), a
@@ -653,6 +669,7 @@ list_for_prio:
         ld a, b
         or a
         jr z, lfp_done
+
 lfp_step:
         push iy
         pop hl
@@ -661,6 +678,7 @@ lfp_step:
         push hl
         pop iy
         djnz lfp_step
+
 lfp_done:
         pop bc
         pop de
@@ -683,6 +701,7 @@ wake_consoles:
         xor a
         ld (asci0_rx_wake), a
         jr wake_try1
+
 wake0_have:
         ld b, l
         xor a
@@ -707,6 +726,7 @@ wake_try1:
         xor a
         ld (asci1_rx_wake), a
         ret
+
 wake1_have:
         xor a
         ld (asci1_rx_wake), a
@@ -729,6 +749,7 @@ dec_walk:
         ld a, (iy+LIST_COUNT)
         or (iy+LIST_COUNT+1)
         jr nz, dec_pick
+
 dec_lower:
         ld a, b
         or a
@@ -742,6 +763,7 @@ dec_lower:
         push hl
         pop iy
         jr dec_walk
+
 dec_pick:
         call select_next
         ld (pxCurrentTCB), hl
@@ -914,6 +936,7 @@ task_resume_ei:
         ; Flag-plus-stack before enable (N1).
         ei
         ret
+
 resume_iret:
         pop af
         push af
@@ -924,6 +947,7 @@ resume_iret_ei:
         ; Flag-plus-stack before enable (N1).
         ei
         reti
+
 task_iff0:
         xor a
         ld (in_kernel), a
@@ -938,6 +962,7 @@ task_iff0:
         jr z, task_iff0_iret
         pop af
         ret
+
 task_iff0_iret:
         pop af
         push af
@@ -1115,24 +1140,31 @@ nu_fail:
 fail_canary_task:
         ld e, 'C'
         jp nu_fail
+
 fail_canary_kernel:
         ld e, 'K'
         jp nu_fail
+
 fail_sp:
         ld e, 'S'
         jp nu_fail
+
 fail_nest:
         ld e, 'N'
         jp nu_fail
+
 fail_svc:
         ld e, 'V'
         jp nu_fail
+
 fail_queue:
         ld e, 'Q'
         jp nu_fail
+
 fail_empty:
         ld e, 'E'
         jp nu_fail
+
 fail_spin:
         ld e, 'P'
         jp nu_fail

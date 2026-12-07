@@ -50,9 +50,11 @@ $(BUILD)/system.bin: $(HERE)system.asm $(HERE)nucleus.asm $(HERE)z180.inc \
 	python3 $(REPO)/tools/tx_nest.py $(BUILD)
 	( cd $(CPM) && $(Z80ASM) -mz180 -b -m -s -I. -I$(HERE) -I$(BUILD) -O$(BUILD) size.asm )
 	python3 $(REPO)/tools/bank_org.py --profile system $(BUILD)/size.map $(BUILD)/bank.inc
+	printf 'defc HOST_BUILD = 1\n' > $(BUILD)/host.inc
 	python3 $(REPO)/tools/z88dk_link.py --set drives --here $(HERE) --build $(BUILD) \
 		--stem system -I$(CPM) -I$(DISK) \
-		--ceiling-file $(BUILD)/bank.inc --ceiling-minus 0x800
+		--ceiling-file $(BUILD)/bank.inc --ceiling-minus 0x800 \
+		--common-head 0xF000 --ring-base 0xC000
 
 check: all
 	$(REPO)/tests/storage/system/check.sh

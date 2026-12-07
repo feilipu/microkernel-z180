@@ -22,8 +22,8 @@
 # SOFTWARE.
 #
 # Assemble the io-personality CP/M console and run it under z88dk-ticks.
-# -mz180 selects the Z180. model.lua owns memory because ticks does not
-# move DMA bytes, and it is the cycle-steal console flood.
+# -mz180 selects the Z180. Ticks moves the DMA bytes. The model counts
+# the programmed length and owns the UART flood.
 set -eu
 
 HERE=$(dirname "$(readlink -f "$0")")
@@ -41,6 +41,11 @@ rm -f "$PROOF/banner.txt" "$PROOF/ticks.err" "$PROOF/host-io.txt" \
     "$BUILD/size.err"
 
 python3 "$REPO/tools/adapt/cpm_personality.py" "$BUILD"
+# A strike between the data register read and the ring store reverses a
+# burst. A strike after the transmit check stacks a kernel frame per
+# byte. The fourth entry hits NEST_LIMIT. The epilogue still enables.
+python3 "$REPO/tools/rx_order.py" "$BUILD"
+python3 "$REPO/tools/tx_nest.py" "$BUILD"
 rm -f "$BUILD"/size.bin "$BUILD"/size_*.bin
 ( cd "$ROOT" && z88dk-z80asm -mz180 -b -m -s -I. -I"$BUILD" -O"$BUILD" size.asm ) 2>"$BUILD/size.err"
 if [ -s "$BUILD/size.err" ]; then

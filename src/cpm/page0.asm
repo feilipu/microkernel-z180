@@ -33,56 +33,63 @@
 ; bios_boot. Cold entry. Stops the proof with 'C'; a cold boot never
 ; continues in this image. Call. JP 0. Return. Never.
 bios_boot:
-
         jp bios_cold
+
 ; bios_wboot. Warm entry. JP 0 and a Z180 TRAP both enter trap_dispatch;
 ; the TRAP bit in ITC separates an illegal opcode from a warm boot.
 ; Call. JP 0 / TRAP. Return. Never (warm boot or kill).
 bios_wboot:
-
         jp trap_dispatch
+
 ; bios_const. BIOS CONST dispatch. Jumps to bios_do_const. Call. BIOS call.
 ; Return. A holds 00 empty / FF waiting.
 bios_const:
-
         jp bios_do_const
+
 ; bios_conin. BIOS CONIN dispatch. Call. BIOS call. Return. A holds byte.
 bios_conin:
-
         jp bios_do_conin
+
 ; bios_conout. BIOS CONOUT dispatch. Call. BIOS call. Return. Sent.
 bios_conout:
-
         jp bios_do_conout
+
 ; bios_list. BIOS LIST dispatch. No second disk path; errors. Call. BIOS.
 ; Return. A holds 1. The same tail serves punch, reader, home, seldsk,
 ; settrk, setsec, setdma, read, write.
 bios_list:
-
         jp bios_do_err
+
 bios_punch:
         jp bios_do_err
+
 bios_reader:
         jp bios_do_err
+
 bios_home:
         jp bios_do_err
+
 bios_seldsk:
         jp bios_do_err
+
 bios_settrk:
         jp bios_do_err
+
 bios_setsec:
         jp bios_do_err
+
 bios_setdma:
         jp bios_do_err
+
 bios_read:
         jp bios_do_err
+
 bios_write:
         jp bios_do_err
 
 ; bios_cold. Cold-boot stop. Stops the proof with 'C'. Call. JP 0.
 ; Return. Never.
 bios_cold:
-
         ld e, 'C'
         jp nu_fail
 
@@ -90,7 +97,6 @@ bios_cold:
 ; opcode goes to trap_kill, a warm boot to wboot. Call. TRAP or JP 0.
 ; Return. Never. Clobber. AF.
 trap_dispatch:
-
         in0 a, (ITC)
         bit 7, a
         jp nz, trap_kill
@@ -110,7 +116,6 @@ trap_kill:
 ; rst_land. RST landing. Counts the hit and returns. Call. RST n.
 ; Return. ret. Clobber. AF, HL.
 rst_land:
-
         push af
         ld hl, rst_hits
         inc (hl)
@@ -121,7 +126,6 @@ rst_land:
 ; bank is console A. Call. Any BIOS console call. Return. B holds the port.
 ; Clobber. AF, B.
 bios_port:
-
         in0 a, (BBR)
         cp BBR_B
         ld b, 0
@@ -137,14 +141,13 @@ bios_do_const:
         jr nz, bios_const1
         ld a, (asci0RxCount)
         jr bios_constn
+
 ; bios_const1. Port 1 count path for BIOS CONST.
 bios_const1:
-
         ld a, (asci1RxCount)
 ; bios_constn. CONST result. Empty returns 00, waiting returns FF.
 ; Call. A holds the ring count. Return. A holds the status. Clobber. AF.
 bios_constn:
-
         or a
         ld a, 0
         ret z
@@ -154,7 +157,6 @@ bios_constn:
 ; bios_do_conin. BIOS console input. Binds the port and asks FN_CONIN.
 ; Call. BIOS call. Return. A holds the byte.
 bios_do_conin:
-
         call bios_port
         ld c, FN_CONIN
         jp syscall
@@ -163,7 +165,6 @@ bios_do_conin:
 ; moves it to E, binds the port, and asks FN_CONOUT.
 ; Call. C holds the byte. Return. Sent.
 bios_do_conout:
-
         ld e, c
         call bios_port
         ld c, FN_CONOUT
@@ -173,6 +174,5 @@ bios_do_conout:
 ; no second disk path. Call. Any unready BIOS disk function. Return.
 ; A holds 1. Clobber. AF.
 bios_do_err:
-
         ld a, 1
         ret

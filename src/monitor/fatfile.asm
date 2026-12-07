@@ -29,21 +29,17 @@
 ; spaces, splits at the dot. Call. HL names the text. Return. 11 bytes
 ; staged, carry set on a legal name. Clobber. AF, BC, HL.
 name_pack:
-
         ld hl, name11
         ld b, 11
         ld a, 0x20
 ; np_sp. Name space skip. Past blanks to the stem.
 np_sp:
-
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         djnz np_sp
         ld hl, name11
         ld b, 0
 ; np_n. Stem copy. Uppercases to 8 bytes.
 np_n:
-
         ld a, (de)
         or a
         jr z, np_end
@@ -54,23 +50,21 @@ np_n:
         call name_char
         ret nc
         inc b
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, b
         cp 9
         jr c, np_n
         or a
         ret
+
 ; np_dot. Dot split. Moves to the extension.
 np_dot:
-
         inc de
         ld hl, name11+8
         ld b, 0
 ; np_e. Extension copy. Uppercases to 3 bytes.
 np_e:
-
         ld a, (de)
         or a
         jr z, np_end
@@ -81,20 +75,19 @@ np_e:
         call name_char
         ret nc
         inc b
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, b
         cp 4
         jr c, np_e
+
 ; np_bad. Bad name. Illegal character; returns clear.
 np_bad:
-
         or a
         ret
+
 ; np_end. Name done. Pads and returns set.
 np_end:
-
         ld a, (name11)
         cp 0x20
         jr z, np_bad
@@ -105,7 +98,6 @@ np_end:
 ; name_char. One name byte. Uppercases a-z, passes the legal set.
 ; Call. A holds the byte. Return. A uppercased or carry clear.
 name_char:
-
         cp 'a'
         jr c, nc_d
         cp 'z'+1
@@ -113,23 +105,22 @@ name_char:
         sub 0x20
 ; nc_d. Digit path. 0-9 pass through.
 nc_d:
-
         cp 'A'
         jr c, nc_9
         cp 'Z'+1
         jr c, nc_ok
+
 ; nc_9. Digit path. 0-9 are legal. The old ccf inverted that test.
 nc_9:
-
         cp '0'
         ret c
         cp '9'+1
         jr c, nc_ok
         or a
         ret
+
 ; nc_ok. Legal byte. Returns it uppercased.
 nc_ok:
-
         scf
         ret
 
@@ -139,12 +130,10 @@ nc_ok:
 ; Return. Carry set with the entry staged. Carry clear when missing.
 ; Clobber. AF, BC, HL.
 dir_find:
-
         ld hl, 0
         ld (dir_i), hl
 ; df_lp. Entry loop. One 32-byte entry per pass.
 df_lp:
-
         call dir_load
         ret nc
         ld a, (dirent)
@@ -157,7 +146,6 @@ df_lp:
         ld b, 11
 ; df_c. Entry compare. Eleven bytes against the packed name.
 df_c:
-
         ld a, (de)
         cp (hl)
         jr nz, df_next
@@ -166,18 +154,18 @@ df_c:
         djnz df_c
         scf
         ret
+
 ; df_next. Next entry. The chain walk in dir_lba stops the scan.
 df_next:
-
         ld hl, (dir_i)
         inc hl
         ld (dir_i), hl
         ld a, h
         cp 16
         jr c, df_lp
+
 ; df_no. Not found. Returns NZ.
 df_no:
-
         or a
         ret
 
@@ -185,7 +173,6 @@ df_no:
 ; dir_load. Load a directory sector into secbuf. Call. LBA staged.
 ; Return. Buffered. Clobber. AF, BC.
 dir_load:
-
         call dir_lba
         ret nc
         call sd_read
@@ -207,7 +194,6 @@ dir_load:
 ; dir_store. Store secbuf to a directory sector. Call. LBA staged.
 ; Return. Stored. Clobber. AF, BC.
 dir_store:
-
         call dir_lba
         ret nc
         call sd_read
@@ -234,7 +220,6 @@ dir_store:
 ; Call. dir_i and dir_clus set. Return. LBA staged, or carry clear.
 ; Clobber. AF, BC, DE, HL, and clus. clus is the walk and is not restored.
 dir_lba:
-
         ld hl, (dir_i)
         ld a, h
         cp 16
@@ -242,7 +227,6 @@ dir_lba:
         ld b, 4
 ; dla_sh. Sector index. Four shifts divide the entry by 16.
 dla_sh:
-
         srl h
         rr l
         djnz dla_sh
@@ -250,57 +234,45 @@ dla_sh:
         ld a, 64
         ld (dir_hop), a
         ld hl, dir_clus
-        ld a, (hl)
-        inc hl
-        or (hl)
-        inc hl
-        or (hl)
-        inc hl
+        ld a, (hl+)
+        or (hl+)
+        or (hl+)
         or (hl)
         jr z, dla_root
         ld hl, clus
         ld de, dir_clus
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         jr dla_step
+
 ; dla_root. Root cluster. A zero dir_clus means the volume root.
 dla_root:
-
         ld hl, clus
         ld de, rootclus
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
 ; dla_step. One cluster. Follow the chain while the sector remains.
 dla_step:
-
         ld a, (vol_csize)
         or a
         ret z
@@ -326,25 +298,21 @@ dla_step:
         ld hl, clus
         ld de, fatent
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         jr dla_step
+
 ; dla_in. Sector in this cluster. Add it to the cluster LBA.
 dla_in:
-
         add hl, de
         ld a, l
         push af
@@ -352,36 +320,29 @@ dla_in:
         pop af
         ret nc
         ld hl, work
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         xor a
-        ld (hl), a
-        inc hl
-        ld (hl), a
-        inc hl
+        ld (hl+), a
+        ld (hl+), a
         ld (hl), a
         ld hl, lba
         ld de, work
         or a
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         dec hl
         dec hl
@@ -394,24 +355,19 @@ dla_in:
 ; clus_lba. Cluster to LBA. Data start plus cluster offset times csize.
 ; Call. Cluster staged. Return. LBA staged.
 clus_lba:
-
         ld hl, work
         ld de, clus
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, work
         ld de, const2
@@ -421,7 +377,6 @@ clus_lba:
 ; cl_sh. Cluster shift. Multiplies by the sectors-per-cluster.
 ; u32_shl1 loads A from the dword. The count stays in A.
 cl_sh:
-
         srl a
         jr z, cl_add
         push af
@@ -429,49 +384,41 @@ cl_sh:
         call u32_shl1
         pop af
         jr cl_sh
+
 ; cl_add. Add the data-region base to the cluster offset.
 cl_add:
-
         ld hl, lba
         ld de, database
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, lba
         ld de, work
         or a
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         dec hl
         dec hl
@@ -484,7 +431,6 @@ cl_add:
 ; fat_get. Read a FAT link. Follows one cluster of the chain.
 ; Call. Cluster staged. Return. HL holds the next link. Clobber. AF, HL.
 fat_get:
-
         call fat_point
         ret nc
         call sd_read
@@ -496,7 +442,6 @@ fat_get:
         ld b, 4
 ; fg_c. Link fetch. Reads the FAT sector for the link.
 fg_c:
-
         ld a, (hl)
         ld (de), a
         inc hl
@@ -509,7 +454,6 @@ fg_c:
 ; fat_put. Write a FAT link. Stores one link of the chain and mirrors it
 ; to the second FAT. Call. Cluster and link staged. Return. Stored.
 fat_put:
-
         call fat_point
         ret nc
         call sd_read
@@ -521,10 +465,8 @@ fat_put:
         ld b, 4
 ; fp_c. Link store. Writes the link into the FAT sector.
 fp_c:
-
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         djnz fp_c
         call sd_write
@@ -537,23 +479,19 @@ fp_c:
         or a
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         dec hl
         dec hl
@@ -565,24 +503,19 @@ fp_c:
 ; fat_point. Point at a FAT entry. Computes the sector and offset of one
 ; cluster number. Call. Cluster staged. Return. Sector staged.
 fat_point:
-
         ld hl, work
         ld de, clus
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, work
         call u32_shl1
@@ -596,50 +529,41 @@ fat_point:
         ld b, 9
 ; fp_sh. FAT offset shift. Entry offset inside the sector.
 fp_sh:
-
         ld hl, work
         call u32_shr1
         djnz fp_sh
         ld hl, lba
         ld de, fatbase
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, lba
         ld de, work
         or a
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         dec hl
         dec hl
@@ -653,30 +577,24 @@ fp_sh:
 ; Call. Hint staged. Return. Carry set with the cluster, or clear when
 ; full. Clobber. AF, BC, HL.
 alloc_clus:
-
         ld hl, clus
         ld de, clus_next
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, 0
         ld (step_n), hl
 ; ac_lp. Free scan. One entry per pass.
 ac_lp:
-
         ld hl, (step_n)
         inc hl
         ld (step_n), hl
@@ -686,20 +604,17 @@ ac_lp:
         call fat_get
         jr nc, ac_no
         ld hl, fatent
-        ld a, (hl)
-        inc hl
-        or (hl)
-        inc hl
-        or (hl)
-        inc hl
+        ld a, (hl+)
+        or (hl+)
+        or (hl+)
         or (hl)
         jr z, ac_take
         ld hl, clus
         call u32_inc
         jr ac_lp
+
 ; ac_take. Take the entry. Marks it end-of-chain and stores the hint.
 ac_take:
-
         ld hl, fatent
         ld (hl), 0xFF
         inc hl
@@ -714,28 +629,24 @@ ac_take:
         ld hl, clus_next
         ld de, clus
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, clus_next
         call u32_inc
         scf
         ret
+
 ; ac_no. None free. Returns clear.
 ac_no:
-
         or a
         ret
 
@@ -745,12 +656,10 @@ ac_no:
 ; Call. clus holds the head. Return. Carry set when the chain is freed.
 ; Carry clear when the card read or write fails. Clobber. AF, DE, HL.
 free_chain:
-
         ld hl, 0
         ld (step_n), hl
 ; fc_lp. Chain step. Follows one link.
 fc_lp:
-
         ld hl, (step_n)
         inc hl
         ld (step_n), hl
@@ -769,9 +678,9 @@ fc_lp:
         ld a, (clus)
         cp 2
         ret c
+
 ; fc_go. Link zero. Clears the current entry and advances.
 fc_go:
-
         call fat_get
         ret nc
         ld hl, (fatent)
@@ -802,9 +711,9 @@ fc_go:
         ld a, (work)
         cp 0xF8
         jr nc, fc_end
+
 ; fc_low. Low word. Handles the 16-bit half of the link.
 fc_low:
-
         ld a, (work+3)
         or a
         jr nz, fc_more
@@ -817,36 +726,32 @@ fc_low:
         ld a, (work)
         cp 2
         jr c, fc_end
+
 ; fc_more. More links. Continues until end-of-chain.
 fc_more:
-
         ld hl, clus
         ld de, work
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         jp fc_lp
+
 ; fc_end. Chain done. Returns to the caller.
 fc_end:
-
         scf
         ret
+
 ; fc_drop. Card write failed. Drops the saved link and returns clear.
 fc_drop:
-
         pop hl
         pop hl
         or a
@@ -857,7 +762,6 @@ fc_drop:
 ; a first cluster. Call. Name packed. Return. Carry set with the entry
 ; staged. Clobber. AF, BC, DE, HL.
 file_begin:
-
         ld a, (vol_ok)
         or a
         ret z
@@ -866,7 +770,6 @@ file_begin:
 ; selects the working directory first. A CP/M drive leaves dir_clus set.
 ; Call. Name packed. Return. Carry set, size zero. Clobber. AF, BC, DE, HL.
 file_make:
-
         ld a, (vol_ok)
         or a
         ret z
@@ -888,14 +791,13 @@ file_make:
         call free_chain
         jp nc, fb_x
         jr fb_slot
+
 ; fb_new. New file path. Allocates the entry and cluster.
 fb_new:
-
         ld hl, 0
         ld (dir_i), hl
 ; fb_scan. Entry scan. Looks for the name first.
 fb_scan:
-
         call dir_load
         jp nc, fb_x
         ld a, (dirent)
@@ -907,9 +809,9 @@ fb_scan:
         inc hl
         ld (dir_i), hl
         jr fb_scan
+
 ; fb_slot. Free slot. Remembers the first empty entry.
 fb_slot:
-
         ld hl, clus_next
         ld a, (hl)
         or a
@@ -922,36 +824,29 @@ fb_slot:
         ld (hl), 3
 ; fb_al. Allocate the entry. Writes a fresh directory slot.
 fb_al:
-
         call alloc_clus
         jp nc, fb_x
         ld hl, file_clus
         ld de, clus
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, dirent
         ld de, name11
         ld b, 11
 ; fb_nm. Name store. Writes the 11 packed bytes.
 fb_nm:
-
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         djnz fb_nm
         ld (hl), 0x20
@@ -960,9 +855,7 @@ fb_nm:
         ld b, 8
 ; fb_z. Zero the entry tail. Clears size and cluster.
 fb_z:
-
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         djnz fb_z
         ld a, (clus+2)
         ld (dirent+20), a
@@ -983,20 +876,16 @@ fb_z:
         ld hl, clus
         ld de, file_clus
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         call clus_lba
         jp nc, fb_x
@@ -1009,9 +898,9 @@ fb_z:
         call sec_zero
         scf
         ret
+
 ; fb_x. Create done. Returns the staged entry.
 fb_x:
-
         or a
         ret
 
@@ -1021,7 +910,6 @@ fb_x:
 ; when the card refuses.
 ; Clobber. AF, BC, DE, HL.
 file_putc:
-
         push af
         ld hl, (file_pos)
         ld a, h
@@ -1030,9 +918,9 @@ file_putc:
         pop af
         or a
         ret
+
 ; fp_fit. Window fit. The byte lands in the current sector.
 fp_fit:
-
         ld de, secbuf
         add hl, de
         pop af
@@ -1058,7 +946,6 @@ fp_fit:
 ; is stored. Carry clear when the card refuses.
 ; Clobber. AF, BC, DE, HL.
 file_advance:
-
         call sd_write
         ret nc
         ld hl, 0
@@ -1074,89 +961,73 @@ file_advance:
         call u32_inc
         scf
         ret
+
 ; fa_new. New cluster path. Allocates and links one.
 ; xm_pkt keeps the filled cluster. file_end frees the new cluster
 ; when the file ends on this boundary and no byte arrives.
 fa_new:
-
         ld hl, xm_pkt
         ld de, file_clus
         call dw_copy
         ld hl, clus
         ld de, file_clus
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         call alloc_clus
         ret nc
         ld hl, fatent
         ld de, clus
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, clus
         ld de, file_clus
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         call fat_put
         ret nc
         ld hl, file_clus
         ld de, fatent
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, fatent
         ld (hl), 0xFF
@@ -1169,20 +1040,16 @@ fa_new:
         ld hl, clus
         ld de, file_clus
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         call fat_put
         ret nc
@@ -1196,7 +1063,6 @@ fa_new:
 ; Carry clear when the card refuses.
 ; Clobber. AF, BC, DE, HL.
 file_end:
-
         ld hl, (file_pos)
         ld a, h
         or l
@@ -1204,27 +1070,24 @@ file_end:
         call sd_write
         ret nc
         jr fe_dir
+
 ; fe_empty. No bytes in the window. A new cluster with a non-zero
 ; size has no data. Release that cluster. A zero size keeps its cluster.
 fe_empty:
-
         ld a, (file_sec)
         or a
         jr nz, fe_dir
         ld hl, file_size
-        ld a, (hl)
-        inc hl
-        or (hl)
-        inc hl
-        or (hl)
-        inc hl
+        ld a, (hl+)
+        or (hl+)
+        or (hl+)
         or (hl)
         jr z, fe_dir
         call fe_trim
         ret nc
+
 ; fe_dir. Entry writeback. Stores the final entry.
 fe_dir:
-
         call dir_load
         ret nc
         ld hl, file_size
@@ -1232,7 +1095,6 @@ fe_dir:
         ld b, 4
 ; fe_s. Size writeback. Stores the final byte count.
 fe_s:
-
         ld a, (hl)
         ld (de), a
         inc hl
@@ -1246,7 +1108,6 @@ fe_s:
 ; Call. Both staged. Return. Carry set when the empty cluster is free.
 ; Clobber. AF, BC, DE, HL.
 fe_trim:
-
         ld hl, clus
         ld de, xm_pkt
         call dw_copy
@@ -1270,7 +1131,6 @@ fe_trim:
 ; file_load. Load a whole file. Reads the chain into the bank image.
 ; Call. Entry staged. Return. Loaded, size in the header. Clobber. AF, HL.
 file_load:
-
         ld a, c
         ld (load_bbr), a
         ld (load_at), hl
@@ -1281,8 +1141,8 @@ file_load:
         ld (file_miss), a
         or a
         ret
-fl_hit:
 
+fl_hit:
         xor a
         ld (file_miss), a
         ld hl, dirent+28
@@ -1290,7 +1150,6 @@ fl_hit:
         ld b, 4
 ; fl_sz. Size check. Fits the file in the bank window.
 fl_sz:
-
         ld a, (hl)
         ld (de), a
         inc hl
@@ -1309,14 +1168,10 @@ fl_sz:
         ld hl, (copied+0)
 ; fl_sec. Sector loop. One sector per pass.
 fl_sec:
-
         ld hl, file_size
-        ld a, (hl)
-        inc hl
-        or (hl)
-        inc hl
-        or (hl)
-        inc hl
+        ld a, (hl+)
+        or (hl+)
+        or (hl+)
         or (hl)
         jp z, fl_ok
         call clus_lba
@@ -1325,23 +1180,18 @@ fl_sec:
         ld (sec_left), a
 ; fl_one. One sector in. Reads it to the image.
 fl_one:
-
         call sd_read
         ret nc
         call load_slice
         ret nc
         ld hl, file_size
-        ld a, (hl)
-        inc hl
-        or (hl)
-        inc hl
-        or (hl)
-        inc hl
+        ld a, (hl+)
+        or (hl+)
+        or (hl+)
         or (hl)
         jr z, fl_ok
         ld hl, load_at
-        ld a, (hl)
-        inc hl
+        ld a, (hl+)
         and 0xF0
         cp 0xF0
         jr z, fl_ok
@@ -1352,9 +1202,9 @@ fl_one:
         ld hl, lba
         call u32_inc
         jr fl_one
+
 ; fl_next. Next cluster. Follows the chain.
 fl_next:
-
         call fat_get
         ret nc
         ld a, (fatent+3)
@@ -1372,6 +1222,7 @@ fl_next:
         ld a, (fatent)
         cp 0xF8
         jr nc, fl_ok
+
 fl_use:
         ld a, (fatent)
         cp 2
@@ -1379,22 +1230,19 @@ fl_use:
         ld hl, clus
         ld de, fatent
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         jp fl_sec
+
 fl_ok:
         ld hl, (copied)
         ld (file_size), hl
@@ -1407,12 +1255,9 @@ fl_ok:
 ; Copy min(remaining, 512, room) from secbuf to the bank.
 load_slice:
         ld hl, file_size
-        ld a, (hl)
-        inc hl
-        or (hl)
-        inc hl
-        or (hl)
-        inc hl
+        ld a, (hl+)
+        or (hl+)
+        or (hl+)
         or (hl)
         jp z, ls_none
         ld hl, (load_at)
@@ -1441,6 +1286,7 @@ load_slice:
         jr c, ls_use_sz
         ld hl, (room)
         jr ls_cap2
+
 ls_use_sz:
         ld hl, (file_size)
 ls_cap2:
@@ -1450,6 +1296,7 @@ ls_cap2:
         jr c, ls_n
         ld hl, 512
         jr ls_go
+
 ls_n:
         add hl, de
 ls_go:
@@ -1482,6 +1329,7 @@ ls_go:
         call u32_sub
         scf
         ret
+
 ls_cap:
         ld hl, 512
         ld de, (room)
@@ -1490,9 +1338,11 @@ ls_cap:
         jr c, ls_capr
         ld hl, (room)
         jr ls_go
+
 ls_capr:
         ld hl, 512
         jr ls_go
+
 ls_none:
         scf
         ret
@@ -1503,7 +1353,6 @@ ls_none:
 ; volume mounted. Return. Carry set with the tree made. Clobber. AF,
 ; BC, DE, HL.
 mk_cpm_tree:
-
         call dir_use_root
         call dir_find
         jp c, mk_refuse
@@ -1511,7 +1360,6 @@ mk_cpm_tree:
         ld (dir_i), hl
 ; mk_pscan. Parent slot scan. First empty root slot wins.
 mk_pscan:
-
         call dir_load
         jp nc, mk_refuse
         ld a, (dirent)
@@ -1523,29 +1371,25 @@ mk_pscan:
         inc hl
         ld (dir_i), hl
         jr mk_pscan
+
 ; mk_pslot. Parent slot. Allocates the parent cluster. The allocator
 ; scans from the clus_next hint, so no hint is staged here.
 mk_pslot:
-
         call alloc_clus
         jp nc, mk_refuse
         ld hl, mk_save
         ld de, clus
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, dirent
         ld de, name11
@@ -1559,58 +1403,46 @@ mk_pslot:
         ld hl, mk_parent
         ld de, mk_save
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, mk_dotpar
         ld de, const0
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         call mk_initdir
         jp nc, mk_refuse
         ld hl, mk_clu
         ld de, mk_parent
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         xor a
         ld (mk_sec), a
@@ -1620,7 +1452,6 @@ mk_pslot:
         ld (mk_letter), a
 ; mk_llp. Letter loop. One subdirectory per drive letter.
 mk_llp:
-
         call mk_letter_sub
         jp nc, mk_refuse
         ld a, (mk_letter)
@@ -1630,9 +1461,9 @@ mk_llp:
         jp c, mk_llp
         scf
         ret
+
 ; mk_refuse. Refused. Returns clear.
 mk_refuse:
-
         or a
         ret
 
@@ -1640,7 +1471,6 @@ mk_refuse:
 ; the drive letter. Return. Carry set with the letter made.
 ; Clobber. AF, BC, DE, HL.
 mk_letter_sub:
-
         push hl
         push de
         push bc
@@ -1649,9 +1479,7 @@ mk_letter_sub:
         ld a, 0x20
 ; mk_nsp. Name space fill. Pads the 11 bytes.
 mk_nsp:
-
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         djnz mk_nsp
         ld a, (mk_letter)
         ld (mk_name), a
@@ -1660,20 +1488,16 @@ mk_nsp:
         ld hl, mk_save
         ld de, clus
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, dirent
         ld de, mk_name
@@ -1686,26 +1510,22 @@ mk_nsp:
         ld hl, mk_dotpar
         ld de, mk_parent
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         call mk_initdir
         jp nc, mk_ls_x
+
 ; mk_ls_x. Letter done. Returns the init result.
 mk_ls_x:
-
         pop bc
         pop de
         pop hl
@@ -1719,12 +1539,11 @@ mk_append:
 
 ; mk_apld. Sector load. Loads the cursor sector.
 mk_apld:
-
         call mk_secload
         jp nc, mk_ap_x
+
 ; mk_apsl. Slot loop. First empty slot at or past the cursor wins.
 mk_apsl:
-
         ld hl, mk_slot
         ld a, (hl)
         cp 16
@@ -1742,9 +1561,9 @@ mk_apsl:
         ld hl, mk_slot
         inc (hl)
         jr mk_apsl
+
 ; mk_aphit. Slot hit. Patches the entry and advances the cursor.
 mk_aphit:
-
         ex de, hl
         ld hl, dirent
         ld bc, 32
@@ -1756,11 +1575,10 @@ mk_aphit:
         scf
 ; mk_ap_x. Append done. Returns the write.
 mk_ap_x:
-
         ret
+
 ; mk_apfull. Sector full. Steps to the next sector or cluster.
 mk_apfull:
-
         xor a
         ld (mk_slot), a
         ld a, (mk_sec)
@@ -1774,28 +1592,24 @@ mk_apfull:
         call mk_apnext
         jp nc, mk_ap_x
         jp mk_apld
+
 ; mk_apnext. Next cluster. Follows the chain, growing it with a fresh
 ; zeroed cluster on end-of-chain. Call. Cursor at end. Return. Carry
 ; set with mk_clu advanced. Clobber. AF, BC, DE, HL.
 mk_apnext:
-
         ld hl, clus
         ld de, mk_clu
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         call fat_get
         jp nc, mk_ap_x
@@ -1822,110 +1636,89 @@ mk_apnext:
         ld hl, fatent
         ld de, clus
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, clus
         ld de, mk_clu
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         call fat_put
         jp nc, mk_ap_x
         ld hl, mk_clu
         ld de, fatent
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, clus
         ld de, fatent
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         jp mk_apzero
+
 ; mk_aphave. Chain continues. Advances into it.
 mk_aphave:
-
         ld hl, mk_clu
         ld de, fatent
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         jp mk_apld
+
 ; mk_apzero. Zero the new cluster, then take it.
 mk_apzero:
-
         call clus_lba
         jp nc, mk_ap_x
         ld a, (vol_csize)
         ld b, a
 ; mk_apzlp. Zero loop. One zeroed sector per pass.
 mk_apzlp:
-
         push bc
         call sec_zero
         call sd_write
@@ -1940,24 +1733,19 @@ mk_apzlp:
 ; Load the cursor sector. Call. mk_clu and mk_sec staged. Return.
 ; secbuf holds the sector. Clobber. AF, BC, DE, HL.
 mk_secload:
-
         ld hl, clus
         ld de, mk_clu
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         call clus_lba
         ret nc
@@ -1968,12 +1756,11 @@ mk_secload:
         ld hl, lba
 ; mk_sl_adv. Sector advance. Steps to the cursor sector.
 mk_sl_adv:
-
         call u32_inc
         djnz mk_sl_adv
+
 ; mk_sl_rd. Sector read. Reads the cursor sector.
 mk_sl_rd:
-
         call sd_read
         ret
 
@@ -1981,24 +1768,19 @@ mk_sl_rd:
 ; the dot entries with the mk_dotpar parent. Call. mk_save holds the
 ; new cluster. Return. Initialised. Clobber. AF, BC, DE, HL.
 mk_initdir:
-
         ld hl, clus
         ld de, mk_save
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         call clus_lba
         ret nc
@@ -2006,7 +1788,6 @@ mk_initdir:
         ld b, a
 ; mk_zlp. Sector zero loop. One zeroed sector per pass.
 mk_zlp:
-
         push bc
         call sec_zero
         call sd_write
@@ -2022,20 +1803,16 @@ mk_zlp:
         ld hl, mk_dc
         ld de, clus
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, secbuf
         ld a, '.'
@@ -2043,20 +1820,16 @@ mk_zlp:
         ld hl, mk_dc
         ld de, mk_dotpar
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, secbuf+32
         ld a, '.'
@@ -2072,16 +1845,12 @@ mk_zlp:
 ; for dotdot. Call. HL holds the entry, A holds '.'. Return. Written.
 ; Clobber. AF, BC, DE, HL.
 mk_dot:
-
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         ld b, 10
         ld a, 0x20
 ; mk_dsp. Dot space fill. Pads the name.
 mk_dsp:
-
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         djnz mk_dsp
         ld (hl), 0x10
         inc hl
@@ -2089,28 +1858,19 @@ mk_dsp:
         ld b, 8
 ; mk_dz. Dot middle fill. Clears bytes 12 through 19.
 mk_dz:
-
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         djnz mk_dz
         ld a, (mk_dc+2)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         ld a, (mk_dc+3)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         xor a
-        ld (hl), a
-        inc hl
-        ld (hl), a
-        inc hl
-        ld (hl), a
-        inc hl
-        ld (hl), a
-        inc hl
+        ld (hl+), a
+        ld (hl+), a
+        ld (hl+), a
+        ld (hl+), a
         ld a, (mk_dc)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         ld a, (mk_dc+1)
         ld (hl), a
         ret
@@ -2118,10 +1878,8 @@ mk_dz:
 ; Copy 11 name bytes. Call. HL holds dirent, DE the name.
 ; Return. Copied. Clobber. AF, BC, DE, HL.
 mk_namecp:
-
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         djnz mk_namecp
         ret
@@ -2130,7 +1888,6 @@ mk_namecp:
 ; words from clus, size zero. The name is already staged. Call. HL holds
 ; the entry start. Return. Finished. Clobber. AF, DE, HL.
 mk_setdir:
-
         push hl
         ld de, 11
         add hl, de
@@ -2140,30 +1897,22 @@ mk_setdir:
         ld b, 14
 ; mk_szl. Entry zero fill. Clears bytes 12 through 25.
 mk_szl:
-
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         djnz mk_szl
         ld a, (clus)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         ld a, (clus+1)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         xor a
-        ld (hl), a
-        inc hl
-        ld (hl), a
-        inc hl
-        ld (hl), a
-        inc hl
+        ld (hl+), a
+        ld (hl+), a
+        ld (hl+), a
         ld (hl), a
         pop hl
         ld de, 20
         add hl, de
         ld a, (clus+2)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         ld a, (clus+3)
         ld (hl), a
         ret
@@ -2172,7 +1921,6 @@ mk_szl:
 ; Return. Carry set when the cluster can be addressed.
 ; Clobber. AF.
 clus_ge2m:
-
         ld a, (clus+3)
         or a
         jr nz, cge_y2
@@ -2186,8 +1934,8 @@ clus_ge2m:
         cp 2
         ccf
         ret
-cge_y2:
 
+cge_y2:
         scf
         ret
 
@@ -2195,13 +1943,10 @@ cge_y2:
 ; Call. HL names the cluster. Return. Carry set when it is real.
 ; Clobber. AF.
 clus_ge2:
-
         push hl
         inc hl
-        ld a, (hl)
-        inc hl
-        or (hl)
-        inc hl
+        ld a, (hl+)
+        or (hl+)
         or (hl)
         jr nz, cg2_hi
         pop hl
@@ -2211,8 +1956,8 @@ clus_ge2:
         ccf
         pop hl
         ret
-cg2_hi:
 
+cg2_hi:
         pop hl
         scf
         ret
@@ -2222,7 +1967,6 @@ cg2_hi:
 ; Call. fatent staged. Return. Carry set to follow the link.
 ; Clobber. AF.
 fat_cont:
-
         ld a, (fatent+3)
         and 0xF0
         jr nz, fco_no
@@ -2238,8 +1982,8 @@ fat_cont:
         ld a, (fatent)
         cp 0xF8
         jr nc, fco_no
-fco_low:
 
+fco_low:
         ld a, (fatent+3)
         or a
         jr nz, fco_yes
@@ -2253,12 +1997,12 @@ fco_low:
         cp 2
         ccf
         ret
-fco_yes:
 
+fco_yes:
         scf
         ret
-fco_no:
 
+fco_no:
         or a
         ret
 
@@ -2266,48 +2010,37 @@ fco_no:
 ; Call. dirent staged, HL names four bytes. Return. HL past them.
 ; Clobber. AF, HL.
 ent_clus:
-
         ld a, (dirent+26)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         ld a, (dirent+27)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         ld a, (dirent+20)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         ld a, (dirent+21)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         ret
 
 ; dir_clus <- cwd_clus. Call. Shell. Return. Staged. Clobber. AF, DE, HL.
 dir_use_cwd:
-
         ld hl, dir_clus
         ld de, cwd_clus
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ret
 
 ; dir_clus <- 0, which dir_lba reads as the volume root.
 ; Call. Shell. Return. Cleared. Clobber. AF, HL.
 dir_use_root:
-
         ld hl, dir_clus
         jp u32_zero
 
@@ -2315,14 +2048,13 @@ dir_use_root:
 ; dvp_alt returns xm_pkt, so a mount can fill a spare row.
 ; Call. cpm_bank set. Return. HL at the row. Clobber. AF, DE, HL.
 dvp_row:
-
         ld a, (dvp_alt)
         or a
         jr z, dvr_live
         ld hl, xm_pkt
         ret
-dvr_live:
 
+dvr_live:
         ld a, (cpm_bank)
         ld h, a
         ld l, 64
@@ -2335,7 +2067,6 @@ dvr_live:
 ; Call. A holds the drive 0-15. Return. HL at the slot.
 ; Clobber. AF, DE, HL.
 dvp_slot:
-
         push af
         call dvp_row
         pop af
@@ -2352,7 +2083,6 @@ dvp_slot:
 ; Call. dir_clus staged, cpm_bank set. Return. Carry set when A: is
 ; a real cluster. Clobber. AF, BC, DE, HL.
 cpm_mount:
-
         ld a, 1
         ld (dvp_alt), a
         call dvp_row
@@ -2364,7 +2094,6 @@ cpm_mount:
         ld hl, 0
         ld (dir_i), hl
 cmm_lp:
-
         call dir_load
         jr nc, cmm_done
         ld a, (dirent)
@@ -2383,7 +2112,6 @@ cmm_lp:
         ld hl, dirent+1
         ld b, 10
 cmm_sp:
-
         ld a, (hl)
         cp 0x20
         jr nz, cmm_nx
@@ -2394,15 +2122,14 @@ cmm_sp:
         call dvp_slot
         call ent_clus
 cmm_nx:
-
         ld hl, (dir_i)
         inc hl
         ld (dir_i), hl
         ld a, h
         cp 16
         jr c, cmm_lp
-cmm_done:
 
+cmm_done:
         xor a
         call dvp_slot
         call clus_ge2
@@ -2416,7 +2143,6 @@ cmm_done:
 ; C with fl_left, clus, file_sec 0, and fl_step 0.
 ; NC when the volume, the name, or the attribute refuses.
 file_open:
-
         ld a, (vol_ok)
         or a
         ret z
@@ -2430,7 +2156,6 @@ file_open:
         ld de, fl_left
         ld b, 4
 fol_sz:
-
         ld a, (hl)
         ld (de), a
         inc hl
@@ -2449,8 +2174,8 @@ fol_sz:
         ld (fl_step), a
         scf
         ret
-fol_no:
 
+fol_no:
         or a
         ret
 
@@ -2458,20 +2183,16 @@ fol_no:
 ; fat_get runs before the read because it uses secbuf.
 ; C with fl_n set. NC at EOF or when the card refuses.
 file_pull:
-
         ld hl, fl_left
-        ld a, (hl)
-        inc hl
-        or (hl)
-        inc hl
-        or (hl)
-        inc hl
+        ld a, (hl+)
+        or (hl+)
+        or (hl+)
         or (hl)
         jr nz, pul_go
         or a
         ret
-pul_go:
 
+pul_go:
         ld a, (fl_step)
         or a
         jr z, pul_lba
@@ -2484,23 +2205,18 @@ pul_go:
         ld hl, clus
         ld de, fatent
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
 pul_lba:
-
         call clus_ge2m
         ret nc
         call clus_lba
@@ -2510,12 +2226,11 @@ pul_lba:
         jr z, pul_pick
         ld b, a
 pul_add:
-
         ld hl, lba
         call u32_inc
         djnz pul_add
-pul_pick:
 
+pul_pick:
         ld a, (fl_left+3)
         or a
         jr nz, pul_full
@@ -2528,12 +2243,11 @@ pul_pick:
         ld hl, (fl_left)
         ld (fl_n), hl
         jr pul_rd
-pul_full:
 
+pul_full:
         ld hl, 512
         ld (fl_n), hl
 pul_rd:
-
         call sd_read
         ret nc
         ld a, (fl_n+1)
@@ -2545,8 +2259,8 @@ pul_rd:
         ld (fl_left+2), a
         ld (fl_left+3), a
         jr pul_step
-pul_sub:
 
+pul_sub:
         ld a, (fl_left+1)
         sub 2
         ld (fl_left+1), a
@@ -2557,7 +2271,6 @@ pul_sub:
         sbc a, 0
         ld (fl_left+3), a
 pul_step:
-
         ld hl, vol_csize
         ld a, (file_sec)
         inc a
@@ -2569,6 +2282,5 @@ pul_step:
         inc a
         ld (fl_step), a
 pul_ok:
-
         scf
         ret

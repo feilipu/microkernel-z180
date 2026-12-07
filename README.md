@@ -22,6 +22,9 @@ The prompt is `>`.
 - `cpm` mounts `A` through `P` of the working directory on the next free bank and enters CP/M.
 - `cpm n` enters bank `n` on its saved drives.
 - `cpm path n` mounts that directory on bank `n` when the bank is cold. `.` is the working directory. `..` is the parent.
+- `rm name` deletes one file. A directory or a read-only file is refused.
+- `cp src dst` copies one file. The same name in the same directory does nothing.
+- `mv src dst` moves one file. An existing destination is refused.
 - `rmb n` clears the warm lock. A later `cpm` can mount a new directory on that bank.
 - `mkcpm name` makes the drive tree `name/A` through `name/P`.
 - `format yes` writes one MBR FAT32 partition. `xget` receives one file by XMODEM-128 CRC. `flash` programs a file into the chip.

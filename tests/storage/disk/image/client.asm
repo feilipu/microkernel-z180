@@ -111,6 +111,7 @@ client_timeout:
         jr nc, timeout_bad
         xor a
         ret
+
 timeout_bad:
         ld a, 1
         ret
@@ -133,6 +134,7 @@ match_loop:
         xor a
         ld (match_ok), a
         ret
+
 match_bad:
         ld a, 1
         ld (match_ok), a

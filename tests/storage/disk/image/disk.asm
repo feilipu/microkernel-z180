@@ -54,6 +54,7 @@ disk_thread:
         or a
         jr nz, disk_probe
         jr disk_mount_bad
+
 disk_mounted:
         in a, (PORT_GPT_PROBE)
         or a
@@ -91,10 +92,12 @@ disk_do_time:
         cp PRESET_EDGE
         jr z, time_edge
         jr time_snap
+
 time_wrap:
         ld hl, TICK_WRAP
         call store_ticks
         jr time_snap
+
 time_edge:
         ld hl, TICK_EDGE
         call store_ticks

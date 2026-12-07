@@ -74,15 +74,14 @@ functns:
 ; proof with 'W'. A COM exit kills that task and leaves the other banks
 ; running. Call. CALL 0 from a user program. Return. Never returns.
 wboot:
-
         ld a, (com_mode)
         or a
         jr z, wboot_stop
         ld c, FN_KILL
         jp syscall
+
 ; wboot_stop. No COM running. Stops the proof with 'W'.
 wboot_stop:
-
         ld e, 'W'
         jp nu_fail
 
@@ -91,7 +90,6 @@ wboot_stop:
 ; Function 10 stays in this bank. Call. params holds the caller address.
 ; Return. HL holds the edited length. Clobber. AF, BC, DE, HL.
 go_line:
-
         ld hl, (params)
         ld c, (hl)
         ld b, 0
@@ -113,7 +111,6 @@ go_line:
 ; not_ready. Unimplemented function. Stores status 0x00FF.
 ; Call. Any unready BDOS function. Return. HL holds 0x00FF. Clobber. HL.
 not_ready:
-
         ld hl, 0x00FF
         ld (status), hl
         ret
@@ -121,25 +118,22 @@ not_ready:
 ; punch. Punch device. Unimplemented; returns at once. Call. BDOS 4.
 ; Return. Nothing. Clobber. None.
 punch:
-
         ret
+
 ; list. List device. Unimplemented; returns at once. Call. BDOS 5.
 ; Return. Nothing. Clobber. None.
 list:
-
         ret
 
 ; reader. Reader device. Returns EOF (0x1A) at once. Call. BDOS 3.
 ; Return. A holds 0x1A. Clobber. AF.
 reader:
-
         ld a, 0x1A
         ret
 
 ; const. BDOS 11, console status. Binds the port and asks FN_CONST.
 ; Call. C holds the BDOS function. Return. A holds the status.
 const:
-
         call bind_port
         ld c, FN_CONST
         jp syscall
@@ -147,7 +141,6 @@ const:
 ; conin. BDOS 1, console input. Binds the port and asks FN_CONIN.
 ; Call. C holds the BDOS function. Return. A holds the byte.
 conin:
-
         call bind_port
         ld c, FN_CONIN
         jp syscall
@@ -155,7 +148,6 @@ conin:
 ; conout. BDOS 2, console output. Binds the port, moves C to E, and asks
 ; FN_CONOUT. Call. C holds the byte. Return. Sent. Clobber. AF, BC, DE.
 conout:
-
         ld e, c
         call bind_port
         ld c, FN_CONOUT
@@ -165,7 +157,6 @@ conout:
 ; bank, including console A, is ASCI0. Call. Any console syscall.
 ; Return. B holds the port. Clobber. AF, B.
 bind_port:
-
         in0 a, (BBR)
         cp BBR_B
         ld b, 0
@@ -208,11 +199,9 @@ disk_go:
 ; functions 21 and 34. Call. Interrupts off. Return. Record in bdos_rec.
 ; Clobber. AF, BC, DE, HL.
 dg_write:
-
         call copy_dma_in
 ; dg_stage. Stage the 36-byte FCB into bdos_fcb. Covers the staged calls.
 dg_stage:
-
         ld hl, (params)
         ld de, bdos_fcb
         ld bc, 36
@@ -221,7 +210,6 @@ dg_stage:
 ; function: search, open, read, or plain return. Call. disk_ctx staged.
 ; Return. HL/A hold the BDOS status per function. Clobber. AF, BC, DE, HL.
 dg_call:
-
         ld c, FN_DISK
         call syscall
         cp 0xFF
@@ -229,6 +217,7 @@ dg_call:
         ld c, FN_YIELD
         call syscall
         jr dg_call
+
 dg_sorted:
         ld a, (fn_save)
         cp 17
@@ -245,14 +234,13 @@ dg_sorted:
         jr c, dg_ret
         cp 36
         jr c, dg_tail
+
 ; dg_ret. Plain return. The ROM status already sits in HL.
 dg_ret:
-
         ret
 
 ; dg_srch. Search return. Copies the record out when the search hit.
 dg_srch:
-
         ld a, (status)
         inc a
         ret z
@@ -261,7 +249,6 @@ dg_srch:
 ; dg_open. Open return. Copies the FCB back on a hit. A miss returns with
 ; Z set (status 0xFFFF incremented to zero).
 dg_open:
-
         call fcb_copyback
         ld a, (status)
         inc a
@@ -275,7 +262,6 @@ dg_open:
 
 ; dg_tail. Read/write tail. Copies the FCB back, then the record on reads.
 dg_tail:
-
         call fcb_copyback
         ld a, (fn_save)
         cp 20
@@ -286,7 +272,6 @@ dg_tail:
 
 ; dg_read. Read return. Copies the record out when status is zero.
 dg_read:
-
         ld a, (status)
         or a
         ret nz
@@ -296,7 +281,6 @@ dg_read:
 ; Call. bdos_dma holds the caller address. Return. Staged.
 ; Clobber. BC, DE, HL.
 copy_dma_in:
-
         ld hl, (bdos_dma)
         ld de, bdos_rec
         ld bc, 128
@@ -306,7 +290,6 @@ copy_dma_in:
 ; copy_dma_out. Copy bdos_rec back to the caller's DMA address.
 ; Return. Copied. Clobber. BC, DE, HL.
 copy_dma_out:
-
         ld hl, (bdos_dma)
         ex de, hl
         ld hl, bdos_rec
@@ -314,12 +297,13 @@ copy_dma_out:
         ldir
         ret
 
-; fcb_copyback. Copy the opened FCB fields back to the caller. Copies EX,
-; S2, RC, then CR and r0..r2; S1 is left alone.
+; fcb_copyback. Copy the opened FCB fields back to the caller. Copies the
+; drive byte, EX, S2, and RC, then CR and r0 to r2. S1 is left alone.
 ; Call. params holds the caller FCB. Return. Copied. Clobber. AF, BC, DE, HL.
 fcb_copyback:
-
         ld hl, (params)
+        ld a, (bdos_fcb)
+        ld (hl), a
         ld de, 12
         add hl, de
         ex de, hl

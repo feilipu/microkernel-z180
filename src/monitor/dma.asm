@@ -47,7 +47,6 @@ defc DMA_MIN            = 64
 ; above 0xF000 uses CBR 0xF0. A lower address uses A.
 ; Return. Copied. Interrupts disabled. Clobber. AF, BC, DE, HL.
 dma_run:
-
         di
         push af
         push bc
@@ -57,8 +56,8 @@ dma_run:
         jr c, dr_sb
         ld a, 0x0F
         jr dr_so
-dr_sb:
 
+dr_sb:
         ld a, c
         rrca
         rrca
@@ -66,7 +65,6 @@ dr_sb:
         rrca
         and 0x0F
 dr_so:
-
         out0 (SAR0B), a
         ld a, h
         out0 (SAR0H), a
@@ -77,8 +75,8 @@ dr_so:
         jr c, dr_db
         ld a, 0x0F
         jr dr_do
-dr_db:
 
+dr_db:
         ld a, c
         rrca
         rrca
@@ -86,7 +84,6 @@ dr_db:
         rrca
         and 0x0F
 dr_do:
-
         out0 (DAR0B), a
         ld a, d
         out0 (DAR0H), a
@@ -103,16 +100,16 @@ dr_do:
         out0 (DSTAT), a
         pop af
         jr nc, dr_di
-dr_ei:
 
+dr_ei:
         ei
         in0 a, (DSTAT)
         and DSTAT_DE0
         jr nz, dr_ei
         di
         ret
-dr_di:
 
+dr_di:
         in0 a, (DSTAT)
         and DSTAT_DE0
         jr nz, dr_di
@@ -124,7 +121,6 @@ dr_di:
 ; Return. Copied. Interrupts enabled.
 ; Clobber. AF, BC, DE, HL.
 dma_bytes:
-
         ld a, b
         or c
         ret z
@@ -134,15 +130,15 @@ dma_bytes:
         ld a, c
         cp DMA_MIN
         jr c, dby_ldi
-dby_go:
 
+dby_go:
         in0 a, (BBR)
         scf
         call dma_run
         ei
         ret
-dby_ldi:
 
+dby_ldi:
         ldir
         ret
 
@@ -152,7 +148,6 @@ dby_ldi:
 ; Interrupts stay disabled. The caller enables them.
 ; Clobber. AF, BC, DE, HL.
 dma_to:
-
         ld a, c
         ld bc, (copy_n)
         push af
@@ -165,20 +160,20 @@ dma_to:
         ld a, c
         cp DMA_MIN
         jr c, dto_ldi
-dto_dma:
 
+dto_dma:
         pop af
         ex de, hl
         scf
         call dma_run
         ret
-dto_ldi:
 
+dto_ldi:
         pop af
         ex de, hl
         jp ldir_window
-dto_none:
 
+dto_none:
         pop af
         ret
 
@@ -188,7 +183,6 @@ dto_none:
 ; Interrupts stay disabled. The caller enables them.
 ; Clobber. AF, BC, DE, HL.
 dma_from:
-
         ld a, c
         ld bc, (copy_n)
         push af
@@ -201,17 +195,17 @@ dma_from:
         ld a, c
         cp DMA_MIN
         jr c, dfr_ldi
-dfr_dma:
 
+dfr_dma:
         pop af
         scf
         call dma_run
         ret
-dfr_ldi:
 
+dfr_ldi:
         pop af
         jp ldir_window
-dfr_none:
 
+dfr_none:
         pop af
         ret

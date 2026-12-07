@@ -77,6 +77,7 @@ wboot:
         jr z, wboot_stop
         ld c, FN_KILL
         jp syscall
+
 wboot_stop:
         ld e, 'W'
         jp nu_fail
@@ -108,6 +109,7 @@ not_ready:
 
 punch:
         ret
+
 list:
         ret
 
@@ -153,6 +155,7 @@ bind_port:
         ld b, (hl)
         pop de
         ret
+
 bp_none:
         ld b, 0xFF
         pop de
@@ -214,6 +217,7 @@ dg_call:
         jr c, dg_ret
         cp 36
         jr c, dg_tail
+
 dg_ret:
         ret
 

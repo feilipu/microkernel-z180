@@ -39,7 +39,6 @@
 ; The sequence is the 2014 retroprogramming bit reversal.
 ; Call. A set. Return. A and L reversed. Clobber. AF, L.
 bitrev:
-
         ld l, a
         rlca
         rlca
@@ -64,49 +63,45 @@ bitrev:
 ; in0, not tstio. The host model executes in0. It does not execute tstio.
 ; Call. CSI/O live. Return. Z ready. Clobber. AF, BC.
 io_idle:
-
         push bc
         ld b, 0
 ; io_idle_w. Idle poll. TE and RE both clear.
 io_idle_w:
-
         in0 a, (CNTR)
         and CNTR_TE | CNTR_RE
         jr z, io_hit
         djnz io_idle_w
         jr io_miss
+
 ; io_te. Transmit poll. TE clear.
 io_te:
-
         push bc
         ld b, 0
 io_te_w:
-
         in0 a, (CNTR)
         and CNTR_TE
         jr z, io_hit
         djnz io_te_w
         jr io_miss
+
 ; io_re. Receive poll. RE clear.
 io_re:
-
         push bc
         ld b, 0
 io_re_w:
-
         in0 a, (CNTR)
         and CNTR_RE
         jr z, io_hit
         djnz io_re_w
+
 ; io_miss. Timeout. NZ, carry clear.
 io_miss:
-
         pop bc
         or 1
         ret
+
 ; io_hit. Ready. Z from the and survives pop bc.
 io_hit:
-
         pop bc
         ret
 
@@ -117,7 +112,6 @@ io_hit:
 ; spi_tx. Clock one byte out on MOSI. Call. A holds the byte. Return. C
 ; set when the shifter accepted it. Clobber. AF.
 spi_tx:
-
         push hl
         call bitrev
         call io_idle
@@ -129,9 +123,9 @@ spi_tx:
         pop hl
         scf
         ret
+
 ; stx_fail. Transmit timeout. Carry clear.
 stx_fail:
-
         pop hl
         or a
         ret
@@ -142,7 +136,6 @@ stx_fail:
 ; shift, used here. Setting both at once does not capture MISO.
 ; Call. Bus idle. Return. A holds the byte. Clobber. AF.
 spi_rx:
-
         push hl
         call io_idle
         jr nz, srx_fail
@@ -156,9 +149,9 @@ spi_rx:
         pop hl
         scf
         ret
+
 ; srx_fail. Receive timeout. Carry clear.
 srx_fail:
-
         pop hl
         or a
         ret
@@ -166,26 +159,23 @@ srx_fail:
 ; sd_cs_wait. Select with settle. Raises CS, clocks 8, lowers CS. Call.
 ; Card idle. Return. Selected. Clobber. AF.
 sd_cs_wait:
-
         push bc
         ld b, 0
 ; scw. Select loop. Clocks until the settle count expires.
 scw:
-
         in0 a, (CNTR)
         and CNTR_TE | CNTR_RE
         jr z, scw_ok
         djnz scw
+
 ; scw_ok. Settled. Lowers CS and returns.
 scw_ok:
-
         pop bc
         ret
 
 ; sd_cs_off. Release CS. Writes SD_CS_OFF (0x0C). Call. Any state.
 ; Return. Released. Clobber. AF.
 sd_cs_off:
-
         call sd_cs_wait
         ld a, SD_CS_OFF
         out (SD_CS_PORT), a
@@ -195,7 +185,6 @@ sd_cs_off:
 ; sd_cs_on. Assert CS. Writes SD_CS_ON (0x08): bit 2 is SD1 select,
 ; active low; bit 3 stays high. Return. Asserted. Clobber. AF.
 sd_cs_on:
-
         call sd_cs_wait
         ld a, SD_CS_ON
         out (SD_CS_PORT), a
@@ -204,7 +193,6 @@ sd_cs_on:
 ; sd_clock. 80 clocks with CS released for power-on settle.
 ; Call. Card fresh. Return. Clocked. Clobber. AF, B.
 sd_clock:
-
         in0 a, (CNTR)
         and 0xF8
         or l
@@ -214,7 +202,6 @@ sd_clock:
 ; HL = start snapshot. DE = limit. C if elapsed >= limit.
 ; ticks_hit. Watchdog trip. The 4-second bound expired.
 ticks_hit:
-
         di
         ld de, hl
         ld hl, (tick_count)
@@ -229,7 +216,6 @@ ticks_hit:
 ; arm_ticks. Arm the bounded wait. Snapshots prt_ticks and the deadline.
 ; Call. PRT running. Return. Armed. Clobber. AF, HL.
 arm_ticks:
-
         di
         ld hl, (tick_count)
         ld (tick_arm), hl
@@ -242,7 +228,6 @@ arm_ticks:
 ; Return. Carry set when the wait has expired.
 ; Clobber. AF, DE, HL. BC stays.
 armed_up:
-
         ld hl, (tick_arm)
         call ticks_hit
         push hl
@@ -259,12 +244,10 @@ armed_up:
 ; is modular so a wrap neither expires early nor extends. Call. Command
 ; sent. Return. Carry set on ready. Clobber. AF, BC, HL.
 sd_ready:
-
         ld de, SD_TICKS_1S
         call arm_ticks
 ; sdr_lp. Ready poll. One read per pass.
 sdr_lp:
-
         call armed_up
         jr c, sdr_to
         call spi_rx
@@ -273,9 +256,9 @@ sdr_lp:
         jr nz, sdr_lp
         scf
         ret
+
 ; sdr_to. Ready timeout. Stores the removed code and returns clear.
 sdr_to:
-
         or a
         ret
 
@@ -284,12 +267,10 @@ sdr_to:
 ; sd_token. Data token wait. Waits for the 0xFE start token, bounded the
 ; same way. Call. Read command sent. Return. Carry set on token.
 sd_token:
-
         ld de, SD_TICKS_1S
         call arm_ticks
 ; sdt_lp. Token poll. One read per pass.
 sdt_lp:
-
         call armed_up
         jr c, sdt_to
         call spi_rx
@@ -298,9 +279,9 @@ sdt_lp:
         jr nz, sdt_lp
         scf
         ret
+
 ; sdt_to. Token timeout. Returns clear.
 sdt_to:
-
         or a
         ret
 
@@ -309,15 +290,14 @@ sdt_to:
 ; Call. A holds the command, HL the argument. Return. A holds R1.
 ; Clobber. AF, HL.
 sd_cmd:
-
         ld a, b
         or a
         jr z, sdc_go
         call sd_ready
         jr nc, sdc_fail
+
 ; sdc_go. Frame send. Clocks the bytes and the CRC.
 sdc_go:
-
         ld a, b
         or 0x40
         call spi_tx
@@ -341,18 +321,17 @@ sdc_go:
         jr z, sdc_crc8
         ld a, 0xA5
         jr sdc_crc
+
 ; sdc_crc0. Fixed CRC path. CMD0/CMD8 use their baked CRCs.
 sdc_crc0:
-
         ld a, 0x95
         jr sdc_crc
+
 ; sdc_crc8. CRC7 path. Computes the frame CRC for other commands.
 sdc_crc8:
-
         ld a, 0x87
 ; sdc_crc. CRC byte out. Clocks the CRC7 plus stop bit.
 sdc_crc:
-
         call spi_tx
         jr nc, sdc_fail
         call spi_rx
@@ -360,27 +339,25 @@ sdc_crc:
         ld c, 8
 ; sdc_r1. R1 read. Clocks until the busy bits clear.
 sdc_r1:
-
         call spi_rx
         jr nc, sdc_fail
         bit 7, a
         jr z, sdc_ok
         dec c
         jr nz, sdc_r1
+
 ; sdc_fail. Command failed. Returns the R1 code.
 sdc_fail:
-
         or a
         ret
+
 ; sdc_ok. Command accepted. Returns R1.
 sdc_ok:
-
         scf
         ret
 
 ; sd_arg0. Zero-argument command. Sends with HL = 0.
 sd_arg0:
-
         xor a
         ld (cmd_arg), a
         ld (cmd_arg+1), a
@@ -392,7 +369,6 @@ sd_arg0:
 ; idle or the try count expires. Call. Card reset. Return. Carry set when
 ; ready. Clobber. AF, BC, HL.
 sd_acmd41:
-
         call sd_arg0
         ld b, 55
         call sd_cmd
@@ -413,16 +389,13 @@ sd_acmd41:
 ; sd_read4. Four-byte read. Reads a big-endian word (CSD/CID field).
 ; Call. Data phase. Return. HLDE holds the bytes. Clobber. AF.
 sd_read4:
-
         ld hl, secbuf
         ld b, 4
 ; sdr4. Word byte loop. Four bytes, MSB first.
 sdr4:
-
         call spi_rx
         ret nc
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         djnz sdr4
         scf
         ret
@@ -432,7 +405,6 @@ sdr4:
 ; SDSC is refused; the capacity comes from a version-2 CSD.
 ; Call. Shell boot. Return. Carry set on an SDHC card. Clobber. AF, BC, HL.
 sd_init:
-
         call fsi_flush
         xor a
         ld (card_ok), a
@@ -445,7 +417,6 @@ sd_init:
         ld b, 10
 ; sdi_clk. Init clocks. 80 with CS released.
 sdi_clk:
-
         ld a, 0xFF
         call spi_tx
         jp nc, sdi_fail
@@ -455,7 +426,6 @@ sdi_clk:
         call arm_ticks
 ; sdi_cmd0. Software reset. CMD0 to idle state.
 sdi_cmd0:
-
         call armed_up
         jp c, sdi_fail
         call sd_arg0
@@ -464,16 +434,15 @@ sdi_cmd0:
         jr nc, sdi_drain
         cp 0x01
         jr z, sdi_cmd8
+
 ; sdi_drain. Drain to idle. Spins until R1 is 0x01.
 sdi_drain:
-
         ld a, 0xFD
         call spi_tx
         jr nc, sdi_fail
         ld hl, 520
 ; sdi_dr. Drain read. One R1 poll.
 sdi_dr:
-
         call spi_rx
         jr nc, sdi_fail
         dec hl
@@ -481,9 +450,9 @@ sdi_dr:
         or l
         jr nz, sdi_dr
         jr sdi_cmd0
+
 ; sdi_cmd8. Voltage check. CMD8 with the 0x1AA pattern.
 sdi_cmd8:
-
         ld b, 8
         ld hl, cmd_arg
         ld (hl), 0xAA
@@ -509,7 +478,6 @@ sdi_cmd8:
         call arm_ticks
 ; sdi_41. ACMD41 loop. Until ready or tries expire.
 sdi_41:
-
         call armed_up
         jr c, sdi_fail
         call sd_acmd41
@@ -534,9 +502,9 @@ sdi_41:
         call sd_cs_off
         scf
         ret
+
 ; sdi_fail. Init failed. Returns clear.
 sdi_fail:
-
         call sd_cs_off
         or a
         ret
@@ -545,7 +513,6 @@ sdi_fail:
 ; sd_capacity. Read capacity. CMD9 + CMD10, C_SIZE from CSD bits 5-0 of
 ; byte 7. Call. Initialised. Return. totsec/fatsz staged. Clobber. AF, HL.
 sd_capacity:
-
         call sd_cs_on
         call sd_arg0
         ld b, 9
@@ -555,18 +522,16 @@ sd_capacity:
         jr nz, sdc_capx
         call sd_token
         jr nc, sdc_capx
+
 ; sdc_body. CSD body read. Collects the register bytes.
 sdc_body:
-
         ld hl, secbuf
         ld b, 16
 ; sdc_b. CSD byte. One byte per pass.
 sdc_b:
-
         call spi_rx
         jr nc, sdc_capx
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         djnz sdc_b
         call spi_rx
         call spi_rx
@@ -588,16 +553,15 @@ sdc_b:
         ld b, 10
 ; sdc_sh. Capacity shift. Extracts C_SIZE from the CSD bits.
 sdc_sh:
-
         ld hl, totsec
         call u32_shl1
         djnz sdc_sh
         call sd_cs_off
         scf
         ret
+
 ; sdc_capx. Capacity store. Writes totsec and fatsz.
 sdc_capx:
-
         call sd_cs_off
         or a
         ret
@@ -607,7 +571,6 @@ sdc_capx:
 ; disk_show. Geometry report. Prints the sector and byte counts after a
 ; successful mount. Call. Mounted. Return. Reported.
 disk_show:
-
         call put_sectors
         ld hl, s_sectors
         call put_str
@@ -620,7 +583,6 @@ disk_show:
         ld hl, s_nofat
 ; dsh_p. Geometry print. Emits one count line.
 dsh_p:
-
         jp put_str
 
 ; C if secbuf is a FAT32 boot sector.
@@ -630,7 +592,6 @@ dsh_p:
 ; A display hit therefore implies the walker would also mount.
 ; Call. Sector 0 staged. Return. Carry set on a valid volume.
 vbr_fat32:
-
         ld a, (secbuf+510)
         cp 0x55
         jr nz, vf_no
@@ -667,7 +628,6 @@ vbr_fat32:
         ld b, 8
 ; vf_l. VBR field loop. Checks each header field.
 vf_l:
-
         ld a, (de)
         cp (hl)
         jr nz, vf_no
@@ -676,9 +636,9 @@ vf_l:
         djnz vf_l
         scf
         ret
+
 ; vf_no. VBR mismatch. Returns clear.
 vf_no:
-
         or a
         ret
 
@@ -689,7 +649,6 @@ vf_no:
 ; port 0x0C: 0x08 selects, 0x0C releases. Call. Card ready. Return. Carry
 ; set on mount. Clobber. AF, BC, DE, HL.
 disk_fs:
-
         ld hl, const0
         call lba_load
         call sd_read
@@ -721,9 +680,9 @@ dfs_ee:
         cp 0x0C
         jr z, dfs_p
         jr dfs_no
+
 ; dfs_p. Mount print. Emits the volume line.
 dfs_p:
-
         ld hl, secbuf+454
         call lba_load
         call sd_read
@@ -731,9 +690,9 @@ dfs_p:
         call vbr_fat32
         jp c, vol_mount
         jr dfs_no
+
 ; dfs_no. Mount failed. Prints 'no FAT'.
 dfs_no:
-
         or a
         ret
 
@@ -743,52 +702,41 @@ dfs_no:
 ; vol_csize, vol_res, and vol_nfats match the BPB. Call. VBR in secbuf.
 ; Return. Carry set. vol_ok set only for a usable BPB. Clobber. AF, BC, HL.
 vol_mount:
-
         xor a
         ld (vol_ok), a
         ld hl, fatsz
         ld de, secbuf+36
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (fatsz)
         ld hl, fatsz+1
-        or (hl)
-        inc hl
-        or (hl)
-        inc hl
+        or (hl+)
+        or (hl+)
         or (hl)
         jp z, vm_keep
         ld hl, work
         ld de, secbuf+44
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, work
         ld de, const2
@@ -803,38 +751,30 @@ vol_mount:
         ld hl, fatbase
         ld de, lba
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, work
         ld de, const0
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, (vol_res)
         ld (work), hl
@@ -843,23 +783,19 @@ vol_mount:
         or a
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         dec hl
         dec hl
@@ -868,24 +804,19 @@ vol_mount:
         ld hl, database
         ld de, fatbase
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (vol_nfats)
 vm_fats:
-
         or a
         jr z, vm_root
         push af
@@ -894,23 +825,19 @@ vm_fats:
         or a
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         dec hl
         dec hl
@@ -919,43 +846,35 @@ vm_fats:
         pop af
         dec a
         jr vm_fats
-vm_root:
 
+vm_root:
         ld hl, work
         ld de, secbuf+44
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, rootclus
         ld de, work
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, work
         ld de, const2
@@ -964,7 +883,6 @@ vm_root:
         ld a, (vol_csize)
 ; vm_sh. Root shift. u32_shl1 loads A, so the count is pushed.
 vm_sh:
-
         srl a
         jr z, vm_add
         push af
@@ -972,48 +890,40 @@ vm_sh:
         call u32_shl1
         pop af
         jr vm_sh
-vm_add:
 
+vm_add:
         ld hl, rootlba
         ld de, database
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, rootlba
         ld de, work
         or a
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         dec hl
         dec hl
@@ -1022,27 +932,21 @@ vm_add:
         ld hl, nclst
         ld de, secbuf+32
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (nclst)
         ld hl, nclst+1
-        or (hl)
-        inc hl
-        or (hl)
-        inc hl
+        or (hl+)
+        or (hl+)
         or (hl)
         jr z, vm_set
         ld hl, work
@@ -1054,7 +958,6 @@ vm_add:
         call u32_sub
         ld a, (vol_nfats)
 vm_nf:
-
         or a
         jr z, vm_div
         push af
@@ -1064,11 +967,10 @@ vm_nf:
         pop af
         dec a
         jr vm_nf
-vm_div:
 
+vm_div:
         ld a, (vol_csize)
 vm_cs:
-
         srl a
         jr z, vm_set
         push af
@@ -1076,25 +978,21 @@ vm_cs:
         call u32_shr1
         pop af
         jr vm_cs
-vm_set:
 
+vm_set:
         ld hl, part_lba
         ld de, lba
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         xor a
         ld (ls_fok), a
@@ -1102,7 +1000,6 @@ vm_set:
         ld a, 1
         ld (vol_ok), a
 vm_keep:
-
         scf
         ret
 
@@ -1110,7 +1007,6 @@ vm_keep:
 ; when vol_ok is already set. The first mount calls sd_init. HL stays.
 ; Call. Shell. Return. Carry set on a mount. Clobber. AF, BC, DE.
 ensure_vol:
-
         push hl
         ld a, (vol_ok)
         or a
@@ -1121,14 +1017,14 @@ ensure_vol:
         ld a, (vol_ok)
         or a
         jr z, ev_fail
-ev_yes:
 
+ev_yes:
         pop hl
         scf
         ret
+
 ; ev_fail. Mount failed. HL is restored. Carry is clear.
 ev_fail:
-
         pop hl
         or a
         ret
@@ -1162,8 +1058,7 @@ dg_sig:
         ld b, 3
         xor a
 dg_hsz:
-        or (hl)
-        inc hl
+        or (hl+)
         djnz dg_hsz
         or a
         jp nz, dfs_no
@@ -1171,8 +1066,7 @@ dg_hsz:
         ld b, 4
         xor a
 dg_cnt:
-        or (hl)
-        inc hl
+        or (hl+)
         djnz dg_cnt
         or a
         jp z, dfs_no
@@ -1180,8 +1074,7 @@ dg_cnt:
         ld b, 8
         xor a
 dg_alz:
-        or (hl)
-        inc hl
+        or (hl+)
         djnz dg_alz
         or a
         jp z, dfs_no
@@ -1213,20 +1106,16 @@ dg_hi:
         ld hl, work
         ld de, secbuf+72
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
 ; try_cs here counts walked GPT entries 0-15. The byte is phase-shared
 ; (geometry fit and the format root loop reuse it); only one phase runs
@@ -1237,20 +1126,16 @@ dg_ent:
         ld hl, lba
         ld de, work
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (try_cs)
         srl a
@@ -1262,6 +1147,7 @@ dg_add:
         ld hl, lba
         call u32_inc
         djnz dg_add
+
 dg_sec:
         call sd_read
         jp nc, dfs_no
@@ -1274,6 +1160,7 @@ dg_off:
         add hl, de
         dec a
         jr nz, dg_off
+
 dg_guid:
         push hl
         ld b, 16
@@ -1319,6 +1206,7 @@ dg_sh:
         call vbr_fat32
         jp c, vol_mount
         jr dg_next
+
 dg_skip:
         pop hl
 dg_next:
@@ -1339,20 +1227,16 @@ sd_read:
         ld hl, cmd_arg
         ld de, lba
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         call sd_cs_on
         ld b, 17
@@ -1362,6 +1246,7 @@ sd_read:
         jr nz, sdr_x
         call sd_token
         jr nc, sdr_x
+
 ; 512 bytes. Start the next RE, then reverse the byte just read.
 ; H holds CNTR with RE set. B counts 256 words. The last read leaves
 ; the shifter idle, so the two CRC bytes use spi_rx.
@@ -1374,12 +1259,12 @@ sdr_body:
         out0 (CNTR), a
         ld b, 0
         jr srb_lo
+
 ; srb_hi. Even byte of the pair. The raw odd byte is still in A.
 srb_hi:
         out0 (CNTR), h
         call bitrev
-        ld (de), a
-        inc de
+        ld (de+), a
 ; srb_lo. Odd byte. Start the following byte before the reverse.
 srb_lo:
         call io_re
@@ -1387,8 +1272,7 @@ srb_lo:
         in0 a, (TRDR)
         out0 (CNTR), h
         call bitrev
-        ld (de), a
-        inc de
+        ld (de+), a
         call io_re
         jr nz, sdr_x
         in0 a, (TRDR)
@@ -1401,6 +1285,7 @@ srb_lo:
         call led_leave
         scf
         ret
+
 sdr_x:
         call sd_cs_off
         call led_leave
@@ -1417,20 +1302,16 @@ sd_write:
         ld hl, cmd_arg
         ld de, lba
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         call sd_cs_on
         ld b, 24
@@ -1484,6 +1365,7 @@ sdw_b:
         call led_leave
         scf
         ret
+
 sdw_x:
         call sd_cs_off
         call led_leave
@@ -1503,8 +1385,7 @@ u32_inc:
 u32i:
         ld a, (hl)
         adc a, 0
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         djnz u32i
         pop bc
         ret
@@ -1519,8 +1400,7 @@ u32_shl1:
 u32s:
         ld a, (hl)
         rl a
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         djnz u32s
         pop bc
         ret
@@ -1538,8 +1418,7 @@ u32_shr1:
 u32r:
         ld a, (hl)
         rr a
-        ld (hl), a
-        dec hl
+        ld (hl-), a
         djnz u32r
         pop bc
         ret
@@ -1558,8 +1437,7 @@ u32sb:
         ld c, a
         ld a, (hl)
         sbc a, c
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         djnz u32sb
         pop hl
@@ -1596,6 +1474,7 @@ u32k:
         pop bc
         xor a
         ret
+
 u32kd:
         ccf
         pop de
@@ -1608,14 +1487,10 @@ u32kd:
 ; Clobber. AF. BC, DE, and HL stay.
 u32_zero:
         xor a
-        ld (hl), a
-        inc hl
-        ld (hl), a
-        inc hl
-        ld (hl), a
-        inc hl
-        ld (hl), a
-        dec hl
+        ld (hl+), a
+        ld (hl+), a
+        ld (hl+), a
+        ld (hl-), a
         dec hl
         dec hl
         ret
@@ -1643,6 +1518,7 @@ geom_it:
         djnz geom_it
         call geom_ok
         ret c
+
 geom_next:
         ld a, (try_cs)
         srl a
@@ -1657,20 +1533,16 @@ geom_step:
         ld hl, work
         ld de, totsec
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, work
         ld de, fatsz
@@ -1692,65 +1564,54 @@ geom_div:
         ld hl, work
         call u32_shr1
         jr geom_div
+
 geom_nd:
         ld hl, nclst
         ld de, work
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, work
         ld de, nclst
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, work
         ld de, const2
         or a
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         dec hl
         dec hl
@@ -1761,23 +1622,19 @@ geom_nd:
         or a
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         dec hl
         dec hl
@@ -1791,20 +1648,16 @@ geom_need:
         ld hl, fatsz
         ld de, work
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         scf
         ret
@@ -1820,14 +1673,12 @@ geom_ok:
         call u32_cmp
         jr c, geom_fit
         ret nz
+
 geom_fit:
         ld hl, fatsz
-        ld a, (hl)
-        inc hl
-        or (hl)
-        inc hl
-        or (hl)
-        inc hl
+        ld a, (hl+)
+        or (hl+)
+        or (hl+)
         or (hl)
         jr z, geom_bad
         ld a, (fatsz+2)
@@ -1836,9 +1687,11 @@ geom_fit:
         ld a, (fatsz+3)
         or a
         jr z, geom_take
+
 geom_bad:
         or a
         ret
+
 geom_take:
         ld a, (try_cs)
         ld (vol_csize), a
@@ -1848,35 +1701,28 @@ geom_take:
         ld (hl), 32
         inc hl
         xor a
-        ld (hl), a
-        inc hl
-        ld (hl), a
-        inc hl
-        ld (hl), a
-        dec hl
+        ld (hl+), a
+        ld (hl+), a
+        ld (hl-), a
         dec hl
         dec hl
         ld de, fatsz
         or a
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         dec hl
         dec hl
@@ -1887,23 +1733,19 @@ geom_take:
         or a
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         dec hl
         dec hl
@@ -1912,38 +1754,30 @@ geom_take:
         ld hl, fatbase
         ld de, const32
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, rootlba
         ld de, database
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, 2
         ld (vol_nfats), a
@@ -2060,20 +1894,16 @@ fsinfo_store:
         ld hl, work
         ld de, nclst
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, work
         call u32_dec
@@ -2083,26 +1913,25 @@ fsinfo_store:
         ld b, 4
 fsi_cnt:
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         djnz fsi_cnt
         jr fsi_nxt
+
 fsi_none:
         ld hl, secbuf+488
         ld b, 4
         ld a, 0xFF
 fsi_cu:
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         djnz fsi_cu
+
 fsi_nxt:
         ld hl, secbuf+492
         ld b, 4
         ld a, 0xFF
 fsi_nx:
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         djnz fsi_nx
         ld a, 0x55
         ld (secbuf+510), a
@@ -2163,6 +1992,7 @@ fg_ee:
         djnz fg_ee
         scf
         ret
+
 ; fg_haz. Hazard print. Ask once; the retyped line decides.
 fg_haz:
         ld hl, s_gpthaz
@@ -2177,12 +2007,14 @@ fg_haz:
         jr nz, fg_no
         scf
         ret
+
 ; fg_no. Retype refused. Aborts with the card untouched.
 fg_no:
         ld hl, s_fmtno
         call put_str
         or a
         ret
+
 ; fg_nod. Sector 0 unreadable. Refuses for want of a layout verdict.
 fg_nod:
         ld hl, s_nodisk
@@ -2221,20 +2053,16 @@ format_go:
         ld hl, lba
         ld de, const32
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         call put_lba
         ret nc
@@ -2243,23 +2071,19 @@ format_go:
         or a
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         dec hl
         dec hl
@@ -2271,32 +2095,26 @@ format_go:
         ld hl, work
         ld de, fatsz
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, work
         call u32_dec
         ret c
+
 fmt_z:
         ld hl, work
-        ld a, (hl)
-        inc hl
-        or (hl)
-        inc hl
-        or (hl)
-        inc hl
+        ld a, (hl+)
+        or (hl+)
+        or (hl+)
         or (hl)
         jp z, fmt_root
         ld hl, lba
@@ -2304,55 +2122,45 @@ fmt_z:
         call u32_sub
         ; lba was fat1 end. Walk both FATs by a counted loop instead.
         jr fmt_rest
+
 fmt_rest:
         ld hl, lba
         ld de, const32
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, lba
         call u32_inc
         ld hl, work
         ld de, fatsz
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, work
         call u32_dec
 fmt_loop:
         ld hl, work
-        ld a, (hl)
-        inc hl
-        or (hl)
-        inc hl
-        or (hl)
-        inc hl
+        ld a, (hl+)
+        or (hl+)
+        or (hl+)
         or (hl)
         jr z, fmt_second
         call put_lba
@@ -2362,47 +2170,40 @@ fmt_loop:
         ld hl, work
         call u32_dec
         jr fmt_loop
+
 fmt_second:
         ld hl, lba
         ld de, const32
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, lba
         ld de, fatsz
         or a
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         dec hl
         dec hl
@@ -2413,31 +2214,24 @@ fmt_second:
         ld hl, work
         ld de, fatsz
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, work
         call u32_dec
 fmt_loop2:
         ld hl, work
-        ld a, (hl)
-        inc hl
-        or (hl)
-        inc hl
-        or (hl)
-        inc hl
+        ld a, (hl+)
+        or (hl+)
+        or (hl+)
         or (hl)
         jp z, fmt_root
         call put_lba
@@ -2447,6 +2241,7 @@ fmt_loop2:
         ld hl, work
         call u32_dec
         jr fmt_loop2
+
 fmt_root:
         call sec_zero
         ld hl, database
@@ -2464,20 +2259,16 @@ fmt_r:
         ld hl, rootclus
         ld de, const2
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, 1
         ld (vol_ok), a
@@ -2493,8 +2284,7 @@ u32_dec:
 u32d:
         ld a, (hl)
         sbc a, 0
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         djnz u32d
         dec hl
         dec hl
@@ -2522,7 +2312,6 @@ efi_sig:    defm "EFI PART"
 ; Call. Volume mounted, part_lba is the volume start.
 ; Return. Carry set when ls_free is valid. Clobber. AF, BC, DE, HL, work, lba, secbuf.
 fsi_seed:
-
         ld a, (vol_ok)
         or a
         ret z
@@ -2545,43 +2334,35 @@ fsi_seed:
         ld hl, lba
         ld de, part_lba
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, lba
         ld de, work
         or a
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         dec hl
         dec hl
@@ -2594,28 +2375,21 @@ fsi_seed:
         ld hl, work
         ld de, secbuf+488
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, work
-        ld a, (hl)
-        inc hl
-        and (hl)
-        inc hl
-        and (hl)
-        inc hl
+        ld a, (hl+)
+        and (hl+)
+        and (hl+)
         and (hl)
         cp 0xFF
         ret z
@@ -2624,25 +2398,21 @@ fsi_seed:
         call u32_cmp
         jr c, fsi_keep
         ret nz
-fsi_keep:
 
+fsi_keep:
         ld hl, ls_free
         ld de, work
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, 1
         ld (ls_fok), a
@@ -2655,7 +2425,6 @@ fsi_keep:
 ; Call. Sector in secbuf. Return. Carry set when all three match.
 ; Clobber. AF, HL.
 fsi_sig:
-
         ld hl, secbuf
         ld a, (hl)
         cp 0x52
@@ -2696,8 +2465,8 @@ fsi_sig:
         jr nz, fsi_no
         scf
         ret
-fsi_no:
 
+fsi_no:
         or a
         ret
 
@@ -2706,7 +2475,6 @@ fsi_no:
 ; or 1 to store $FFFFFFFF. The next-free field is left as it stands.
 ; Call. Offset in HL. Return. Written or skipped. Clobber. AF, DE, HL, work, lba, secbuf.
 fsi_one:
-
         push bc
         ld (work), hl
         xor a
@@ -2715,43 +2483,35 @@ fsi_one:
         ld hl, lba
         ld de, part_lba
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld hl, lba
         ld de, work
         or a
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         ld a, (de)
         adc a, (hl)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         dec hl
         dec hl
@@ -2768,27 +2528,22 @@ fsi_one:
         ld de, ls_free
         ld b, 4
 fsi_clp:
-
         ld a, (de)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         inc de
         djnz fsi_clp
         jr fsi_one_w
-fsi_ffff:
 
+fsi_ffff:
         ld b, 4
         ld a, 0xFF
 fsi_flp:
-
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         djnz fsi_flp
-fsi_one_w:
 
+fsi_one_w:
         call sd_write
 fsi_one_x:
-
         pop bc
         ret
 
@@ -2797,7 +2552,6 @@ fsi_one_x:
 ; Call. part_lba set. Return. Both copies written, or neither when
 ; the boot sector has no info sector. Clobber. AF, BC, DE, HL, lba, secbuf.
 fsi_commit:
-
         ld hl, (work)
         push hl
         ld hl, (work+2)
@@ -2808,8 +2562,8 @@ fsi_commit:
         pop hl
         ld (work), hl
         ret
-fsi_cgo:
 
+fsi_cgo:
         ld a, (vol_ok)
         or a
         ret z
@@ -2830,8 +2584,7 @@ fsi_cgo:
         push hl
         ld hl, 2
         add hl, sp
-        ld e, (hl)
-        inc hl
+        ld e, (hl+)
         ld d, (hl)
         ex de, hl
         call fsi_one
@@ -2851,7 +2604,6 @@ fsi_cgo:
 ; fsi_kill. The on-disk count is now a lie. Write $FFFFFFFF once.
 ; Call. Shell. Return. fsi_dirty set. Clobber. AF, BC, DE, HL, lba, secbuf.
 fsi_kill:
-
         ld a, (fsi_dirty)
         or a
         ret nz
@@ -2865,7 +2617,6 @@ fsi_kill:
 ; Call. After the FAT link is stored. Return. Count updated.
 ; Clobber. AF, BC, DE, HL, lba, secbuf. work is restored.
 fsi_take:
-
         ld a, (ls_fok)
         or a
         jr z, fsi_kill
@@ -2876,8 +2627,8 @@ fsi_take:
         ld (ls_fok), a
         ld (fsi_dirty), a
         jr fsi_kill
-fsi_store:
 
+fsi_store:
         xor a
         ld (one_byte), a
         ld (fsi_dirty), a
@@ -2887,7 +2638,6 @@ fsi_store:
 ; Call. After the FAT link is cleared. Return. Count updated.
 ; Clobber. AF, BC, DE, HL, lba, secbuf. work is restored.
 fsi_give:
-
         ld a, (ls_fok)
         or a
         jr z, fsi_kill
@@ -2899,7 +2649,6 @@ fsi_give:
 ; Call. Shell, card still mounted. Return. Disk matches RAM when the write lands.
 ; Clobber. AF, BC, DE, HL, lba, secbuf. work is restored.
 fsi_flush:
-
         ld a, (ls_fok)
         or a
         ret z

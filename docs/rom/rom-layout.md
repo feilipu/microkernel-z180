@@ -24,14 +24,14 @@ The loader file has four parts. The directory records them as slices. A slice is
 
 | Slice | ROM offset | Length | What it is |
 | --- | --- | --- | --- |
-| `ldsys` | `0x10000` | payload of `sys_image` | `sys_image` through `sys_image_end`. The loader copies this to RAM at `BBR = 0x80` (`src/boot/loader.asm:289–297`). |
-| `ldapp` | follows `ldsys` | payload of `app_image` | `app_image` through `app_image_end`. The loader copies this to RAM at `BBR = 0x90` (`src/boot/loader.asm:298–306`). |
+| `ldsys` | `0x10000` | payload of `sys_image` | `sys_image` through `sys_image_end`. The loader copies this to RAM at `BBR = 0x80` (`src/boot/loader.asm:274–282`). |
+| `ldapp` | follows `ldsys` | payload of `app_image` | `app_image` through `app_image_end`. The loader copies this to RAM at `BBR = 0x90` (`src/boot/loader.asm:283–291`). |
 | `hole` | follows `ldapp` | bytes up to `loader_main` | `0x00` from `app_image_end` to `loader_main`. The stitch (`rom/pack.py:179–181`). |
-| `copier` | `0x1F000` | through `ca1_end` | `loader_main` through `ca1_end`. Common Area 1, the copier (`src/boot/loader.asm:273–280`). |
+| `copier` | `0x1F000` | through `ca1_end` | `loader_main` through `ca1_end`. Common Area 1, the copier (`src/boot/loader.asm:259–266`). |
 
 `sys_image` is 0, `app_image` follows `sys_image_end`, and `loader_main` is `0xF000` (`rom/pack.py:157–169`). The packer reads those addresses from `build/images/boot-loader/loader.map`. A map that moves them fails the build instead of packing a stale offset.
 
-`ldsys` is the system payload this loader checksums. It is not the shipped system image. The 16-bit sum of `ldsys` is `0x8132` and the 16-bit sum of `ldapp` is `0x0E9C`. Those are the `SYS` and `APP` fields of the loader banner (`tests/README.md`, boot-loader). The sum is the loop in `src/boot/loader.asm:498–512`: add each byte into a 16-bit total.
+`ldsys` is the system payload this loader checksums. It is not the shipped system image. The 16-bit sum of `ldsys` is `0x8132` and the 16-bit sum of `ldapp` is `0x0E9C`. Those are the `SYS` and `APP` fields of the loader banner (`tests/README.md`, boot-loader). The sum is the loop in `src/boot/loader.asm:476–489`: add each byte into a 16-bit total.
 
 ## System image — `system` at `0x20000`
 
@@ -88,7 +88,7 @@ Each record is 48 bytes, starting at `0x70040`:
 | `0x20` | uint32 | `sum32` of the whole span, or 0 for a slice |
 | `0x24` | 12 bytes | `0x00` |
 
-`sum16` is the loader's checksum (`rom/pack.py`, `src/boot/loader.asm:498–512`). `sum32` is the same addition held in 32 bits, so a 64 KB span does not wrap. `body_sum32` is the 32-bit sum of the file with `0x70000`–`0x7FFFF` read as `0xFF` (`rom/pack.py:206–207`). The directory's own bytes are not in that sum. The SHA-256 below is of the finished file, directory included. It is not stored in the image.
+`sum16` is the loader's checksum (`rom/pack.py`, `src/boot/loader.asm:476–489`). `sum32` is the same addition held in 32 bits, so a 64 KB span does not wrap. `body_sum32` is the 32-bit sum of the file with `0x70000`–`0x7FFFF` read as `0xFF` (`rom/pack.py:206–207`). The directory's own bytes are not in that sum. The SHA-256 below is of the finished file, directory included. It is not stored in the image.
 
 A span's payload is the first `payload` bytes of its slot. The rest of the slot is `0xFF`. A slice has span 0 and names bytes inside the loader payload.
 

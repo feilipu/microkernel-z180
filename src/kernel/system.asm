@@ -30,10 +30,12 @@
 ;   0x0200-0x03FF   ready lists, TCBs, and queue lists, system bank only
 ;   0x0400-CCP      mini-FAT, the disk ROM, the disk thread, tasks
 ;   CCP-0xF000      per-bank BDOS stub
-;   0xF000-0xFFFF   ASCI rings, the nucleus, this proof
+;   0xC000-0xC37F   ASCI ring bytes in the system bank
+;   0xF000-0xFFFF   nucleus, kernel stack, vectors. Counts stay here.
 
         INCLUDE "z180.inc"
         INCLUDE "bank.inc"
+        INCLUDE "host.inc"
 
         ; The stock preambles are not linked.
         ; docs/upstream/z88dk-additions.md preamble-mmu, preamble-timer,
@@ -50,7 +52,6 @@
 ; proof_main. Call. Hardware reset. Return. Never returns.
 ; Clobber. AF, BC, DE, HL.
 start:
-
         di
         ld a, IO_BASE
         out0 (ICR_RESET), a
@@ -71,7 +72,6 @@ start:
 ; remaining count, HL the address, CBR select in A. Return. Copied.
 ; Clobber. AF, BC, DE, HL.
 copy_ca1:
-
         ld a, (hl)
         ld e, a
         ld a, 0xF0
@@ -112,8 +112,6 @@ copy_ca1:
 
 ; bank_code_end. End of the bank-window code region marker for the map.
 bank_code_end:
-
-
         SECTION code_lib
         SECTION bss_compiler
 
@@ -122,53 +120,50 @@ bank_code_end:
 
         INCLUDE "bdos.asm"
 
+        ; Ring bytes live in the system bank. Each buffer stays aligned
+        ; to its size: the driver rebuilds the low address with
+        ; (ptr & (size-1)) | base. The four count bytes stay in common,
+        ; inside the generated driver, so a client can read them.
         SECTION data_asci0_rx
-        ORG CA1_ORIGIN
+        ORG 0xC000
 
 asci0RxBuffer:  defs 0x100, 0
 
         SECTION data_asci0_tx
-        ORG CA1_ORIGIN + 0x100
+        ORG 0xC100
 
 asci0TxBuffer:  defs 0x080, 0
 
         SECTION data_asci1_rx
-        ORG CA1_ORIGIN + 0x200
+        ORG 0xC200
 
 asci1RxBuffer:  defs 0x100, 0
 
         SECTION data_asci1_tx
-        ORG CA1_ORIGIN + 0x300
+        ORG 0xC300
 
 asci1TxBuffer:  defs 0x080, 0
 
         SECTION code_common
-        ORG CA1_ORIGIN + 0x380
+        ORG CA1_ORIGIN
 
         INCLUDE "asci.inc"
         INCLUDE "nucleus.asm"
 
 ; proof_main. System install and proof entry. Stores the kernel canary,
-; maps the system bank, starts both ASCI ports and PRT0, DMA-copies the
-; image into every bank, plants CP/M pages, proves spawn rules, frames
+; starts PRT0, and DMA-copies the loaded bank into the system bank.
+; It then maps that bank, starts both ASCI ports, copies the other
+; banks, plants CP/M pages, proves spawn rules, frames
 ; the disk thread, idle, and the monitor. The monitor starts ready.
 ; It creates the client tasks. Then the decision runs.
 ; Call. Kernel stack live, in_kernel set, interrupts enabled for the copy.
 ; Return. Never returns; ends at proof_done. Clobber. AF, BC, DE, HL, IX, IY.
 proof_main:
-
         ld a, CANARY_KERNEL
         ld (KERNEL_CANARY), a
-        ld a, BBR_SYSTEM
-        out0 (BBR), a
         ld sp, STACK_TOP
         ld a, 1
         ld (in_kernel), a
-        call asm_asci0_init
-        call asm_asci1_init
-        ; Shipped asm_asci1_init programs 9600. The board rate is 115200.
-        ld a, 0x01
-        out0 (CNTLB1), a
         ld a, PRT_RELOAD & 0xFF
         out0 (RLDR0L), a
         ld a, PRT_RELOAD / 256
@@ -178,14 +173,25 @@ proof_main:
 
         ; in_kernel is set and SP is STACK_TOP. The copies run enabled
         ; so the host poll can advance the DMA. A strike is kernel mode
-        ; and does not save a task SP.
+        ; and does not save a task SP. BBR is still the loaded bank.
+        ; install_bank lives in that bank until the copy finishes.
 ; install_ei. Install enable. Copies run enabled so the host poll can
 ; advance the DMA; a strike is kernel mode and saves no task SP.
 install_ei:
-
         ei
         ld a, BBR_SYSTEM
         call install_bank
+        ld a, BBR_SYSTEM
+        out0 (BBR), a
+        ; plant_page0 does not run for this bank. The reset stub left
+        ; 0x0066 as zero. retn is ED 45, stored little-endian.
+        ld hl, 0x45ED
+        ld (0x0066), hl
+        call asm_asci0_init
+        call asm_asci1_init
+        ; Shipped asm_asci1_init programs 9600. The board rate is 115200.
+        ld a, 0x01
+        out0 (CNTLB1), a
         ld a, BBR_A
         call install_bank
         ld a, BBR_B
@@ -253,12 +259,13 @@ install_ei:
         ld (in_kernel), a
         jp nu_decision
 
+        SECTION code_bank0
+
 ; A = destination BBR. Copies the loaded image's bank window.
 ; install_bank. Copy the loaded image's bank window. Programs a
 ; CA1_ORIGIN-byte DMA from bank 0 into the destination bank.
 ; Call. A holds the destination BBR. Return. Copied. Clobber. AF, HL.
 install_bank:
-
         ld (dma_dst_bbr), a
         xor a
         ld (dma_src_bbr), a
@@ -268,6 +275,8 @@ install_bank:
         ld hl, CA1_ORIGIN
         ld (dma_len), hl
         jp dma_span
+
+        SECTION code_common
 
 ; A = bank. RST slots return through rst_land. The default FCB is
 ; 36 bytes at 0x005C, which overlaps the Z180 NMI vector at 0x0066,
@@ -280,7 +289,6 @@ install_bank:
 ; restored before the return.
 ; Call. A holds the bank BBR. Return. Planted. Clobber. AF, BC, DE, HL.
 plant_page0:
-
         ld b, a
         in0 a, (BBR)
         push af
@@ -301,7 +309,6 @@ plant_page0:
         ld b, 7
 ; plant_rst. Plant the seven RST slots. Each is JP to rst_land.
 plant_rst:
-
         ld (hl), 0xC3
         inc hl
         ld (hl), rst_land & 0xFF
@@ -316,9 +323,7 @@ plant_rst:
         xor a
 ; plant_fcb. Zero the 36-byte default FCB at 0x005C.
 plant_fcb:
-
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         djnz plant_fcb
         ld hl, 0x45ED
         ld (0x0066), hl
@@ -337,7 +342,6 @@ plant_fcb:
 ; Call. C holds the bank, HL the stack top, DE the TCB, frame_pc set,
 ; IFF off. Return. TCB holds SP/BBR/I. Clobber. AF, BC, DE, HL, SP.
 build_frame:
-
         ld (frame_top), hl
         ld (frame_tcb), de
         ld hl, 0
@@ -364,7 +368,6 @@ build_frame:
         ld b, 9
 ; build_push. Push nine zero words for the remaining registers.
 build_push:
-
         push af
         djnz build_push
         ld hl, 0
@@ -376,38 +379,36 @@ build_push:
         out0 (BBR), a
         ld hl, (frame_tcb)
         ld de, (frame_sp)
-        ld (hl), e
-        inc hl
-        ld (hl), d
-        inc hl
+        ld (hl+), e
+        ld (hl+), d
         ld a, (frame_bbr)
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         ld (hl), 0xFF
         inc hl
         inc hl
         inc hl
         xor a
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         ld (hl), a
         ret
+
+        SECTION code_bank0
 
 ; idle_task. Idle thread. Halts until the next interrupt; the ready thread
 ; of last resort. Entering halt is the last step of committing to idle.
 ; Call. Ready list 0 owner. Return. Never; loops through idle_ei.
 idle_task:
-
         ; Entering halt is the last step of committing to idle. EI is
         ; immediately before it, so a pending interrupt is the one that
         ; ends this halt. An instruction between them consumes that
         ; interrupt, and halt then waits for another.
+        ld a, 0xFF
+        ld i, a
         ld a, 0xE0
         out0 (IL), a
 ; idle_ei. Idle enable. EI is immediately before halt so a pending
 ; interrupt ends the halt. Call. IL restored. Return. Never; halts.
 idle_ei:
-
         ei
         halt
         jr idle_task
@@ -419,7 +420,6 @@ idle_ei:
 ; DMODE is 0, cycle-steal. Call. dma_src/dst/len programmed. Return.
 ; Copied. Clobber. AF, HL.
 dma_span:
-
         ld a, (dma_src_bbr)
         rrca
         rrca
@@ -455,17 +455,17 @@ dma_span:
         out0 (DSTAT), a
 ; dma_wait. DMA completion poll. Spins until DSTAT_DE0 clears.
 dma_wait:
-
         in0 a, (DSTAT)
         and DSTAT_DE0
         jr nz, dma_wait
         ret
 
+        SECTION code_common
+
 ; proof_done. Proof end. Disables interrupts and halts. The ticks run
 ; stops at this address (-end proof_done). Call. Proof complete.
 ; Return. Never.
 proof_done:
-
         di
         halt
 
@@ -520,7 +520,6 @@ wait_mask:      defb 0
 sh_bits:        defb 0
 
 common_code_end:
-
         SECTION data_canary
         ORG KERNEL_CANARY
 

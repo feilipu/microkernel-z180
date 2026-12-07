@@ -2,7 +2,7 @@
 
 This page is the bank-switch proof in `tests/consoles/bank-switch/`. It is not the SC131 shell. In the shell, bank 7 is `BBR` `0x80`. The procedure of the nucleus is `docs/architecture/method-of-operation.md`.
 
-Seven application banks (`BANK_SLOTS`, `tests/consoles/bank-switch/image/z180.inc:206`). Bank `n` is `BBR` `0x90 + (n - 1) * 0x10` (`index_bbr`, `tests/consoles/bank-switch/image/policy.asm:772–779`). Digit `1` is `0x90`. Digit `7` is `0xF0`. This image installs the system bank and banks 1–3. Banks 4–7 have an entry word of zero (`tests/consoles/bank-switch/image/policy.asm:814–821`).
+Seven application banks (`BANK_SLOTS`, `tests/consoles/bank-switch/image/z180.inc:206`). Bank `n` is `BBR` `0x90 + (n - 1) * 0x10` (`index_bbr`, `tests/consoles/bank-switch/image/policy.asm:796–803`). Digit `1` is `0x90`. Digit `7` is `0xF0`. This image installs the system bank and banks 1–3. Banks 4–7 have an entry word of zero (`tests/consoles/bank-switch/image/policy.asm:838–845`).
 
 ## Switching consoles
 
@@ -11,7 +11,7 @@ The lead-in is Ctrl-^ (`0x1E`, `SW_PREFIX`). The next byte is the command (`test
 | Second byte | What the console path does |
 | --- | --- |
 | `1`–`3` | Attach this serial port to that bank. |
-| `4`–`7` | Consume the pair. The entry word is zero, so the console stays (`apply_run`, `tests/consoles/bank-switch/image/policy.asm:266–274`). |
+| `4`–`7` | Consume the pair. The entry word is zero, so the console stays (`apply_run`, `tests/consoles/bank-switch/image/policy.asm:277–285`). |
 | `R` | Relog the bank currently attached to this port. |
 | `8` or `9` | Consume the pair. The guest does not see it. |
 | a second `0x1E` | Deliver one lead-in byte to the guest. |
@@ -21,11 +21,11 @@ The lead-in is Ctrl-^ (`0x1E`, `SW_PREFIX`). The next byte is the command (`test
 
 Ctrl plus a digit is the wrong key. CCP line editing already uses `0x01`–`0x08` (`tests/consoles/bank-switch/image/policy.asm:34–35`). A program that calls `CONIN` would see those bytes. Ctrl-^ is outside that set, so the console path can take it before the guest ring.
 
-`serve_port` runs the generated ASCI receive body, then `classify` walks only the bytes that serve stored (`tests/consoles/bank-switch/image/policy.asm:43–85`, `tests/consoles/bank-switch/image/policy.asm:89`). A command is queued (`cmd_push`, four slots) and removed from the ring (`feed`, `tests/consoles/bank-switch/image/policy.asm:144–188`). The guest program does not have to call `CONIN`. A computing loop can be switched away on the next decision. `cmd_push` keeps the classify cursor in `DE` (`tests/consoles/bank-switch/image/policy.asm:215–234`). The decision applies one queued command (`apply_pend`, `tests/consoles/bank-switch/image/policy.asm:254–264`). A switch is applied before a relog that was typed after it, because the queue is first in, first out.
+`serve_port` runs the generated ASCI receive body, then `classify` walks only the bytes that serve stored (`tests/consoles/bank-switch/image/policy.asm:43–87`, `tests/consoles/bank-switch/image/policy.asm:91`). A command is queued (`cmd_push`, four slots) and removed from the ring (`feed`, `tests/consoles/bank-switch/image/policy.asm:149–199`). The guest program does not have to call `CONIN`. A computing loop can be switched away on the next decision. `cmd_push` keeps the classify cursor in `DE` (`tests/consoles/bank-switch/image/policy.asm:226–245`). The decision applies one queued command (`apply_pend`, `tests/consoles/bank-switch/image/policy.asm:265–275`). A switch is applied before a relog that was typed after it, because the queue is first in, first out.
 
 The receive drain stays disabled from `in0` of the data register until every new FIFO byte is in the ring. `tools/rx_order.py` removes the `ei` the generated driver places between that `in0` and the store. A burst of Ctrl-^ `3`, Ctrl-^ `R` stays in the order it was typed. The enable sites that remain are `docs/architecture/ei-landing.md`.
 
-One console belongs to one bank. `cons_attach` starts as ASCI0 on bank 1 (`BBR 0x90`) and ASCI1 on nobody (`tests/consoles/bank-switch/image/nucleus.asm:1205–1208`). `bank_cons` is the reverse map. Attaching a bank that already owns the other port detaches that port first (`attach_port`, `tests/consoles/bank-switch/image/policy.asm:303–343`). Selecting the bank that already owns this port does nothing.
+One console belongs to one bank. `cons_attach` starts as ASCI0 on bank 1 (`BBR 0x90`) and ASCI1 on nobody (`tests/consoles/bank-switch/image/nucleus.asm:1237–1240`). `bank_cons` is the reverse map. Attaching a bank that already owns the other port detaches that port first (`attach_port`, `tests/consoles/bank-switch/image/policy.asm:314–354`). Selecting the bank that already owns this port does nothing.
 
 What the task is doing when its console leaves:
 
@@ -34,19 +34,21 @@ What the task is doing when its console leaves:
 | Computing, `READY` | Stays `READY`. The scheduler keeps running it. |
 | `CONOUT` | Up to 16 bytes sit in that bank's slot at `OUT_BASE` (`0x0240`, stride 22, `tests/consoles/bank-switch/image/z180.inc:192–204`). The 17th byte is the in-flight byte and the task blocks. A further `CONOUT` while that flag is set fails the call. |
 | `CONIN` | The port's wait arm is cleared. The task is parked (`OUT_FLAG_CONIN`) and stays blocked. Keystrokes that arrive after the detach belong to the bank that now owns the port. |
-| `CONST` | Returns 0 and yields (`sys_const`, `tests/consoles/bank-switch/image/nucleus.asm:368–391`). BDOS checks the console before each printed character, so a detached printing program yields inside that check and still queues its character when the check returns. |
+| `CONST` | Returns 0 and yields (`sys_const`, `tests/consoles/bank-switch/image/nucleus.asm:373–399`). BDOS checks the console before each printed character, so a detached printing program yields inside that check and still queues its character when the check returns. |
 
-Coming back flushes the 16 buffered bytes, then the in-flight byte, then wakes that `CONOUT` (`flush_bank`, `flush_putc`, `tests/consoles/bank-switch/image/policy.asm:503–536`). `flush_n` counts flushed bytes for bank 1. A parked `CONIN` is armed again after the flush, and only if the ring still has a byte is the wake flag set (`tests/consoles/bank-switch/image/policy.asm:458–485`). Bytes typed while the bank was away are not replayed. They were delivered to the bank that held the port.
+Coming back flushes the 16 buffered bytes, then the in-flight byte, then wakes that `CONOUT` (`flush_bank`, `flush_putc`, `tests/consoles/bank-switch/image/policy.asm:519–554`). `flush_n` counts flushed bytes for bank 1. A parked `CONIN` is armed again after the flush, and only if the ring still has a byte is the wake flag set (`tests/consoles/bank-switch/image/policy.asm:472–500`). Bytes typed while the bank was away are not replayed. They were delivered to the bank that held the port.
 
 The host proof types Ctrl-^ `2` after four `A` bytes, waits until bank 2 has printed, types Ctrl-^ `1`, and requires bank 1's counter to have moved while the console was away. The banner line `F=` is how many of those saved `A` bytes the flush sent. The line after it is `PASS`.
 
+Under ticks DMA the flush sends 3 saved `A` bytes. Four `A` bytes are already on the wire when the away event is posted. The fourth `CONOUT` has not stored its count, so that byte is not in the detach slot. The wire still carries all 32 `A` bytes.
+
 ## Drive letters
 
-One disk thread is the only caller of mini-FAT (`tests/consoles/bank-switch/image/disk.asm:28–36`). One FAT volume. CP/M 2.2 has no record lock. The operational rule is one writer per file until an MP/M lock layer exists (`tests/consoles/bank-switch/image/disk.asm:35`, `tests/consoles/bank-switch/image/disk.asm:255–259`).
+One disk thread is the only caller of mini-FAT (`tests/consoles/bank-switch/image/disk.asm:28–36`). One FAT volume. CP/M 2.2 has no record lock. The operational rule is one writer per file until an MP/M lock layer exists (`tests/consoles/bank-switch/image/disk.asm:35`, `tests/consoles/bank-switch/image/disk.asm:261–265`).
 
-`_cpm_dir_sclust` is one 16-entry table. A letter's entry is the directory cluster that letter opens. Zero means the letter is not mounted. Before every `rom_go`, `drives_install` copies the calling bank's row of `drive_map` into that table (`tests/consoles/bank-switch/image/disk.asm:255–289`). Sharing is two banks naming the same cluster. Isolation is two banks naming different clusters, or one of them naming zero.
+`_cpm_dir_sclust` is one 16-entry table. A letter's entry is the directory cluster that letter opens. Zero means the letter is not mounted. Before every `rom_go`, `drives_install` copies the calling bank's row of `drive_map` into that table (`tests/consoles/bank-switch/image/disk.asm:261–295`). Sharing is two banks naming the same cluster. Isolation is two banks naming different clusters, or one of them naming zero.
 
-The map this **bank-switch test image** installs (`tests/consoles/bank-switch/image/disk.asm:291–298`):
+The map this **bank-switch test image** installs (`tests/consoles/bank-switch/image/disk.asm:297–304`):
 
 | Bank | `BBR` | A: | B: | C: | D:–P: |
 | --- | --- | --- | --- | --- | --- |
@@ -57,7 +59,7 @@ The map this **bank-switch test image** installs (`tests/consoles/bank-switch/im
 
 This table is not the shipped map. `src/disk/disk.asm` rows are: bank A and bank B share A: (cluster 2) and B: (cluster 6); bank A's private C: is 9 and bank B's is 10; bank A mounts D:–P: (clusters 11–23); bank B leaves P: unmounted; bank C keeps A: and its own C: (10) with no B:; the spare row mounts nothing. Do not apply the table above to `src/`.
 
-In the test image, banks 1, 2, and 3 share A:. Bank 1's C: and bank 2's C: are different empty directories. Bank 3 keeps A: so the program that runs after a relog can open the fixture file on that letter. `disk_letters` writes cluster 2 on A: and cluster 6 on B: once, at mount, and checks that cluster 2 starts with `H`, cluster 6 starts with `O`, and clusters 9 and 10 start empty (`tests/consoles/bank-switch/image/disk.asm:157–204`). That write only checks the volume. The next request replaces the table from `drive_map`, so B: is unmounted for the banks above.
+In the test image, banks 1, 2, and 3 share A:. Bank 1's C: and bank 2's C: are different empty directories. Bank 3 keeps A: so the program that runs after a relog can open the fixture file on that letter. `disk_letters` writes cluster 2 on A: and cluster 6 on B: once, at mount, and checks that cluster 2 starts with `H`, cluster 6 starts with `O`, and clusters 9 and 10 start empty (`tests/consoles/bank-switch/image/disk.asm:163–210`). That write only checks the volume. The next request replaces the table from `drive_map`, so B: is unmounted for the banks above.
 
 The test image's one-writer table is four slots (`OW_N`, `OW_SZ` 14). The shipped table is eight slots. The key is the directory cluster plus the 11-byte name. The owner is the bank's `BBR`.
 
@@ -71,17 +73,17 @@ The test image's one-writer table is four slots (`OW_N`, `OW_SZ` 14). The shippe
 | 19 erase | Refuse when another bank holds the name (`ow_other`), otherwise release. |
 | `FN_KILL` | Record the dead bank's `BBR` (`reap_add`); the disk thread releases its claims (`disk_reap`, `ow_release_bank`) before the next request. |
 
-A miss, an unmounted letter, or a full table denies the call. The status word is `0x00FF` and `rom_go` does not run (`tests/consoles/bank-switch/image/disk.asm:103–112`). The per-bank stub returns that low byte as `A = 0xFF`. Close uses the FCB the write updated. Rebuilding the FCB zeroes the record count, and function 16 then stores an empty directory entry over the file (`tests/consoles/bank-switch/image/tasks.asm:78–81`).
+A miss, an unmounted letter, or a full table denies the call. The status word is `0x00FF` and `rom_go` does not run (`tests/consoles/bank-switch/image/disk.asm:106–116`). The per-bank stub returns that low byte as `A = 0xFF`. Close uses the FCB the write updated. Rebuilding the FCB zeroes the record count, and function 16 then stores an empty directory entry over the file (`tests/consoles/bank-switch/image/tasks.asm:78–81`).
 
 The host proof holds SHARE.TXT on the shared A: from bank 1, lets bank 2 read the record and refuse a write, lets bank 2 create OTHER.TXT on that same A: and SHARE.TXT on its private C:, and requires bank 1's search of C: to miss.
 
 ## Relog one bank
 
-Ctrl-^ `R` on a port restarts the bank attached to that port (`apply_relog`, `tests/consoles/bank-switch/image/policy.asm:280–301`). It is not `FN_KILL`. An entry word of zero refuses. The nucleus, the disk thread, and the other banks stay as they are (`tests/consoles/bank-switch/image/policy.asm:621–622`).
+Ctrl-^ `R` on a port restarts the bank attached to that port (`apply_relog`, `tests/consoles/bank-switch/image/policy.asm:291–312`). It is not `FN_KILL`. An entry word of zero refuses. The nucleus, the disk thread, and the other banks stay as they are (`tests/consoles/bank-switch/image/policy.asm:640–641`).
 
-Under the disabled interrupt, `relog_now` defers when that bank's TCB is `disk_waiter` or still sits in `q_waiters` (`tests/consoles/bank-switch/image/policy.asm:623–658`). One deferred relog is stored. `sys_done` calls `relog_deferred` after it has woken the waiter and cleared `disk_waiter` (`tests/consoles/bank-switch/image/nucleus.asm:347–368`). `dequeue_waiter` zeroes the queue slot when it copies the TCB out (`tests/consoles/bank-switch/image/nucleus.asm:1076–1100`). A stale slot would defer every later relog of a bank that had used the disk.
+Under the disabled interrupt, `relog_now` defers when that bank's TCB is `disk_waiter` or still sits in `q_waiters` (`tests/consoles/bank-switch/image/policy.asm:642–680`). One deferred relog is stored. `sys_done` calls `relog_deferred` after it has woken the waiter and cleared `disk_waiter` (`tests/consoles/bank-switch/image/nucleus.asm:352–373`). `dequeue_waiter` zeroes the queue slot when it copies the TCB out (`tests/consoles/bank-switch/image/nucleus.asm:1101–1125`). A stale slot would defer every later relog of a bank that had used the disk.
 
-The rebuild (`tests/consoles/bank-switch/image/policy.asm:683–746`):
+The rebuild (`tests/consoles/bank-switch/image/policy.asm:706–769`):
 
 1. If the task is `READY`, remove it from the ready list.
 2. Clear that bank's console slot and disarm a wait that names its TCB.

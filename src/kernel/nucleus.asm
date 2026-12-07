@@ -47,12 +47,14 @@ prt0_isr:
         push af
         ld a, SRC_PRT
         jr isr_frame
+
 ; asci0_isr. ASCI0 vector stub. Same shape as prt0_isr for SRC_ASCI0.
 ; Call. Hardware interrupt, IFF clear. Return. Never returns.
 asci0_isr:
         push af
         ld a, SRC_ASCI0
         jr isr_frame
+
 ; asci1_isr. ASCI1 vector stub. Same shape as prt0_isr for SRC_ASCI1.
 ; Call. Hardware interrupt, IFF clear. Return. Never returns.
 asci1_isr:
@@ -87,7 +89,9 @@ syscall:
         ; The frame records interrupts enabled. Return always enables.
         ; A COM that entered with DI is resumed with EI.
         di
+        IF HOST_BUILD
         out (PORT_OFF), a
+        ENDIF
         push af
         ld (svc_slot), bc
         ld (svc_arg), de
@@ -129,16 +133,6 @@ task_entry:
         jp nc, fail_sp
         in0 a, (BBR)
         ld c, a
-        ld a, (entry_kind)
-        cp SRC_PRT
-        jp nz, task_bbr_system
-
-; tick_clear. PRT acknowledge on the task path. Reads TCR then TMDR0L,
-; the asm_system_tick clear pair. Call. PRT source pending. Return. Flag
-; clear. Clobber. AF.
-tick_clear:
-        in0 a, (TCR)
-        in0 a, (TMDR0L)
 
 ; task_bbr_system. Scheduler BBR write 1 of 2. Maps BANK_0 and loads the
 ; kernel SP; HL already holds the task SP for the TCB store.
@@ -151,14 +145,11 @@ task_bbr_system:
         ld sp, STACK_TOP
         ld de, (pxCurrentTCB)
         ld a, l
-        ld (de), a
-        inc de
+        ld (de+), a
         ld a, h
-        ld (de), a
-        inc de
+        ld (de+), a
         ld a, c
-        ld (de), a
-        inc de
+        ld (de+), a
         ; The kernel owns the vector page. A task LD I,A does not stick.
         ld a, 0xFF
         ld (de), a
@@ -179,7 +170,9 @@ tick_flag:
         jp z, entry_syscall
         ld c, a
         call serve
-        ; A task may have rewritten IL. Own it again before enabling.
+        ; A task may have rewritten I and IL. Own both before enabling.
+        ld a, 0xFF
+        ld i, a
         ld a, 0xE0
         out0 (IL), a
         ei
@@ -226,8 +219,12 @@ kmode_pop:
         pop af
         jp po, kmode_iff
         pop af
+        IF HOST_BUILD
         out (PORT_HOLD), a
+        ENDIF
         push af
+        ld a, 0xFF
+        ld i, a
         ld a, 0xE0
         out0 (IL), a
         pop af
@@ -237,6 +234,7 @@ kmode_ei:
         ; Flag-plus-stack before enable (N1).
         ei
         reti
+
 ; kmode_iff. Kernel-mode IFF-clear return. The saved image had IFF clear.
 ; Return. reti with interrupts still clear.
 kmode_iff:
@@ -275,8 +273,10 @@ serve1:
 ; svc_dispatch. Dispatch runs enabled. Call. in_kernel set, kernel stack
 ; live. Return. Never returns.
 entry_syscall:
-        ; Dispatch runs enabled. Restore IL before that, so a task
+        ; Dispatch runs enabled. Restore I and IL before that, so a task
         ; write cannot retarget the tick that arrives during the call.
+        ld a, 0xFF
+        ld i, a
         ld a, 0xE0
         out0 (IL), a
         ei
@@ -348,6 +348,7 @@ sys_pause:
         jr nz, pause_ready
         call mark_blocked
         jp nu_decision
+
 ; pause_ready. A second caller is already queued. Returns ready at once.
 pause_ready:
         xor a
@@ -365,7 +366,37 @@ sys_kill:
         ld a, (hl)
         di
         call reap_add
+        ld hl, (pxCurrentTCB)
+        push hl
+        pop ix
+        call detach_chains
         ei
+        ld hl, (pxCurrentTCB)
+        ld de, TCB_SHELL
+        or a
+        sbc hl, de
+        jr z, kill_shell
+        ld hl, (pxCurrentTCB)
+        ld de, (SHELL_FROM)
+        or a
+        sbc hl, de
+        jr nz, kill_counted
+        ld hl, 0
+        ld (SHELL_FROM), hl
+        jr kill_counted
+
+; kill_shell. The monitor itself is leaving. Wake the taker it still holds.
+kill_shell:
+        ld hl, (SHELL_FROM)
+        ld a, h
+        or l
+        jr z, kill_counted
+        push hl
+        ld hl, 0
+        ld (SHELL_FROM), hl
+        pop hl
+        call wake_ready
+kill_counted:
         ld a, (com_mode)
         or a
         jr z, kill_block
@@ -437,6 +468,7 @@ sys_com:
         call insert_end
         xor a
         jp return_a
+
 ; com_refuse. A COM target is still live. Resumes the caller with
 ; A = 0xFF. The banks are left as they were.
 com_refuse:
@@ -452,7 +484,7 @@ sys_done:
         ld hl, (disk_waiter)
         ld a, h
         or l
-        jp z, fail_svc
+        jr z, done_empty
         xor a
         call set_result
         ld hl, (disk_waiter)
@@ -460,6 +492,16 @@ sys_done:
         ld hl, 0
         ld (disk_waiter), hl
         xor a
+        jp return_a
+
+; done_empty. No in-service waiter. A kill already detached that client.
+; Any other empty done is still fail_svc.
+done_empty:
+        ld a, (waiter_dead)
+        or a
+        jp z, fail_svc
+        xor a
+        ld (waiter_dead), a
         jp return_a
 
 ; sys_const. Console status. Returns 0xFF when the port ring is nonempty;
@@ -471,6 +513,7 @@ sys_const:
         jr nz, const_1
         ld a, (asci0RxCount)
         jr const_count
+
 ; const_1. Port 1 count path. Loads asci1RxCount for the CONST test.
 const_1:
         ld a, (asci1RxCount)
@@ -480,6 +523,7 @@ const_count:
         jr z, const_yield
         ld a, 0xFF
         jp return_a
+
 ; const_yield. Empty-ring CONST. Returns 0 and reschedules, staying ready.
 const_yield:
         xor a
@@ -502,6 +546,7 @@ sys_conout:
         ld a, (svc_port)
         or a
         jr nz, conout_1
+
 ; conout_0. Port 0 queue try. A waiter already on this port blocks
 ; behind it. An empty chain queues the byte or blocks when the ring
 ; is full.
@@ -517,6 +562,7 @@ conout_0:
         or a
         jr z, conout_ok
         jr conout_full
+
 ; conout_1. Port 1 queue try. Same shape as port 0 on ASCI1.
 conout_1:
         ld hl, (wait_tx1)
@@ -529,11 +575,13 @@ conout_1:
         ld a, l
         or a
         jr z, conout_ok
+
 ; conout_full. Tx full, or a writer is already waiting. Blocks with
 ; the pending byte in TCB_RES. wake_tx sends it when this task is the
 ; head and the ring has space. No polling spin.
 conout_full:
         jp tx_block
+
 ; conout_ok. CONOUT done. Returns result 0 to the caller.
 conout_ok:
         xor a
@@ -551,12 +599,14 @@ sys_conin:
         jr nz, conin_see1
         ld hl, (cq0_head)
         jr conin_see
+
 conin_see1:
         ld hl, (cq1_head)
 conin_see:
         ld a, h
         or l
         jr nz, conin_wait
+
 ; conin_take. Fast take. The chain was empty. Returns a waiting byte
 ; without blocking.
 conin_take:
@@ -580,6 +630,7 @@ conin_empty:
         call drop_conin
         call unmark_ready
         jr conin_take
+
 ; conin_wait. Someone is already waiting. Block behind that chain.
 ; Do not take a byte here. wake_consoles feeds the head first.
 conin_wait:
@@ -615,6 +666,7 @@ conin_pending:
         ld a, (asci0_rx_wake)
         or a
         ret
+
 conin_pend1:
         ld a, (asci1_rx_wake)
         or a
@@ -636,6 +688,7 @@ sys_disk:
         ld a, (q_count)
         or a
         jr z, disk_enq
+
 ; disk_mark_pair. A request is already in service or queued. Records
 ; pair_seen and queues behind it.
 disk_mark_pair:
@@ -667,6 +720,7 @@ disk_enq:
 disk_block:
         call mark_blocked
         jp nu_decision
+
 ; disk_refuse. The waiter slots are full. The caller stays ready.
 disk_refuse:
         ld a, 0xFF
@@ -685,8 +739,7 @@ return_a:
         ld hl, (pxCurrentTCB)
         ld de, TCB_RES
         add hl, de
-        ld (hl), a
-        dec hl
+        ld (hl-), a
         ld (hl), 1
         jp task_resume
 
@@ -697,14 +750,15 @@ return_switch:
         ld hl, (pxCurrentTCB)
         ld de, TCB_RES
         add hl, de
-        ld (hl), a
-        dec hl
+        ld (hl-), a
         ld (hl), 1
         jp nu_decision
 
 ; mark_blocked. Block the current thread. Sets STATE_BLOCKED and unlinks
-; its ready-list item. Call. pxCurrentTCB holds the thread, BANK_0 mapped.
-; Return. Thread unlinked. Clobber. AF, BC, DE, HL, IX, IY.
+; its ready-list item. A thread already off that list has ITEM_LIST zero.
+; list_remove would then write through address 0, so that case returns.
+; Call. pxCurrentTCB holds the thread, BANK_0 mapped.
+; Return. Thread unlinked, or already off the list. Clobber. AF, BC, DE, HL, IX, IY.
 mark_blocked:
         call load_current
         push hl
@@ -712,6 +766,13 @@ mark_blocked:
         add hl, de
         ld (hl), STATE_BLOCKED
         pop hl
+        push hl
+        ld de, TCB_ITEM+ITEM_LIST
+        add hl, de
+        ld a, (hl+)
+        or (hl)
+        pop hl
+        ret z
         call list_remove
         ret
 
@@ -735,8 +796,7 @@ set_result:
         push hl
         ld de, TCB_RES
         add hl, de
-        ld (hl), a
-        dec hl
+        ld (hl-), a
         ld (hl), 1
         pop hl
         ret
@@ -796,6 +856,7 @@ list_for_prio:
         ld a, b
         or a
         jr z, lfp_done
+
 ; lfp_step. One list down. Advances IY by LIST_SIZE per priority step.
 lfp_step:
         push iy
@@ -805,6 +866,7 @@ lfp_step:
         push hl
         pop iy
         djnz lfp_step
+
 ; lfp_done. List found. Restores the caller's registers and returns it.
 lfp_done:
         pop bc
@@ -828,8 +890,7 @@ wq_zero_link:
         ld de, TCB_LINK
         add hl, de
         xor a
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         ld (hl), a
         ret
 
@@ -842,10 +903,8 @@ wq_find_ix:
         push bc
         ld a, 8
 wf_loop:
-        ld e, (hl)
-        inc hl
-        ld d, (hl)
-        dec hl
+        ld e, (hl+)
+        ld d, (hl-)
         push af
         ld a, d
         or e
@@ -864,6 +923,7 @@ wf_loop:
         pop af
         pop hl
         jr wf_yes
+
 wf_diff:
         pop af
         pop hl
@@ -873,10 +933,12 @@ wf_diff:
         ld bc, TCB_LINK
         add hl, bc
         jr wf_loop
+
 wf_no:
         pop af
         xor a
         jr wf_out
+
 wf_yes:
         or 1
 wf_out:
@@ -891,19 +953,15 @@ wf_out:
 wq_append:
         call wq_find_ix
         ret nz
-        ld e, (hl)
-        inc hl
-        ld d, (hl)
-        dec hl
+        ld e, (hl+)
+        ld d, (hl-)
         ld a, d
         or e
         jr z, wa_store
         ld a, 8
 wa_walk:
-        ld e, (hl)
-        inc hl
-        ld d, (hl)
-        dec hl
+        ld e, (hl+)
+        ld d, (hl-)
         push af
         ld a, d
         or e
@@ -915,13 +973,13 @@ wa_walk:
         ld bc, TCB_LINK
         add hl, bc
         jr wa_walk
+
 wa_store_af:
         pop af
 wa_store:
         push ix
         pop de
-        ld (hl), e
-        inc hl
+        ld (hl+), e
         ld (hl), d
         jp wq_zero_link
 
@@ -929,24 +987,19 @@ wa_store:
 ; NZ and DE holds the TCB, or Z when the chain was empty. The popped
 ; TCB_LINK is left alone. HL is preserved. Clobber. AF, BC.
 wq_pop:
-        ld e, (hl)
-        inc hl
-        ld d, (hl)
-        dec hl
+        ld e, (hl+)
+        ld d, (hl-)
         ld a, d
         or e
         ret z
         push hl
         ld hl, TCB_LINK
         add hl, de
-        ld c, (hl)
-        inc hl
+        ld c, (hl+)
         ld b, (hl)
         pop hl
-        ld (hl), c
-        inc hl
-        ld (hl), b
-        dec hl
+        ld (hl+), c
+        ld (hl-), b
         or 1
         ret
 
@@ -957,10 +1010,8 @@ wq_unlink:
         push hl
         ld a, 8
 wu_loop:
-        ld e, (hl)
-        inc hl
-        ld d, (hl)
-        dec hl
+        ld e, (hl+)
+        ld d, (hl-)
         ld c, a
         ld a, d
         or e
@@ -974,6 +1025,7 @@ wu_loop:
         ld a, h
         cp d
         jr z, wu_cut
+
 wu_next:
         pop hl
         ld a, c
@@ -983,15 +1035,14 @@ wu_next:
         ld bc, TCB_LINK
         add hl, bc
         jr wu_loop
+
 wu_cut:
         ld de, TCB_LINK
         add hl, de
-        ld e, (hl)
-        inc hl
+        ld e, (hl+)
         ld d, (hl)
         pop hl
-        ld (hl), e
-        inc hl
+        ld (hl+), e
         ld (hl), d
 wu_done:
         pop hl
@@ -1003,23 +1054,19 @@ wu_done:
 ; preserved. Clobber. AF, BC, DE.
 wq_push_head:
         push hl
-        ld e, (hl)
-        inc hl
+        ld e, (hl+)
         ld d, (hl)
         push ix
         pop hl
         ld bc, TCB_LINK
         add hl, bc
-        ld (hl), e
-        inc hl
+        ld (hl+), e
         ld (hl), d
         pop hl
         push ix
         pop de
-        ld (hl), e
-        inc hl
-        ld (hl), d
-        dec hl
+        ld (hl+), e
+        ld (hl-), d
         ret
 
 ; conin_head. Head word for svc_port. Call. Return. HL holds cq0_head
@@ -1068,6 +1115,7 @@ drop_conin:
         xor a
         ld (asci0_rx_wake), a
         ret
+
 drop_w1:
         xor a
         ld (asci1_rx_wake), a
@@ -1090,6 +1138,114 @@ tx_block:
         call wq_append
         jp nu_decision
 
+; detach_chains. Drop IX from the disk waiter, the disk queue, and
+; every console chain. Call. IX holds the TCB. System bank mapped.
+; Interrupts off. Return. Unhooked. A ready task keeps its list link.
+; Clobber. AF, BC, DE, HL.
+detach_chains:
+        push ix
+        pop de
+        ld hl, (disk_waiter)
+        or a
+        sbc hl, de
+        jr nz, dc_queue
+        ld hl, 0
+        ld (disk_waiter), hl
+        ld a, 1
+        ld (waiter_dead), a
+dc_queue:
+        call dc_unqueue
+        ld hl, cq0_head
+        call dc_chain
+        ld hl, cq1_head
+        call dc_chain
+        ld hl, wait_tx0
+        call dc_chain
+        ld hl, wait_tx1
+        jp dc_chain
+
+; dc_chain. Unlink IX when it sits on the chain at HL. A task that is
+; also on a ready list keeps ITEM_NEXT. Call. HL head, IX TCB.
+; Return. Unlinked or absent. HL preserved until the zero. Clobber. AF, BC, DE.
+dc_chain:
+        call wq_find_ix
+        ret z
+        call wq_unlink
+        push ix
+        pop hl
+        ld de, TCB_ITEM+ITEM_LIST
+        add hl, de
+        ld a, (hl+)
+        or (hl)
+        ret nz
+        jp wq_zero_link
+
+; dc_unqueue. Drop DE from the two-slot disk queue. The head slot is
+; the oldest. The other slot is live only when the count is 2.
+; Call. DE holds the TCB. Return. Removed or absent. Clobber. AF, BC, HL.
+dc_unqueue:
+        ld a, (q_count)
+        or a
+        ret z
+        ld a, (q_head)
+        call dc_slot
+        jr nz, dc_tail
+        call dc_clear_slot
+        ld a, (q_head)
+        inc a
+        and 1
+        ld (q_head), a
+        ld hl, q_count
+        dec (hl)
+        ret
+
+dc_tail:
+        ld a, (q_count)
+        cp 2
+        ret c
+        ld a, (q_head)
+        xor 1
+        call dc_slot
+        ret nz
+        push af
+        call dc_clear_slot
+        pop af
+        ld (q_tail), a
+        ld hl, q_count
+        dec (hl)
+        ret
+
+; dc_slot. Point HL at queue slot A and compare it with DE.
+; Return. Z when the slot holds DE. HL holds the slot. A is kept.
+; Clobber. BC, HL.
+dc_slot:
+        ld c, a
+        ld b, 0
+        ld hl, q_waiters
+        add hl, bc
+        add hl, bc
+        ld a, (hl)
+        cp e
+        jr nz, dc_miss
+        inc hl
+        ld a, (hl-)
+        cp d
+        ld a, c
+        ret
+
+dc_miss:
+        ld a, c
+        or 1
+        ret
+
+; dc_clear_slot. Store zero in the word at HL. Call. HL holds the slot.
+; Return. Cleared. Clobber. AF.
+dc_clear_slot:
+        xor a
+        ld (hl+), a
+        ld (hl-), a
+        ret
+
 ; com_target. A COM bank may be rebuilt only when its TCB is blocked,
 ; off its ready list, and on no disk or console chain. Call. IX holds
 ; the TCB. Interrupts are off. Return. Z when the target is idle. NZ
@@ -1106,8 +1262,7 @@ com_target:
         pop hl
         ld de, TCB_ITEM+ITEM_LIST
         add hl, de
-        ld a, (hl)
-        inc hl
+        ld a, (hl+)
         or (hl)
         ret nz
         push ix
@@ -1140,6 +1295,7 @@ com_target:
         ret nz
         xor a
         ret
+
 ct_bad:
         or 1
         ret
@@ -1164,10 +1320,8 @@ wake_consoles:
 ; Return. That port is drained or out of waiters. Clobber. AF, BC, HL.
 wake_port:
 wp_loop:
-        ld a, (hl)
-        inc hl
-        or (hl)
-        dec hl
+        ld a, (hl+)
+        or (hl-)
         ret z
         push de
         push hl
@@ -1178,6 +1332,7 @@ wp_loop:
         xor a
         ld (de), a
         ret
+
 wp_got:
         ld a, l
         pop hl
@@ -1210,8 +1365,7 @@ wake_tx:
 wake_tx0:
 wt0_loop:
         ld hl, wait_tx0
-        ld a, (hl)
-        inc hl
+        ld a, (hl+)
         or (hl)
         ret z
         ld a, (asci0TxCount)
@@ -1236,6 +1390,7 @@ wt0_loop:
         call set_result
         call wake_ready
         jr wt0_loop
+
 wt0_back:
         push de
         pop ix
@@ -1245,8 +1400,7 @@ wt0_back:
 wake_tx1:
 wt1_loop:
         ld hl, wait_tx1
-        ld a, (hl)
-        inc hl
+        ld a, (hl+)
         or (hl)
         ret z
         ld a, (asci1TxCount)
@@ -1271,6 +1425,7 @@ wt1_loop:
         call set_result
         call wake_ready
         jr wt1_loop
+
 wt1_back:
         push de
         pop ix
@@ -1297,6 +1452,7 @@ dec_walk:
         ld a, (iy+LIST_COUNT)
         or (iy+LIST_COUNT+1)
         jr nz, dec_pick
+
 ; dec_lower. Next lower list. Steps IY down one LIST_SIZE.
 dec_lower:
         ld a, b
@@ -1311,6 +1467,7 @@ dec_lower:
         push hl
         pop iy
         jr dec_walk
+
 ; dec_pick. Owner taken. Selects the next TCB and resumes it, or stops
 ; in fail_spin when that TCB is blocked.
 dec_pick:
@@ -1340,13 +1497,11 @@ list_remove:
         pop iy
         ld hl, ITEM_NEXT
         add hl, bc
-        ld (hl), e
-        inc hl
+        ld (hl+), e
         ld (hl), d
         ld hl, ITEM_PREV
         add hl, de
-        ld (hl), c
-        inc hl
+        ld (hl+), c
         ld (hl), b
         push ix
         pop hl
@@ -1383,8 +1538,7 @@ select_next:
         ld h, (iy+LIST_INDEX+1)
         inc hl
         inc hl
-        ld e, (hl)
-        inc hl
+        ld e, (hl+)
         ld d, (hl)
         push iy
         pop hl
@@ -1404,8 +1558,7 @@ select_keep:
         ld (iy+LIST_INDEX+1), d
         ld hl, ITEM_OWNER
         add hl, de
-        ld a, (hl)
-        inc hl
+        ld a, (hl+)
         ld h, (hl)
         ld l, a
         ret
@@ -1417,7 +1570,9 @@ select_keep:
 ; Call. pxCurrentTCB holds a ready TCB, nest_depth clear. Return. Never.
 task_resume:
         di
+        IF HOST_BUILD
         out (PORT_OFF), a
+        ENDIF
         ld a, (nest_depth)
         or a
         jp nz, fail_nest
@@ -1425,12 +1580,9 @@ task_resume:
         cp CANARY_KERNEL
         jp nz, fail_canary_kernel
         ld hl, (pxCurrentTCB)
-        ld e, (hl)
-        inc hl
-        ld d, (hl)
-        inc hl
-        ld c, (hl)
-        inc hl
+        ld e, (hl+)
+        ld d, (hl+)
+        ld c, (hl+)
         ld b, (hl)
         push de
         push bc
@@ -1463,9 +1615,8 @@ task_bbr_task:
         ld (hl), a
 ; resume_no_patch. No syscall result pending. Skips the stacked-A patch.
 resume_no_patch:
-        ; The kernel owns the vector page. A task LD I,A does not stick.
-        ; A tick that arrives before the next resume still uses the I
-        ; the task stored. This store repairs the resume itself.
+        ; The kernel owns the vector page. A task LD I,A does not stick
+        ; past the next kernel enable. This store repairs the resume.
         ld a, 0xFF
         ld i, a
         pop iy
@@ -1486,7 +1637,9 @@ resume_no_patch:
         xor a
         ld (in_kernel), a
         pop af
+        IF HOST_BUILD
         out (PORT_HOLD), a
+        ENDIF
         push af
         ld a, (resume_ret)
         or a
@@ -1500,6 +1653,7 @@ task_resume_ei:
         ; Flag-plus-stack before enable (N1).
         ei
         ret
+
 ; resume_iret. Interrupt return. The stacked IFF was set; use reti.
 resume_iret:
         pop af
@@ -1511,6 +1665,7 @@ resume_iret_ei:
         ; Flag-plus-stack before enable (N1).
         ei
         reti
+
 ; task_iff0. IFF-clear resume. The saved image had IFF clear: clear
 ; in_kernel and return with interrupts still clear.
 task_iff0:
@@ -1527,6 +1682,7 @@ task_iff0:
         jr z, task_iff0_iret
         pop af
         ret
+
 ; task_iff0_iret. IFF-clear interrupt return. reti with IFF clear.
 task_iff0_iret:
         pop af
@@ -1589,12 +1745,10 @@ insert_end:
         inc hl
         push ix
         pop de
-        ld (hl), e
-        inc hl
+        ld (hl+), e
         ld (hl), d
         ld a, e
-        ld (bc), a
-        inc bc
+        ld (bc+), a
         ld a, d
         ld (bc), a
         inc (iy+LIST_COUNT)
@@ -1610,10 +1764,18 @@ spur_isr:
         push hl
         ld hl, spur_hits
         inc (hl)
+        jr nz, spur_kept
+        inc hl
+        inc (hl)
+spur_kept:
         pop hl
         pop af
+        IF HOST_BUILD
         out (PORT_HOLD), a
+        ENDIF
         push af
+        ld a, 0xFF
+        ld i, a
         ld a, 0xE0
         out0 (IL), a
         pop af
@@ -1664,8 +1826,7 @@ enqueue_waiter:
         ld d, 0
         add hl, de
         ld de, (pxCurrentTCB)
-        ld (hl), e
-        inc hl
+        ld (hl+), e
         ld (hl), d
         ld a, (q_tail)
         inc a
@@ -1719,32 +1880,39 @@ nu_fail:
 fail_canary_task:
         ld e, 'C'
         jp nu_fail
+
 ; fail_canary_kernel. Kernel stack smashed its canary. Stops with 'K'.
 fail_canary_kernel:
         ld e, 'K'
         jp nu_fail
+
 ; fail_sp. Task SP reached common memory. Stops with 'S'.
 fail_sp:
         ld e, 'S'
         jp nu_fail
+
 ; fail_nest. Nest depth hit NEST_LIMIT, or resume saw depth set. 'N'.
 fail_nest:
         ld e, 'N'
         jp nu_fail
+
 ; fail_svc. Unknown syscall, syscall from kernel mode, or dead
 ; sys_done with no waiter. Stops with 'V'.
 fail_svc:
         ld e, 'V'
         jp nu_fail
+
 ; fail_queue. A waiter chain did not end. Stops with 'Q'.
 ; A full disk queue does not come here. It returns A = 0xFF.
 fail_queue:
         ld e, 'Q'
         jp nu_fail
+
 ; fail_empty. No ready thread. Stops with 'E'.
 fail_empty:
         ld e, 'E'
         jp nu_fail
+
 ; fail_spin. A blocked TCB was still listed. Stops with 'P'.
 fail_spin:
         ld e, 'P'
@@ -1755,13 +1923,14 @@ entry_code_end:
 
 pxCurrentTCB:   defw 0
 in_kernel:      defb 0
+waiter_dead:    defb 0
 nest_depth:     defb 0
 entry_kind:     defb 0
 canary_expect:  defb 0
 ovf_ok:         defb 0
 resume_ret:     defb 0
 resume_a:       defb 0
-spur_hits:      defb 0
+spur_hits:      defw 0
 asci0_rx_wake:  defb 0
 asci1_rx_wake:  defb 0
 svc_slot:       defb 0

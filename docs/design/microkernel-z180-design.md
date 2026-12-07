@@ -457,9 +457,11 @@ Common Area 1 (`0xF000`–`0xFFFF`), one physical copy, mapped in every bank:
 - the disk server. On the SC131 the sector call is `diskio_sd.c`. On the SC130 and the SC126 it is the PATA driver, not linked yet
 - later, FatFs, and the APU and I2C servers
 
-Shell handlers stay in the system bank. The kernel, the queues, and the queue lists come before those handlers. The disk waiter ring and the serial waiter words sit in the system bank with the ready lists. A client bank does not map that RAM. Common memory holds the switch, the byte rings, the wake flags, `pxCurrentTCB`, and `in_kernel`. This CPU has no memory protection. A store in common memory can stop every task, so the common region stays small.
+Shell handlers stay in the system bank. The kernel, the queues, and the queue lists come before those handlers. The disk waiter ring and the serial waiter words sit in the system bank with the ready lists. A client bank does not map that RAM. Common memory holds the switch, the four count bytes, the wake flags, `pxCurrentTCB`, and `in_kernel`. The ring buffers live in the system bank. This CPU has no memory protection. A store in common memory can stop every task, so the common region stays small.
 
-The minimum common set is the switch, the ISR stubs, the two wake bytes, `in_kernel`, and `pxCurrentTCB`. The shipped image also keeps the ASCI driver, serve, the decision, and the resume epilogue in common memory. Those paths run on every character and every tick. The waiter walk is the nucleus code in bank 0. It runs after the system bank is mapped. Common code ends at `0xFE43`, and 282 bytes remain before the canary.
+The minimum common set is the switch, the ISR stubs, the two wake bytes, `in_kernel`, and `pxCurrentTCB`. The shipped image also keeps the ASCI driver, serve, the decision, and the resume epilogue in common memory. Those paths run on every character and every tick. The waiter walk is the nucleus code in bank 0. It runs after the system bank is mapped. The common section ends at `0xFAB6`. 1191 bytes remain before the canary.
+
+A common-memory ring link matched these cycle counts. The rings stay at `0xC000`.
 
 Each user bank, SC131 `BBR` from the table:
 
@@ -556,7 +558,9 @@ One structure, filled in per machine. The numbered map is `docs/architecture/tar
 23. **Bank loader.** The system image starts in flash. The scheduler runs in RAM. One bank window cannot see both. A copy without a checksum can pass a banner and fail the first switch.
 24. **FatFs as the first disk.** Directory search, wildcards, extents, the allocation vector, and rename and delete are the BDOS disk half. They exist in mini-FAT. They do not exist as FatFs calls. The port is a later increment.
 
-Caveat 12 names the minimum common set. The shipped image also keeps the driver, serve, the decision, and the resume epilogue in common memory. The waiter walk lives in `BANK_0`. Common code ends at `0xFE43`. 282 bytes remain before the canary. The ASCI0 receive ring stays at 256 bytes.
+Caveat 12 names the minimum common set. The shipped image also keeps the driver, serve, the decision, and the resume epilogue in common memory. The waiter walk lives in `BANK_0`. The ring buffers live in the system bank at `0xC000`. The common section ends at `0xFAB6`. 1191 bytes remain before the canary. The ASCI0 receive ring stays at 256 bytes.
+
+A common-memory ring link matched these cycle counts. The rings stay at `0xC000`.
 
 ## Increments
 

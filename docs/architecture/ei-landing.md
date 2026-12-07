@@ -69,7 +69,7 @@ Non-critical, left enabled once the flag and the stack match:
 
 - The scheduling decision and ready-list walk. Lists are edited only on this kernel stack. Kmode does not touch a list or a TCB.
 - Syscall dispatch after `in_kernel` is set. `getc` and `putc` have their own atomic updates. Kmode serves the device and does not enter the syscall.
-- Install and warm-boot DMA copy, after `in_kernel` is set on the kernel stack. The ISR does not use the DMA registers. The copy runs enabled so the host poll can advance it.
+- Install and warm-boot DMA copy, after `in_kernel` is set on the kernel stack. The ISR does not use the DMA registers. Ticks moves each byte from the states of the poll loop. The enable stays so a strike can preempt the copy.
 - Measurement in `src/boot/smoke.asm` after the devices are programmed. `prt0_isr` counts, toggles the LED, and `ei` / `reti`.
 - The IFF sample's surroundings, once `ld a,i` has copied IEF1 into P/V and `di` has closed it. Nothing is armed.
 
@@ -113,6 +113,10 @@ Non-critical, left enabled once the flag and the stack match:
 | `tests/consoles/bank-switch/image/policy.asm` `apply_ei` | `ei` / `jp apply_run`, after the queue slot is popped under `di`. | Kmode. The `jp` is the transfer into the attach or the relog. | One command per decision. |
 | `tests/consoles/bank-switch/image/policy.asm` `flush_ei`, `flush_ei1` | `ei` / `jp fp_go` when `putc` reports the TX ring full. | The TX interrupt can retire one byte before the next try. | Same shape as `conout_0`. |
 | `tests/consoles/bank-switch/image/policy.asm` `relog_ei` | `ei` / `ret` after the deferred or completed relog. | Return-unwind onto `nu_decision`. | No `ld sp, STACK_TOP` on this path. The kernel frame stays. |
+
+The cpm-personality build runs `tools/rx_order.py` and `tools/tx_nest.py` before assemble. Those tools drop the enable after `in0 RDR` and the enable after each transmit check. The epilogue still enables. Before those drops, a strike during the DMA poll stacked one kernel frame on each byte. The fourth entry hit `NEST_LIMIT` 4.
+
+The same image then passed. `FLOOD` was 6. `DMA_BYTES` stayed 123778. The tick count was 2476585.
 
 `tests/io/personality/image/proof.asm` `task_b` no longer disables around the `ld` instructions between BDOS calls. Those loads share nothing with an ISR. Each BDOS call disables on the way in and the epilogue enables on the way out.
 

@@ -171,6 +171,7 @@ tick_hook:
         ld (pair_done), a
         out (PORT_ARM_PAIR), a
         ret
+
 hook_arm_b:
         ld a, 1
         out (PORT_ARM_B), a
@@ -426,6 +427,7 @@ task_wake:
         ld a, (wake_got + 1)
         cp WAKE_N / 256
         jr z, task_to_c
+
 task_wake_fire:
         ld a, 1
         out (PORT_FIRE_TICK), a
@@ -647,36 +649,47 @@ u32_zero_loop:
 fail_canary_task:
         ld hl, s_canary_task
         jp fail_msg
+
 fail_canary_kernel:
         ld hl, s_canary_kernel
         jp fail_msg
+
 fail_sp:
         ld hl, s_spbad
         jp fail_msg
+
 fail_flag:
         ld hl, s_flag
         jp fail_msg
+
 fail_gap:
         ld hl, s_gap
         jp fail_msg
+
 fail_wake:
         ld hl, s_wakebad
         jp fail_msg
+
 fail_nest:
         ld hl, s_nestbad
         jp fail_msg
+
 fail_tcb:
         ld hl, s_tcb
         jp fail_msg
+
 fail_bbr:
         ld hl, s_bbr
         jp fail_msg
+
 fail_corrupt:
         ld hl, s_corrupt
         jp fail_msg
+
 fail_ovrn:
         ld hl, s_ovrn
         jp fail_msg
+
 fail_spur:
         ld hl, s_spur
         jp fail_msg
@@ -815,7 +828,6 @@ pat_ix:         defw 0
 pat_iy:         defw 0
 
 common_code_end:
-
         SECTION data_canary
         ORG KERNEL_CANARY
 

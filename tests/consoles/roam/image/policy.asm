@@ -58,6 +58,7 @@ sys_start:
         call entry_of
         jp nz, st_no
         jr st_go
+
 st_auto:
         ld a, 4
         ld (sw_index), a
@@ -70,6 +71,7 @@ st_aloop:
         ld hl, sw_index
         inc (hl)
         jr st_aloop
+
 st_go:
         di
         call index_bbr
@@ -128,9 +130,11 @@ st_go:
         ld a, (sw_index)
         inc a
         jp return_a
+
 st_abort:
         ld a, 0xFF
         jp return_a
+
 st_no:
         ld a, 0xFF
         jp return_a
@@ -153,6 +157,7 @@ sp_inc0:
         inc (hl)
         call asm_asci0_interrupt
         jr sp_back
+
 sp_chk1:
         ld a, (cl_depth1)
         or a
@@ -175,6 +180,7 @@ sp_back:
         dec (hl)
         jp z, classify
         ret
+
 sp_dec1:
         ld hl, cl_depth1
         dec (hl)
@@ -196,6 +202,7 @@ classify:
         ld hl, (asci0RxIn)
         ld a, (snap_n0)
         jr cl_go
+
 cl_ld1:
         ld de, (snap_in1)
         ld hl, (asci1RxIn)
@@ -212,6 +219,7 @@ cl_lp:
         call feed
         inc e
         jr cl_lp
+
 cl_fin:
         push hl
         push de
@@ -234,6 +242,7 @@ cf_done0:
         pop de
         pop hl
         ret
+
 cf_1:
         ld hl, (asci1RxIn)
         ld de, (asci1RxOut)
@@ -258,6 +267,7 @@ feed:
         jr nz, fd_h1
         ld hl, sw_hold0
         jr fd_have
+
 fd_h1:
         ld hl, sw_hold1
 fd_have:
@@ -269,9 +279,11 @@ fd_have:
         jr nz, fd_keep
         ld (hl), 1
         ret
+
 fd_keep:
         ld a, (cl_byte)
         jp emit_byte
+
 fd_second:
         ld (hl), 0
         ld a, (cl_byte)
@@ -287,13 +299,16 @@ fd_second:
         jr c, fd_cmd
         cp '9' + 1
         jr c, fd_drop
+
 fd_lit:
         ld a, SW_PREFIX
         call emit_byte
         ld a, (cl_byte)
         jp emit_byte
+
 fd_drop:
         ret
+
 fd_cmd:
         ld b, a
         ld a, (cl_port)
@@ -507,6 +522,7 @@ park_if_waiter:
         ld (wait0), a
         ld hl, (wait_tcb0)
         jr pk_chk
+
 pk1:
         ld a, (wait1)
         or a
@@ -528,6 +544,7 @@ pk_chk:
         xor a
         ld (wait0), a
         jr pk_flag
+
 pk_clr1:
         xor a
         ld (wait1), a
@@ -575,6 +592,7 @@ fl_lp:
         call flush_putc
         pop bc
         djnz fl_lp
+
 fl_flag:
         ld hl, (fl_ptr)
         inc hl
@@ -602,6 +620,7 @@ fl_flag:
         ld a, 1
         ld (asci0_rx_wake), a
         ret
+
 fl_arm1:
         ld (wait_tcb1), de
         ld a, 1
@@ -612,6 +631,7 @@ fl_arm1:
         ld a, 1
         ld (asci1_rx_wake), a
         ret
+
 fl_cout:
         xor a
         ld (hl), a
@@ -645,6 +665,7 @@ fp_go:
 flush_ei:
         ei
         jp fp_go
+
 fp_p1:
         call asm_asci1_putc
         ld a, l
@@ -655,6 +676,7 @@ fp_p1:
 flush_ei1:
         ei
         jp fp_go
+
 fp_cnt:
         ld a, (sw_index)
         or a
@@ -688,6 +710,7 @@ cout_detached:
         ld (hl), a
         xor a
         jp return_a
+
 cd_block:
         inc hl
         ld a, (hl)
@@ -760,6 +783,7 @@ relog_now:
         ld a, l
         cp e
         jr z, rn_defer
+
 rn_q:
         ld hl, q_waiters
         ld b, Q_SLOTS
@@ -776,16 +800,19 @@ rn_qlp:
         ld a, h
         cp d
         jr z, rn_qhit
+
 rn_qn:
         pop hl
         djnz rn_qlp
         jr rn_go
+
 rn_qhit:
         pop hl
 rn_defer:
         ld a, (sw_bbr)
         ld (relog_defer), a
         jp relog_ei
+
 rn_go:
         ld hl, (relog_tcb)
         ld de, TCB_STATE
@@ -890,6 +917,7 @@ bank_index:
         jr c, bi_ok
         or a
         ret
+
 bi_ok:
         sub BBR_A
         srl a

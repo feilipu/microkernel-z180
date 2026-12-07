@@ -211,7 +211,8 @@ defc Q_SLOTS            = 2
 ; Disk queue and serial waiter lists. System-bank RAM, after the
 ; monitor words. The tick maps this bank before the decision walks
 ; them. A client bank does not map them. The ISR does not touch
-; them. It writes the rings and the wake flags, which stay common.
+; them. Ring bytes live in the system bank. The four count bytes and
+; the wake flags stay common. Serve runs after that bank is mapped.
 defc q_count            = SHELL_RAN + 1
 defc q_head             = q_count + 1
 defc q_tail             = q_head + 1

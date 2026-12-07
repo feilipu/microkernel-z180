@@ -64,10 +64,12 @@ prt0_isr:
         push af
         ld a, SRC_PRT
         jr isr_join
+
 asci0_isr:
         push af
         ld a, SRC_ASCI0
         jr isr_join
+
 asci1_isr:
         push af
         ld a, SRC_ASCI1
@@ -104,6 +106,7 @@ task_entry:
         xor a
         ld (gap_arm), a
         jp fail_gap
+
 task_gap_ok:
         ; Still the task bank. A kernel SP here is the N1 bug.
         ld hl, 0
@@ -240,6 +243,7 @@ kmode_pop:
 kmode_ei2:
         ei
         reti
+
 kmode_iff:
         pop af
         reti
@@ -322,6 +326,7 @@ task_resume_ei:
         ; only after task_entry_sp and task_entry_flag.
         ei
         reti
+
 task_resume_iff:
         xor a
         ld (in_kernel), a
@@ -372,6 +377,7 @@ serve_asci0:
         ld a, 1
         ld (asci0_rx_wake), a
         jr serve_asci0
+
 asci0_error:
         ld hl, ovrn0_count
         call inc32
@@ -399,6 +405,7 @@ serve_asci1:
         ld a, 1
         ld (asci1_rx_wake), a
         jr serve_asci1
+
 asci1_error:
         ld hl, ovrn1_count
         call inc32
@@ -417,6 +424,7 @@ inc32_loop:
         jr nz, inc32_done
         inc hl
         djnz inc32_loop
+
 inc32_done:
         pop bc
         pop hl
@@ -435,6 +443,7 @@ add8_carry:
         inc (hl)
         jr nz, add8_done
         djnz add8_carry
+
 add8_done:
         pop bc
         pop hl

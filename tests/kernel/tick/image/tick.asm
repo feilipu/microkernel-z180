@@ -61,10 +61,12 @@ prt0_isr:
         push af
         ld a, SRC_PRT
         jr isr_join
+
 asci0_isr:
         push af
         ld a, SRC_ASCI0
         jr isr_join
+
 asci1_isr:
         push af
         ld a, SRC_ASCI1
@@ -196,6 +198,7 @@ kmode_max_ok:
         ld a, (hl)
         cp NEST_LIMIT
         jp nc, fail_nest
+
 kmode_pop:
         pop iy
         pop ix
@@ -216,6 +219,7 @@ kmode_ei:
         ; Flag-plus-stack before enable (N1).
         ei
         reti
+
 kmode_iff:
         pop af
         reti
@@ -245,6 +249,7 @@ dec_walk:
         push hl
         pop iy
         jr dec_walk
+
 dec_hit:
         call select_next
         ld (pxCurrentTCB), hl
@@ -262,10 +267,12 @@ dec_hit:
         ld hl, idle_runs
         call inc32
         jr dec_counted
+
 dec_user_a:
         ld hl, runs_a
         call inc32
         jr dec_counted
+
 dec_user_b:
         ld hl, runs_b
         call inc32
@@ -332,6 +339,7 @@ serve:
         jp z, serve1
         cp SRC_PRT
         ret nz
+
 serve_prt:
         in0 a, (TCR)
         in0 a, (TMDR0L)
@@ -355,6 +363,7 @@ serve0:
         ld a, 1
         ld (asci0_rx_wake), a
         jr serve0
+
 serve0_err:
         ld hl, ovrn0_count
         call inc32
@@ -380,6 +389,7 @@ serve1:
         ld a, 1
         ld (asci1_rx_wake), a
         jr serve1
+
 serve1_err:
         ld hl, ovrn1_count
         call inc32
@@ -444,6 +454,7 @@ task_resume_ei:
         ; Flag-plus-stack before enable (N1).
         ei
         reti
+
 task_iff0:
         xor a
         ld (in_kernel), a
@@ -526,6 +537,7 @@ inc32_loop:
         jr nz, inc32_done
         inc hl
         djnz inc32_loop
+
 inc32_done:
         pop bc
         pop hl

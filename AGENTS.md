@@ -2,7 +2,9 @@
 
 The product is one preemptive kernel. Reset enters that kernel. The monitor is the highest priority task. Hardware interrupt service stays above it. Boot starts with the monitor ready. The cpm command creates a client task. The rmb command clears that task. The banks command names each bank cold, warm, stopped, or running.
 
-The disk task at priority 2 services the disk queue. Each serial port is a queue. The task bound to a port can take the monitor. The shell handlers stay in the system bank. Common memory keeps the switch, the byte rings, and the wake flags. The ready lists and the queues sit in the system bank.
+The disk task at priority 2 services the disk queue. Each serial port is a queue. The task bound to a port can take the monitor. The shell handlers stay in the system bank. Common memory keeps the switch, the four count bytes, and the wake flags. The ring buffers, the ready lists, and the queues sit in the system bank.
+
+This nucleus has no detach primitive. Compute and disk work continue. A console-blocked task stays parked until a byte arrives or that task is killed. A second `FN_SHELL` while one take is current returns `0xFF`.
 
 `make check` builds this kernel. The monitor is inserted before the first decision. `FN_SHELL` is the take. `FN_RELEASE` returns to the task that took it. Task A is bound to ASCI0 and takes the monitor at its start. Task B is bound to ASCI1.
 

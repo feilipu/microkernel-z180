@@ -92,24 +92,29 @@ disk_pulled:
         cp 34
         jr z, ow_claim
         jr disk_dispatch
+
 ow_close:
         call ow_release
         jr disk_dispatch
+
 ow_erase:
         call ow_other
         jr nz, ow_deny
         call ow_release
         jr disk_dispatch
+
 ow_claim:
         call ow_take
         jr nz, ow_deny
         call disk_dispatch_call
         call ow_drop_if_fail
         jr disk_after
+
 ow_deny:
         ld hl, 0x00FF
         ld (status), hl
         jr disk_after
+
 disk_dispatch:
         call disk_dispatch_call
 disk_after:
@@ -129,6 +134,7 @@ disk_dispatch_call:
         jr z, disk_reg
         ld de, bdos_fcb
         jr disk_rom
+
 disk_reg:
         ld a, (eparam)
         ld e, a
@@ -321,6 +327,7 @@ ow_id:
         cp 16
         jr nc, ow_bad
         jr ow_drv
+
 ow_cur:
         ld a, (bdos_drive)
 ow_drv:
@@ -340,6 +347,7 @@ ow_drv:
         ldir
         scf
         ret
+
 ow_bad:
         or a
         ret
@@ -356,9 +364,11 @@ ow_take:
         ld a, (ow_bbr)
         cp (hl)
         ret z
+
 ow_no:
         or 1
         ret
+
 ow_alloc:
         ld a, d
         or e
@@ -408,6 +418,7 @@ ow_other:
         ret z
         or 1
         ret
+
 ow_none:
         xor a
         ret
@@ -420,6 +431,7 @@ ow_drop_if_fail:
         ld hl, 0
         ld (ow_fresh), hl
         ret
+
 ow_drop:
         ld hl, (ow_fresh)
         ld a, h
@@ -450,6 +462,7 @@ orb_lp:
         xor a
         ld (hl), a
         jr orb_step
+
 orb_back:
         dec hl
 orb_step:
@@ -497,12 +510,14 @@ of_nm:
         pop hl
         or 1
         ret
+
 of_nm_no:
         pop bc
         pop de
 of_pop:
         pop hl
         jr of_next
+
 of_free:
         ld a, d
         or e

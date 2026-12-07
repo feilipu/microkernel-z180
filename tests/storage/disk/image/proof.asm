@@ -423,7 +423,6 @@ frame_pc:       defw 0
 frame_bbr:      defb 0
 
 common_code_end:
-
         SECTION data_canary
         ORG KERNEL_CANARY
 

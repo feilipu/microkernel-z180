@@ -254,7 +254,10 @@ for ln in body:
             flush_n = int(ln[2:])
         except ValueError:
             need(False, f"flush field {ln}")
-need(flush_n is not None and flush_n >= 4, f"F={flush_n}")
+# Four A bytes are already on the wire when the away event is posted.
+# The fourth CONOUT has not stored its count yet, so that byte is not
+# in the detach slot. The flush sends the three that are.
+need(flush_n is not None and flush_n >= 3, f"F={flush_n}")
 if flush_n is not None and 0 <= back_tx <= len(tx):
     need(tx[back_tx:].count(0x41) >= flush_n, f"flushed A {tx[back_tx:].count(0x41)} F={flush_n}")
 

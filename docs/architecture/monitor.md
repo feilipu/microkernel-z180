@@ -26,7 +26,7 @@ The named rollback image is `rom-backups/known-good-romwbw.bin`.
 
 The agent file is `AGENTS.md`. Build and the host check run on the Ubuntu container. Programmer and serial stay on the Mac.
 
-`z88dk-ticks` does not run Z180 DMA0. The host model owns memory and copies on a DMA0 start. `io_out` still returns `-1` for the MMU ports `0x38`, `0x39`, `0x3A`, and `0x3F`. The model is `tests/models/shell-monitor.lua`.
+`z88dk-ticks` moves Z180 DMA0 bytes. The shell model returns `-1` for a DMA register write. It also returns `-1` for the MMU ports `0x38`, `0x39`, `0x3A`, and `0x3F`. The model is `tests/models/shell-monitor.lua`.
 
 Use the existing `rc-screen` session. Do not open a second screen on the FTDI. Do not use `rc-screen --stuff` for raw bytes. Write host-to-board bytes to the PTY slave. Lines from the board end in LF. Take a transcript with `rc-screen --hardcopy`. On macOS, `cat -v` shows the bytes.
 

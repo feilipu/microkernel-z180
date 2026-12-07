@@ -31,8 +31,9 @@ Ctrl-^ digit and Ctrl-^ R typed together relogs whichever bank still
 owns the console, and only then selects the requested bank.
 
 Drop those two enables. The receive loop is entered with interrupts
-already off, and `asci0_tx_check` / `asci1_tx_check` enable again after
-the FIFO is empty and every byte is in the ring.
+already off. The system image then runs tools/tx_nest.py, which drops
+the enable after `asci0_tx_check` and `asci1_tx_check`. A transmit
+burst must not stack a frame per byte.
 """
 
 import pathlib

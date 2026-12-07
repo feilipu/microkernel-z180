@@ -38,17 +38,22 @@
 
 syscall:
         ret
+
 nu_fail:
         ret
+
 com_mode:
         defb 0
 bank_cons:
         defs 7, 0
 badsctr:
         ret
+
 badslct:
         ret
+
 rodisk:
         ret
+
 rofile:
         ret
