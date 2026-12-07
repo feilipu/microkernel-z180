@@ -21,10 +21,10 @@
 -- SOFTWARE.
 --
 -- Host card and console for the SC131 shell.
--- z88dk-ticks moves Z180 DMA0 bytes. This file owns the 1 MB
--- memory. DMA register writes return -1 so ticks copies the bytes.
--- The CPU reads the same table. MMU ports still return -1 so ticks
--- stays in step.
+-- This model owns DMA0. Do not return -1 for those registers.
+-- z88dk-ticks does not run Z180 DMA0. This file owns the 1 MB
+-- memory. A DSTAT start copies inside that table. The CPU reads
+-- the same bytes. MMU ports still return -1 so ticks stays in step.
 
 local CHAR_T = 3520
 
@@ -40,6 +40,14 @@ local CBR = 0
 local CBAR = 0xF0
 local ICR = 0
 local mem = {}
+local dma_seen = {}
+local sar_l, sar_h, sar_b = 0, 0, 0
+local dar_l, dar_h, dar_b = 0, 0, 0
+local bcr_l, bcr_h = 0, 0
+local dmode = 0
+local dstat = 0
+local dmode_bad = 0
+local dma_runs = 0
 local next_prt = nil
 local tx = {}
 local tx1 = {}
@@ -571,8 +579,28 @@ function io_out(port, value, cycles)
         ICR = value
         return -1
     end
-    if (port >= 0xE0 and port <= 0xE7) or port == 0xF0 or port == 0xF1 or port == 0xF2 then
-        return -1
+    if port == 0xE0 then sar_l = value; return 0 end
+    if port == 0xE1 then sar_h = value; return 0 end
+    if port == 0xE2 then sar_b = value; return 0 end
+    if port == 0xE3 then dar_l = value; return 0 end
+    if port == 0xE4 then dar_h = value; return 0 end
+    if port == 0xE5 then dar_b = value; return 0 end
+    if port == 0xE6 then bcr_l = value; return 0 end
+    if port == 0xE7 then bcr_h = value; return 0 end
+    if port == 0xF1 then
+        dmode = value
+        if value ~= 0 then
+            dmode_bad = dmode_bad + 1
+        end
+        return 0
+    end
+    if port == 0xF0 then
+        dstat = value
+        if (value & 0x40) ~= 0 then
+            dma_copy()
+            dstat = value & (~0x40)
+        end
+        return 0
     end
     if port == 0xF3 then
         IL = value
@@ -739,8 +767,11 @@ function io_in(port, cycles)
     if port == 0xCC or port == 0xCD then
         return 0
     end
-    if (port >= 0xE0 and port <= 0xE7) or port == 0xF0 or port == 0xF1 or port == 0xF2 then
-        return nil
+    if port == 0xF0 then
+        return dstat & 255
+    end
+    if port == 0xF1 then
+        return dmode & 255
     end
     if port == 0xCA then
         return 0
@@ -900,6 +931,32 @@ function memory_read(addr, typ, cycles)
         p = phys_of(addr)
     end
     return mem[p & 1048575] or 0
+end
+
+function dma_copy()
+    local sar = ((sar_b & 15) * 65536) + (sar_h * 256) + sar_l
+    local dar = ((dar_b & 15) * 65536) + (dar_h * 256) + dar_l
+    local n = (bcr_h * 256) + bcr_l
+    if n == 0 then
+        n = 65536
+    end
+    dma_runs = dma_runs + 1
+    if (dmode & 2) ~= 0 then
+        dmode_bad = dmode_bad + 1
+    end
+    local sar0 = sar
+    local dar0 = dar
+    local b0 = mem[sar] or 0
+    for _ = 1, n do
+        mem[dar] = mem[sar] or 0
+        sar = (sar + 1) & 1048575
+        dar = (dar + 1) & 1048575
+    end
+    if n == 89 or not dma_seen[n] then
+        dma_seen[n] = true
+        io.stderr:write(string.format(
+            "DMA0 CYCLE %d SAR %05X DAR %05X B0 %02X\n", n, sar0, dar0, b0))
+    end
 end
 
 function interrupt(cycles)

@@ -24,7 +24,7 @@
 # The default target is the preemptive kernel. The shell is a task in it.
 #
 # Targets:
-#   make / make check     ten nucleus host proofs, in manifest order
+#   make / make check     DMA0 probe, then eleven nucleus host proofs
 #   make -C src/monitor   write build/images/monitor/monitor.bin
 #   make monitor-check    build the shell and run its host check
 #   make check-<case>     run one nucleus proof case
@@ -43,13 +43,16 @@ export BUILD_ROOT PROOF_ROOT
 include $(HERE)tests/cases.mk
 
 .PHONY: all check $(addprefix check-,$(CASES)) $(addprefix image-,$(CASES)) \
-	rom rom-check monitor-check verify clean list
+	check-dma-probe rom rom-check monitor-check verify clean list
 
 all: check
 
 check: check-consoles-roam
 
-check-boot-smoke:
+check-dma-probe:
+	$(MAKE) -C $(HERE)tests/host/dma-probe check
+
+check-boot-smoke: check-dma-probe
 	$(MAKE) -C $(HERE)$(CASE_DIR_boot-smoke) check
 
 check-boot-loader: check-boot-smoke
