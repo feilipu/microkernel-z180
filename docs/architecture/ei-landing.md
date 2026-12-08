@@ -100,7 +100,7 @@ Non-critical, left enabled once the flag and the stack match:
 | shipped-system syscall | `jp` to `entry_syscall`, then `ei`, fall into `svc_dispatch`. | Kmode at the first instruction of dispatch. | The `jp` is the transfer. It is not a filler. |
 | Later-image epilogues (io-console, io-personality, storage-disk, the shipped system, and kernel-tick) | `out (PORT_HOLD)` / `ei` / `ret` or `ei` / `reti`. IFF-off frames skip the `ei`. | Return-unwind. The hold covers the host sampling `reti`. | Unchanged. |
 | Install and `wboot_ei` | `wboot` begins with `di`. It switches SP, sets `in_kernel`, captures the bank, then `ei` / `call dma_copy`. Install sets `in_kernel` on the kernel stack before its `ei`. | Kmode. It must not save a task SP. | The DI window covers the stack switch. The filler `jr` sites are gone. |
-| Idle `ei` / `halt` in the four proof images | End of the idle commit. `halt` is the next instruction. | The interrupt that ends this halt. | Unchanged. |
+| Idle `ei` / `halt` | End of the idle commit. `halt` is the next instruction. | The interrupt that ends this halt. | Unchanged. |
 | `src/cpm/tasks.asm` `inc_word`, `load_word` | Return-unwind `ei` / `ret` after both byte operations. | The caller's next instruction. The word is whole. | Longer than `ei` before the last store, by that store. The host would tear it. No `PORT_HOLD`. |
 | `putc` immediate TX and TIE arm | `di`, the `out`, `ei` / `ret`. | Return-unwind after the `out` has retired. | Longer than `ei` before the `out`, by that `out`. The host would double-transmit or lose the TIE bit. |
 | `putc` buffer publish | No `di`. The byte and `TxIn` are stored, then `inc (hl)` on the count. | A strike before the `inc` still sees the old count, so it does not send the new slot. A strike after the `inc` sends the byte that is already there. | The old `di` / `inc` / `ei` / store-the-byte order is gone. That order published the count before the byte. |
@@ -126,9 +126,8 @@ is 22 bytes on top of the return address. One frame is 24 bytes. The
 kernel stack is 128 bytes at `STACK_TOP` `0xFFDE`. The canary is the byte
 under it. Five frames are 120 bytes.
 
-The kernel-interrupt stage and the shipped nucleus compare with 5.
+The nucleus compares with `NEST_LIMIT` 5.
 Depth 5 takes `fail_nest` and does not enable.
-The frozen proof images compare with `NEST_LIMIT` 4, so depth 4 fails.
 A 10000-deep nest stops in `fail_nest`.
 It does not wrap.
 

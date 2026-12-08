@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 860" width="1180" height="860" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 780" width="1180" height="780" role="img" aria-labelledby="title desc">
   <title id="title">Boot path</title>
-  <desc id="desc">Sector 0 is src/boot/bootrom.asm. A valid header continues at physical 0x1000. The loader is a host proof of the bounce copy. The system image installs the banks and jumps to nu_decision.</desc>
-  <rect width="1180" height="860" fill="#f6f3ee"/>
+  <desc id="desc">Sector 0 is src/boot/bootrom.asm. The plan payload at physical 0x1000 copies the kernel to common RAM and the shell page to physical 0xF0000. proof_main installs only the shell bank at BBR 0xF0 and jumps to nu_decision.</desc>
+  <rect width="1180" height="780" fill="#f6f3ee"/>
   <text x="28" y="36" font-family="sans-serif" font-size="22" font-weight="700" fill="#1c2833">Boot path</text>
-  <text x="28" y="60" font-family="sans-serif" font-size="15" fill="#34495e">Sector 0, then the plan payload. The loader below is a host proof.</text>
+  <text x="28" y="60" font-family="sans-serif" font-size="15" fill="#34495e">Sector 0, then the plan payload at physical 0x1000. Clients stay empty until cpm.</text>
 
   <rect x="24" y="84" width="1132" height="150" rx="12" fill="#e7f0f8" stroke="#1f4e79" stroke-width="2"/>
   <text x="40" y="112" font-family="sans-serif" font-size="16" font-weight="700" fill="#1f4e79">1. Socket flash · src/boot/bootrom.asm · sector 0</text>
@@ -15,29 +15,24 @@
 
   <polygon points="574,244 606,244 590,268" fill="#1f4e79"/>
 
-  <rect x="24" y="276" width="1132" height="150" rx="12" fill="#e7f6f1" stroke="#0f6e56" stroke-width="2"/>
-  <text x="40" y="304" font-family="sans-serif" font-size="16" font-weight="700" fill="#0f6e56">2. Loader · src/boot/loader.asm · copy, then commit BBR</text>
-  <text x="40" y="332" font-family="sans-serif" font-size="15" fill="#1c2833">Flash at physical 0 and the system bank at physical 0x80000 are never in the window together.</text>
-  <text x="40" y="356" font-family="sans-serif" font-size="15" fill="#1c2833">The copier lives in Common Area 1. Each chunk uses the bounce buffer there.</text>
-  <text x="40" y="380" font-family="sans-serif" font-size="15" fill="#1c2833">After both checksum pairs match, bbr_commit writes BBR = 0x80.</text>
-  <text x="40" y="404" font-family="sans-serif" font-size="15" fill="#1c2833">The next jump is the RAM copy. Page zero is the z88dk Z180 template.</text>
+  <rect x="24" y="276" width="1132" height="168" rx="12" fill="#e7f6f1" stroke="#0f6e56" stroke-width="2"/>
+  <text x="40" y="304" font-family="sans-serif" font-size="16" font-weight="700" fill="#0f6e56">2. Plan payload · src/boot/planload.asm · physical 0x1000</text>
+  <text x="40" y="332" font-family="sans-serif" font-size="15" fill="#1c2833">Write CBAR 0xF0, CBR 0xF0, and BBR 0. This step does not write BBR 0x80.</text>
+  <text x="40" y="356" font-family="sans-serif" font-size="15" fill="#1c2833">DMA 0x1000 bytes from physical 0x0F000 to physical 0xFF000. That is the kernel.</text>
+  <text x="40" y="380" font-family="sans-serif" font-size="15" fill="#1c2833">DMA 0xF000 bytes from physical 0x10000 to physical 0xF0000. That is the shell page.</text>
+  <text x="40" y="404" font-family="sans-serif" font-size="15" fill="#1c2833">The length stops at 0xFEFFF. Set I, IL, and interrupt mode 2. Jump to proof_main.</text>
+  <text x="40" y="428" font-family="sans-serif" font-size="15" fill="#1c2833">proof_main is the entry label. The packer fills its address.</text>
 
-  <polygon points="574,436 606,436 590,460" fill="#0f6e56"/>
+  <polygon points="574,454 606,454 590,478" fill="#0f6e56"/>
 
-  <rect x="24" y="468" width="1132" height="168" rx="12" fill="#f5eef8" stroke="#6c3483" stroke-width="2"/>
-  <text x="40" y="496" font-family="sans-serif" font-size="16" font-weight="700" fill="#6c3483">3. System reset · src/kernel/system.asm · then proof_main</text>
-  <text x="40" y="524" font-family="sans-serif" font-size="15" fill="#1c2833">Disable interrupts. Relocate internal I/O to 0xC0.</text>
-  <text x="40" y="548" font-family="sans-serif" font-size="15" fill="#1c2833">Write CBAR = 0xF0, BBR = 0, CBR = 0xF0. Load the kernel stack.</text>
-  <text x="40" y="572" font-family="sans-serif" font-size="15" fill="#1c2833">Set I = 0xFF and IL = 0xE0. Select interrupt mode 2. Jump to proof_main.</text>
-  <text x="40" y="596" font-family="sans-serif" font-size="15" fill="#1c2833">Store the kernel canary. Map the system bank. Set in_kernel. Start ASCI0, ASCI1, and PRT0.</text>
-  <text x="40" y="620" font-family="sans-serif" font-size="15" fill="#1c2833">Enable interrupts only after the kernel stack and in_kernel are set.</text>
-
-  <polygon points="574,646 606,646 590,670" fill="#6c3483"/>
-
-  <rect x="24" y="678" width="1132" height="156" rx="12" fill="#fff6e8" stroke="#b9770e" stroke-width="2"/>
-  <text x="40" y="706" font-family="sans-serif" font-size="16" font-weight="700" fill="#9a6408">4. Install banks · end of boot is jp nu_decision</text>
-  <text x="40" y="734" font-family="sans-serif" font-size="15" fill="#1c2833">install_bank cycle-steal copies logical 0x0000–0xEFFF into BBR 0x80, 0x90, 0xA0, 0xB0, and 0xC0.</text>
-  <text x="40" y="758" font-family="sans-serif" font-size="15" fill="#1c2833">plant_page0 writes the CP/M page into banks A, B, and C. Address 0x0066 stays in the FCB.</text>
-  <text x="40" y="782" font-family="sans-serif" font-size="15" fill="#1c2833">Four ready lists. Five threads: disk at priority 2, tasks A B C at 1, idle at 0.</text>
-  <text x="40" y="806" font-family="sans-serif" font-size="15" fill="#1c2833">jp nu_decision runs the first thread. That decision is the end of boot.</text>
+  <rect x="24" y="486" width="1132" height="260" rx="12" fill="#fff6e8" stroke="#b9770e" stroke-width="2"/>
+  <text x="40" y="514" font-family="sans-serif" font-size="16" font-weight="700" fill="#9a6408">3. proof_main · install the shell bank · jp nu_decision</text>
+  <text x="40" y="542" font-family="sans-serif" font-size="15" fill="#1c2833">Store the kernel canary. Start PRT0 at reload 7199. Set in_kernel.</text>
+  <text x="40" y="566" font-family="sans-serif" font-size="15" fill="#1c2833">install_bank copies logical 0x0000–0xEFFF from bank 0 into BBR 0xF0 only.</text>
+  <text x="40" y="590" font-family="sans-serif" font-size="15" fill="#1c2833">Map 0xF0. Clear KDATA through 0x0400. Start ASCI0 and ASCI1 at 115200 8N2.</text>
+  <text x="40" y="614" font-family="sans-serif" font-size="15" fill="#1c2833">Plant JP at 0 to shell_trap. Do not write at 0x0066.</text>
+  <text x="40" y="638" font-family="sans-serif" font-size="15" fill="#1c2833">Frame the disk thread and idle in the shell bank. shell_bind frames the shell and binds ASCI0.</text>
+  <text x="40" y="662" font-family="sans-serif" font-size="15" fill="#1c2833">Banks 0x80 through 0xE0 stay empty until cpm.</text>
+  <text x="40" y="686" font-family="sans-serif" font-size="15" fill="#1c2833">jp nu_decision runs the first thread. That decision is the end of boot.</text>
+  <text x="40" y="720" font-family="sans-serif" font-size="15" fill="#1c2833">0x80 is CP/M bank 1. The ready lists are in the shell bank at 0x0200.</text>
 </svg>

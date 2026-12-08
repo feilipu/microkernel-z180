@@ -405,6 +405,15 @@ sdr4:
 ; SDSC is refused; the capacity comes from a version-2 CSD.
 ; Call. Shell boot. Return. Carry set on an SDHC card. Clobber. AF, BC, HL.
 sd_init:
+        IF PRODUCT
+        call card_owner
+        jr z, sdi_body
+        ld a, OP_INIT
+        jp sh_submit
+sdi_body:
+        xor a
+        ld (disk_mounted), a
+        ENDIF
         call fsi_flush
         xor a
         ld (card_ok), a
@@ -513,6 +522,13 @@ sdi_fail:
 ; sd_capacity. Read capacity. CMD9 + CMD10, C_SIZE from CSD bits 5-0 of
 ; byte 7. Call. Initialised. Return. totsec/fatsz staged. Clobber. AF, HL.
 sd_capacity:
+        IF PRODUCT
+        call card_owner
+        jr z, sdc_own
+        ld a, OP_CAP
+        jp sh_submit
+sdc_own:
+        ENDIF
         call sd_cs_on
         call sd_arg0
         ld b, 9
@@ -577,6 +593,13 @@ disk_show:
         call put_bytes
         ld hl, s_bytes
         call put_str
+        IF PRODUCT
+        call ensure_vol
+        ld hl, s_fmt
+        jr c, dsh_p
+        ld hl, s_nofat
+        jr dsh_p
+        ENDIF
         call disk_fs
         ld hl, s_fmt
         jr c, dsh_p
@@ -1006,6 +1029,20 @@ vm_keep:
 ; when vol_ok is already set. The first mount calls sd_init. HL stays.
 ; Call. Shell. Return. Carry set on a mount. Clobber. AF, BC, DE.
 ensure_vol:
+        IF PRODUCT
+        push hl
+        ld a, (vol_ok)
+        or a
+        jp nz, ev_yes
+        ld a, OP_MOUNT
+        call sh_submit
+        jp nc, ev_fail
+        ld a, (_cpm_fat_vol+1)
+        ld (vol_csize), a
+        ld a, 1
+        ld (vol_ok), a
+        jp ev_yes
+        ENDIF
         push hl
         ld a, (vol_ok)
         or a
@@ -1221,6 +1258,13 @@ dg_next:
 ; Call. lba set. Return. Carry set when the sector is stored.
 ; Carry clear when the card refuses. Clobber. AF, BC, DE, HL.
 sd_read:
+        IF PRODUCT
+        call card_owner
+        jr z, sdr_own
+        ld a, OP_READ
+        jp sh_submit
+sdr_own:
+        ENDIF
         ld a, LED_SLOW
         call led_enter
         ld hl, cmd_arg
@@ -1296,6 +1340,13 @@ sdr_x:
 ; Return. Carry set when the card accepts the sector.
 ; Carry clear when the card refuses. Clobber. AF, BC, DE, HL.
 sd_write:
+        IF PRODUCT
+        call card_owner
+        jr z, sdw_body
+        ld a, OP_WRITE
+        jp sh_submit
+sdw_body:
+        ENDIF
         ld a, LED_FAST
         call led_enter
         ld hl, cmd_arg

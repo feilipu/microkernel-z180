@@ -355,6 +355,9 @@ st_user:
         jp syscall
 
 st_shell:
+        xor a
+        ld (in_kernel), a
+        ld (nest_depth), a
         ld a, (disk_hold)
         ld b, a
         xor a
@@ -1224,14 +1227,14 @@ do_halt:
         jp mon_done
 
 ; do_banks. banks command. Lists banks 1-7.
-; cold has no task. warm has a saved stack. stopped has a task and
-; no stack. running is the bank cpm entered and has not left.
+; cold has no task. warm is ready and is not the current task.
+; stopped is blocked. running is the current task.
 ; A saved tree also prints its directory.
 do_banks:
         IF PRODUCT
         ld b, 1
-; dbk_l. One row from FN_LOOK. 0xFF is cold, ready is running,
-; blocked is stopped. The directory stays in the bank.
+; dbk_l. One row from FN_LOOK. 0xFF is cold. Blocked is stopped.
+; Ready and current is running. Ready and not current is warm.
 dbk_l:
         ld a, b
         add a, '0'
@@ -1248,10 +1251,27 @@ dbk_l:
         cp 0xFF
         ld hl, s_cold
         jr z, dbk_p
+        cp STATE_BLOCKED
+        ld hl, s_stop
+        jr z, dbk_p
+        push bc
+        ld a, b
+        dec a
+        ld e, a
+        ld d, 0
+        ld hl, cl_tcb_tab
+        add hl, de
+        add hl, de
+        ld e, (hl)
+        inc hl
+        ld d, (hl)
+        ld hl, (pxCurrentTCB)
         or a
+        sbc hl, de
+        pop bc
         ld hl, s_run
         jr z, dbk_p
-        ld hl, s_stop
+        ld hl, s_stwarm
 dbk_p:
         call put_str
         push bc
@@ -1421,15 +1441,17 @@ do_b0:
 db0_p:
         jp put_str
 
-; A = LED_SLOW or LED_FAST. Depth 0 selects the mode and flips the lamp
-; at once. A nested call only counts, so a write command stays fast
-; while it reads a sector. Call. Shell, BBR 0. Return. Mode armed.
-; Clobber. AF.
+; led_enter. A holds LED_SLOW or LED_FAST. Depth 0 saves the steady
+; lamp and selects the rate. A nested call only counts, so a write
+; command stays fast while it reads a sector.
+; Call. Shell bank mapped. Return. Mode armed. Clobber. AF.
 led_enter:
         push af
         ld a, (led_depth)
         or a
         jr nz, le_nest
+        ld a, (led_mode)
+        ld (led_idle), a
         pop af
         ld (led_mode), a
         ld a, 1
@@ -1448,8 +1470,9 @@ le_nest:
         pop af
         ret
 
-; Drop one LED nest. Depth 0 forces the shell lamp on.
-; Call. Shell. Return. Depth updated. Clobber. AF.
+; led_leave. Drop one LED nest. Depth 0 restores the lamp the console
+; left: shell on, guest off. Call. Shell bank mapped.
+; Return. Depth updated. Clobber. AF.
 led_leave:
         ld a, (led_depth)
         or a
@@ -1457,8 +1480,12 @@ led_leave:
         dec a
         ld (led_depth), a
         ret nz
-        xor a
+        ld a, (led_idle)
         ld (led_mode), a
+        or a
+        jr z, ll_on
+        ld a, LED_BIT
+ll_on:
         ld (led_image), a
         out (LED_PORT), a
         ret
@@ -1474,6 +1501,9 @@ do_rmb:
         ld e, a
         ld d, 0
         ld hl, bank_lock
+        add hl, de
+        ld (hl), 0
+        ld hl, cpm_have
         add hl, de
         ld (hl), 0
         ld a, (bank_run)
@@ -2699,6 +2729,11 @@ cpm_mark:
         ld hl, cpm_have
         add hl, de
         ld (hl), 1
+        IF PRODUCT
+        ld hl, bank_lock
+        add hl, de
+        ld (hl), 1
+        ENDIF
         ret
 
 ; cpm_snap. Copy the working directory into bd_rec.
@@ -3009,7 +3044,12 @@ do_format:
         jp nc, fmt_gate
         ld a, LED_FAST
         call led_enter
+        IF PRODUCT
+        ld a, OP_FORMAT
+        call sh_submit
+        ELSE
         call format_go
+        ENDIF
         jp nc, fmt_nd
         ld hl, s_fmt
         jp put_str
@@ -4602,6 +4642,10 @@ do_rm:
         ld a, (dirent+11)
         and 0x11
         jp nz, cp_deny
+        IF PRODUCT
+        call claim_take
+        jp nc, cp_deny
+        ENDIF
         ld hl, file_clus
         call ent_clus
         ld a, 0xE5
@@ -4654,6 +4698,10 @@ do_cp:
         call cp_walk
         jp nc, cp_miss
         call cp_keep
+        IF PRODUCT
+        call claim_take
+        jp nc, cp_deny
+        ENDIF
         call cp_idsame
         jp z, cp_ok
         ld hl, mk_dc
@@ -4689,6 +4737,10 @@ do_mv:
         ld a, (dirent+11)
         and 0x10
         jp nz, cp_deny
+        IF PRODUCT
+        call claim_take
+        jp nc, cp_deny
+        ENDIF
         ld a, (dirent+11)
         ld (mk_letter), a
         ld hl, file_clus
@@ -4709,6 +4761,10 @@ do_mv:
         call cp_walk
         jp nc, cp_miss
         call cp_keep
+        IF PRODUCT
+        call claim_take
+        jp nc, cp_deny
+        ENDIF
         call cp_idsame
         jp z, cp_ok
         call dir_find
@@ -5222,6 +5278,9 @@ cpd_a:
         jp cp_disk
 
 cp_miss:
+        IF PRODUCT
+        call claim_all_drop
+        ENDIF
         or a
         jr nz, cp_ok
         call path_restore
@@ -5229,21 +5288,33 @@ cp_miss:
         jp put_str
 
 cp_deny:
+        IF PRODUCT
+        call claim_all_drop
+        ENDIF
         call path_restore
         ld hl, s_denied
         jp put_str
 
 mv_exist:
+        IF PRODUCT
+        call claim_all_drop
+        ENDIF
         call path_restore
         ld hl, s_exists
         jp put_str
 
 cp_disk:
+        IF PRODUCT
+        call claim_all_drop
+        ENDIF
         call path_restore
         ld hl, s_nodisk
         jp put_str
 
 cp_ok:
+        IF PRODUCT
+        call claim_all_drop
+        ENDIF
         jp path_restore
 
 ; dw_copy. Copy four bytes. HL is the destination. DE is the source.
@@ -5387,8 +5458,8 @@ ccp_warm:
         IF PRODUCT
 ; ccp_client. Start one kernel client. cpm_bank is 1 through 7.
 ; Client 0 is bank 1. A second start prints busy. The shell stays
-; in the command loop. The client runs while this task is blocked
-; on its own port.
+; in the command loop. The client runs with no serial port. Output
+; is kept until a port arrives. Input waits for that port.
 ; Call. cpm_bank set. Return. Started, or after busy.
 ccp_client:
         ld a, (cpm_bank)
@@ -5428,59 +5499,37 @@ sh_dunlock:
         ret
 
 go_rm:
-        call sh_dlock
-        call do_rm
-        jp sh_dunlock
+        jp do_rm
 
 go_cp:
-        call sh_dlock
-        call do_cp
-        jp sh_dunlock
+        jp do_cp
 
 go_mv:
-        call sh_dlock
-        call do_mv
-        jp sh_dunlock
+        jp do_mv
 
 go_disk:
-        call sh_dlock
-        call do_disk
-        jp sh_dunlock
+        jp do_disk
 
 go_cd:
-        call sh_dlock
-        call do_cd
-        jp sh_dunlock
+        jp do_cd
 
 go_pwd:
-        call sh_dlock
-        call do_pwd
-        jp sh_dunlock
+        jp do_pwd
 
 go_ls:
-        call sh_dlock
-        call do_ls
-        jp sh_dunlock
+        jp do_ls
 
 go_cpm:
-        call sh_dlock
-        call do_cpm
-        jp sh_dunlock
+        jp do_cpm
 
 go_format:
-        call sh_dlock
-        call do_format
-        jp sh_dunlock
+        jp do_format
 
 go_mkcpm:
-        call sh_dlock
-        call do_mkcpm
-        jp sh_dunlock
+        jp do_mkcpm
 
 go_xget:
-        call sh_dlock
-        call do_xget
-        jp sh_dunlock
+        jp do_xget
 
 s_shellp:
         defm "shell ", 0
@@ -5813,20 +5862,22 @@ mon_break:
         ENDIF
 
 ; led_hold. Shell lamp. Steady on. Bit 2 clear is on (active low).
-; Call. Common mapped. Return. Lamp on. Clobber. AF.
+; Call. Shell bank mapped. Return. Lamp on. Clobber. AF.
 led_hold:
         xor a
         ld (led_mode), a
+        ld (led_idle), a
         ld (led_depth), a
         ld (led_image), a
         out (LED_PORT), a
         ret
 
-; led_bank. Guest lamp. Steady off until the shell prompt.
-; Call. Common mapped. Return. Lamp off. Clobber. AF.
+; led_bank. Guest lamp. Steady off until the console returns to the shell.
+; Call. Shell bank mapped. Return. Lamp off. Clobber. AF.
 led_bank:
         xor a
         ld (led_depth), a
+        ld (led_idle), a
         ld a, LED_BANK
         ld (led_mode), a
         ld a, LED_BIT
@@ -5849,10 +5900,23 @@ prt0_isr:
         in0 a, (TMDR0L)
         ld hl, tick_count
         inc (hl)
-        jr nz, led_svc
+        jr nz, tick_led
         inc hl
         inc (hl)
-; led_svc. Apply led_mode to port 0x0E bit 2.
+tick_led:
+        call led_apply
+; prt_out. Tick exit. Common ISR return.
+prt_out:
+        pop hl
+        pop af
+        ei
+        reti
+
+; led_apply. Drive port 0x0E bit 2 from led_mode. HOLD forces the lamp
+; on. BANK forces it off. SLOW toggles every 32 ticks. FAST toggles
+; every 8 ticks. Call. Shell bank mapped. Return. Port updated.
+; Clobber. AF, HL.
+led_apply:
 led_svc:
         ld a, (led_mode)
         or a
@@ -5871,7 +5935,7 @@ led_svc:
 led_fast:
         and 7
 led_edge:
-        jr nz, prt_out
+        ret nz
         ld a, (led_image)
         xor LED_BIT
         jr led_store
@@ -5885,12 +5949,7 @@ led_off:
 led_store:
         ld (led_image), a
         out (LED_PORT), a
-; prt_out. Tick exit. Common ISR return.
-prt_out:
-        pop hl
-        pop af
-        ei
-        reti
+        ret
 
 ; asci0_isr. One received byte. A rotation key steps the warm ring.
 ; Any other byte goes to the shell router. Call. Hardware interrupt.
@@ -6017,6 +6076,7 @@ vol_nfats:      defb 0
 fatbase:        defs 4
 rootlba:        defs 4
 led_mode:       defb 0
+led_idle:       defb 0
 led_image:      defb 0
 led_div:        defb 0
 led_depth:      defb 0

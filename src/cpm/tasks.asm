@@ -1534,6 +1534,7 @@ client_exit:
         push hl
         pop ix
         call detach_chains
+        call mark_blocked
         ei
         ld a, (SHELL_WAIT)
         or a
@@ -1734,11 +1735,17 @@ sys_clear:
         add hl, de
         ld (hl), 0
         call client_tcb
+        push hl
+        ld de, TCB_BBR
+        add hl, de
+        ld a, (hl)
+        di
+        call reap_add
+        pop hl
         call port_clear_hl
         push hl
         pop ix
         push hl
-        di
         call detach_chains
         pop hl
         ld de, TCB_STATE
@@ -1853,14 +1860,147 @@ pch_wake:
 conin_gate:
         call port_owned
         jp z, sys_conin
-        jr gate_block
+        jp gate_block
 
-; conout_gate. Product FN_CONOUT. Same ownership rule as conin_gate.
-; A refused caller does not queue the byte. Call. Shell bank mapped.
-; Return. Never.
+; conout_gate. Product FN_CONOUT. A caller that owns svc_port queues
+; the byte. Any other caller stores it and stays ready. Compute and
+; disk work continue with no serial port attached. Call. Shell bank
+; mapped. Return. Never.
 conout_gate:
         call port_owned
         jp z, sys_conout
+        call cout_save
+        xor a
+        jp return_a
+
+; cout_save. Keep one output byte for the current task. Sixteen bytes
+; fit. A full slot drops the new byte. The shell is slot 0. Clients
+; are slots 1 to 7. Call. Shell bank mapped. svc_arg holds the byte.
+; Return. Stored or dropped. Clobber. AF, BC, DE, HL.
+cout_save:
+        ld hl, (pxCurrentTCB)
+        call pt_slot
+        cp 8
+        ret nc
+        ld e, a
+        ld d, 0
+        ld hl, cout_n
+        add hl, de
+        ld a, (hl)
+        cp 16
+        ret nc
+        ld c, a
+        inc (hl)
+        ld a, e
+        add a, a
+        add a, a
+        add a, a
+        add a, a
+        add a, c
+        ld e, a
+        ld d, 0
+        ld hl, cout_buf
+        add hl, de
+        ld a, (svc_arg)
+        ld (hl), a
+        ret
+
+; cout_flush. Send the bytes stored for the TCB in HL on the port
+; that now names it. A full transmitter leaves the rest stored.
+; Call. HL holds the new owner. Shell bank mapped. Return. HL kept.
+; Clobber. AF, BC, DE.
+cout_flush:
+        push hl
+        call pt_slot
+        pop hl
+        cp 8
+        ret nc
+        ld c, a
+        push hl
+        ld de, (PORT_TASK0)
+        or a
+        sbc hl, de
+        pop hl
+        ld b, 0
+        jr z, cf_go
+        push hl
+        ld de, (PORT_TASK1)
+        or a
+        sbc hl, de
+        pop hl
+        ret nz
+        ld b, 1
+cf_go:
+        push hl
+        ld hl, cout_n
+        ld e, c
+        ld d, 0
+        add hl, de
+        ld a, (hl)
+        or a
+        jr z, cf_out
+        push hl
+        ld e, a
+cf_byte:
+        push bc
+        push de
+        push hl
+        ld a, c
+        add a, a
+        add a, a
+        add a, a
+        add a, a
+        ld e, a
+        ld d, 0
+        ld hl, cout_buf
+        add hl, de
+        ld a, (hl)
+        ld l, a
+        ld a, b
+        or a
+        jr nz, cf_p1
+        call asm_asci0_putc
+        jr cf_did
+cf_p1:
+        call asm_asci1_putc
+cf_did:
+        ld a, l
+        pop hl
+        pop de
+        pop bc
+        or a
+        jr nz, cf_left
+        push hl
+        push de
+        push bc
+        ld a, c
+        add a, a
+        add a, a
+        add a, a
+        add a, a
+        ld e, a
+        ld d, 0
+        ld hl, cout_buf
+        add hl, de
+        ld d, h
+        ld e, l
+        inc hl
+        ld bc, 15
+        ldir
+        pop bc
+        pop de
+        pop hl
+        dec e
+        jr nz, cf_byte
+        pop hl
+        ld (hl), 0
+        jr cf_out
+cf_left:
+        pop hl
+        ld (hl), e
+cf_out:
+        pop hl
+        ret
 
 gate_block:
         call mark_blocked
@@ -2325,13 +2465,17 @@ pid_yes:
         ret
 
 ; port_wake_new. Ready a task that just gained a port.
-; A disk waiter stays blocked. A task already on a console chain
-; stays there for wake_consoles or wake_tx. Any other blocked task
-; resumes with A = 0. FN_PWAIT ignores that byte and looks up the
-; port again. A raw FN_CONIN that blocked in conin_gate returns
-; that 0 once. Call. HL holds the new owner. Shell bank mapped.
-; Return. Woken, or left as it was. Clobber. AF, BC, DE, HL, IX.
+; Stored console output goes out first. A disk waiter stays blocked.
+; A task already on a console chain stays there for wake_consoles
+; or wake_tx. Any other blocked task resumes with A = 0. FN_PWAIT
+; ignores that byte and looks up the port again. A raw FN_CONIN that
+; blocked in conin_gate returns that 0 once. Call. HL holds the new
+; owner. Shell bank mapped. Return. Woken, or left as it was.
+; Clobber. AF, BC, DE, HL, IX.
 port_wake_new:
+        push hl
+        call cout_flush
+        pop hl
         call port_is_disk
         ret z
         push hl
@@ -2462,6 +2606,12 @@ sys_pwait:
 pw_have:
         xor a
         jp return_a
+
+; cout_n. Stored output count for the shell and the seven clients.
+; Slot 0 is the shell. Slots 1 to 7 are the clients. Sixteen bytes
+; each, in cout_buf. A full slot drops the next byte.
+cout_n:         defs 8, 0
+cout_buf:       defs 128, 0
 
         ELSE
 shell_task:
@@ -3102,9 +3252,9 @@ report:
 
 ; puts. Print a zero-terminated string to the host port. Linked for the
 ; proof stop path (nu_fail); the passing run never calls it. This copy
-; lives in the bank window (identical in every bank) so common keeps its
-; byte for sh_bits. Call. HL holds the string. Return. Z, HL past the
-; terminator. Clobber. AF.
+; is in the shell bank. A product client bank does not hold it, so
+; nu_fail maps the shell bank before the call. Call. HL holds the string.
+; Return. Z, HL past the terminator. Clobber. AF.
 puts:
         ld a, (hl)
         or a
@@ -3295,6 +3445,7 @@ s_map16:        defm " MAP16="
                 defb 0
 s_pass:         defb 'P','A','S','S',10,0
 
+        IF !PRODUCT
 ; Hand-assembled COM. Spawn copies these bytes to 0x0100, so every
 ; address inside the image is 0x0100 plus the displacement from com_image.
 defc COM_MSG         = 0x0100 + com_msg - com_image
@@ -3380,3 +3531,4 @@ com_line:
         defb 8, 0
         defs 8, 0
 com_end:
+        ENDIF

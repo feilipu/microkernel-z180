@@ -484,8 +484,9 @@ install_bank:
 
         SECTION code_common
 
-; A = bank. RST slots return through rst_land. The default FCB is
-; 36 bytes at 0x005C. Address 0x0066 is inside that block.
+; A = bank. Proof RST slots return through rst_land. Product RST slots
+; return through rst_idle in this section. The default FCB is 36 bytes
+; at 0x005C. Address 0x0066 is inside that block.
 ; NMI is not handled. The image does not write there.
 ; The default DMA buffer begins at 0x0080.
 ; plant_page0. Plant a CP/M page zero. Writes the warm jump and the BDOS
@@ -495,6 +496,12 @@ install_bank:
 ; Address 0x0035 holds the CCP stack. Other images warm-boot through
 ; bios_wboot. The caller's BBR is restored before the return.
 ; Call. A holds the bank BBR. Return. Planted. Clobber. AF, BC, DE, HL.
+        IF PRODUCT
+; rst_idle. Client RST. The slot is planted in the client bank. This
+; return is common, so the fetch does not need shell-bank code.
+rst_idle:
+        ret
+        ENDIF
 plant_page0:
         ld b, a
         in0 a, (BBR)
@@ -521,13 +528,20 @@ plant_page0:
         ld (0x0006), hl
         ld hl, 0x0008
         ld b, 7
-; plant_rst. Plant the seven RST slots. Each is JP to rst_land.
+; plant_rst. Plant the seven RST slots. Proof jumps to rst_land.
+; The product returns through rst_idle.
 plant_rst:
         ld (hl), 0xC3
         inc hl
+        IF PRODUCT
+        ld (hl), rst_idle & 0xFF
+        inc hl
+        ld (hl), rst_idle / 256
+        ELSE
         ld (hl), rst_land & 0xFF
         inc hl
         ld (hl), rst_land / 256
+        ENDIF
         inc hl
         ld de, 5
         add hl, de
@@ -857,13 +871,16 @@ cpm_io_loop:
         ret
 
 ; cpm_bios_conout_body. BIOS CONOUT. The character arrives in C.
-; D holds the function across the wait. Call. C holds the byte.
-; Return. Sent. Clobber. AF, BC, D, HL.
+; A port queues the byte. No port stores it and returns, so the
+; client keeps running. The stored bytes go out when a port arrives.
+; Call. C holds the byte. Return. Sent or stored. Clobber. AF, BC, DE, HL.
 cpm_bios_conout_body:
-        ld e, c
+        push bc
+        call cpm_bios_port
+        pop de
         ld c, FN_CONOUT
-        ld d, c
-        jr cpm_io_loop
+        call syscall
+        ret
 
 ; cpm_io_wait. Block until this task owns a port. The wait syscall
 ; overwrites C. D still holds the function. Call. D holds the function.

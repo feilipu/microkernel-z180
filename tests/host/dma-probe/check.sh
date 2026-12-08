@@ -30,7 +30,7 @@ HERE=$(dirname "$(readlink -f "$0")")
 REPO=$(readlink -f "$HERE/../../..")
 BUILD_ROOT="${BUILD_ROOT:-$REPO/build}"
 BUILD="$BUILD_ROOT/images/dma-probe"
-TICKS=z88dk-ticks
+TICKS=$(sh "$REPO/tests/host/ticks.sh")
 
 mkdir -p "$BUILD"
 rm -f "$BUILD/probe.bin" "$BUILD/probe_code.bin" "$BUILD/probe.map" \
@@ -89,10 +89,14 @@ start = ticks_of(loop_out, loop_err, rc_loop, "rate_loop")
 end = ticks_of(end_out, end_err, rc_end, "rate_end")
 before = moved(loop_bin)
 after = moved(end_bin)
-if start is not None and end is not None and end - start != 360:
-    fail.append(f"rate window is {end - start} ticks, expected 360")
-if before is not None and after is not None and after - before != 40:
-    fail.append(f"rate loop moved {None if before is None or after is None else after - before} bytes, expected 40")
+window = None if start is None or end is None else end - start
+moved = None if before is None or after is None else after - before
+if window is not None and window != 360:
+    fail.append(f"rate window is {window} ticks, expected 360")
+if moved is not None and moved != 40:
+    fail.append(f"rate loop moved {moved} bytes, expected 40")
+if window == 120 and moved == 0:
+    fail.append("wrong ticks: this z88dk-ticks has no Z180 DMA0. Set TICKS to the DMA-capable binary.")
 if fail:
     print("FAIL dma-probe")
     for line in fail:

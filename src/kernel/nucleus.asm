@@ -277,6 +277,13 @@ serve:
         in0 a, (TMDR0L)
         IF PRODUCT
         call rx_keep
+        in0 a, (BBR)
+        push af
+        ld a, BBR_SHELL
+        out0 (BBR), a
+        call led_apply
+        pop af
+        out0 (BBR), a
         ENDIF
         ret
 
@@ -359,8 +366,10 @@ svc_dispatch:
         jp z, sys_pause
         cp FN_KILL
         jp z, sys_kill
+        IF !PRODUCT
         cp FN_COM
         jp z, sys_com
+        ENDIF
         IF PRODUCT
         ld a, BBR_SHELL
         out0 (BBR), a
@@ -447,6 +456,7 @@ sys_kill:
         push hl
         pop ix
         call detach_chains
+        call mark_blocked
         ei
         ld hl, (pxCurrentTCB)
         ld de, TCB_SHELL
@@ -503,6 +513,7 @@ kill_block:
         call mark_blocked
         jp nu_decision
 
+        IF !PRODUCT
 ; sys_com. Launch the two COM tasks. Spawns com_image into banks B and C
 ; and frames both at 0x0100. Both targets must already be blocked and
 ; off every waiter list. DMA runs enabled; the frame build runs under
@@ -568,6 +579,7 @@ sys_com:
 com_refuse:
         ld a, 0xFF
         jp return_a
+        ENDIF
 
 ; sys_done. Disk completion. Wakes disk_waiter with result 0 and clears
 ; the waiter. The disk thread has already copied disk_ctx back.
@@ -793,8 +805,15 @@ disk_mark_pair:
         ld a, 1
         ld (pair_seen), a
 ; disk_enq. Queue this disk caller. The slot test above already passed.
+; A shell hold owns the card buffer. Leave the caller queued until
+; the shell drops the hold and wakes this thread.
 disk_enq:
         call enqueue_waiter
+        IF PRODUCT
+        ld a, (disk_hold)
+        or a
+        jr nz, disk_block
+        ENDIF
         ld hl, TCB_DISK
         ld de, TCB_STATE
         add hl, de
@@ -1345,6 +1364,7 @@ dc_clear_slot:
         ld (hl-), a
         ret
 
+        IF !PRODUCT
 ; com_target. A COM bank may be rebuilt only when its TCB is blocked,
 ; off its ready list, and on no disk or console chain. Call. IX holds
 ; the TCB. Interrupts are off. Return. Z when the target is idle. NZ
@@ -1398,6 +1418,7 @@ com_target:
 ct_bad:
         or 1
         ret
+        ENDIF
 
 ; wake_consoles. Drain each receive chain from the ring. The ring is
 ; the truth. A port with no waiter is left alone. Call. Enabled, the
@@ -1986,6 +2007,10 @@ dequeue_waiter:
 ; nu_fail. Proof stop. Prints FAIL plus the letter in E, raises PORT_STOP,
 ; and ends at proof_done. Call. E holds the reason letter. Return. Never.
 nu_fail:
+        IF PRODUCT
+        ld a, BBR_SHELL
+        out0 (BBR), a
+        ENDIF
         ld a, 1
         out (PORT_BANNER), a
         ld hl, s_fail

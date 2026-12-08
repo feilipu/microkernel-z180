@@ -24,7 +24,7 @@
 # The default target is the preemptive kernel. The shell is a task in it.
 #
 # Targets:
-#   make / make check     DMA0 probe, then ten nucleus host proofs
+#   make / make check     DMA0 probe, nucleus proofs, then the product gate
 #   make -C src/monitor   write build/images/monitor/monitor.bin
 #   make monitor-check    build the shell and run its host check
 #   make check-<case>     run one nucleus proof case
@@ -46,7 +46,7 @@ include $(HERE)tests/cases.mk
 
 all: check
 
-check: check-consoles-roam
+check: check-boot-rom
 
 check-dma-probe:
 	$(MAKE) -C $(HERE)tests/host/dma-probe check
@@ -80,6 +80,15 @@ check-consoles-bank-switch: check-storage-system
 
 check-consoles-roam: check-consoles-bank-switch
 	$(MAKE) -C $(HERE)$(CASE_DIR_consoles-roam) check
+
+check-storage-product: check-consoles-roam
+	$(MAKE) -C $(HERE)$(CASE_DIR_storage-product) check
+
+check-storage-lifecycle: check-storage-product
+	$(MAKE) -C $(HERE)$(CASE_DIR_storage-lifecycle) check
+
+check-boot-rom: check-storage-lifecycle
+	$(MAKE) -C $(HERE)$(CASE_DIR_boot-rom) check
 
 $(addprefix image-,$(CASES)): image-%:
 	$(MAKE) -C $(HERE)$(CASE_DIR_$*) all

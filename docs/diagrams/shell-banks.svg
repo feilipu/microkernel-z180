@@ -1,56 +1,52 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 780" width="1180" height="780" role="img" aria-labelledby="title desc">
-  <title id="title">Yash bank map</title>
-  <desc id="desc">The shell runs from flash at BBR 0. Guest banks use 0x90 through 0xE0. Bank 7 is system RAM at 0x80. Ctrl-[ steps down the warm ring and Ctrl-] steps up. The shell is in that ring. Flash programming runs from common memory and restores BBR 0 before it returns.</desc>
-  <rect width="1180" height="780" fill="#f6f3ee"/>
-  <text x="28" y="36" font-family="sans-serif" font-size="22" font-weight="700" fill="#1c2833">Yash banks and the in-situ program path</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 720" width="1180" height="720" role="img" aria-labelledby="title desc">
+  <title id="title">Operating image banks</title>
+  <desc id="desc">The shell is BBR 0xF0 in SRAM at physical 0xF0000. CP/M banks 1 to 7 are BBR 0x80 through 0xE0. Bank 0 is refused and is not the shell. Ctrl-[ and Ctrl-] move the port. flash jumps to ROM 0x0003 and does not erase sector 0.</desc>
+  <rect width="1180" height="720" fill="#f6f3ee"/>
+  <text x="28" y="36" font-family="sans-serif" font-size="22" font-weight="700" fill="#1c2833">Shell bank and CP/M banks 1 to 7</text>
   <text x="28" y="60" font-family="sans-serif" font-size="15" fill="#34495e">CBAR is 0xF0. Logical 0x0000–0xEFFF follows BBR. Logical 0xF000–0xFFFF is common, CBR 0xF0.</text>
 
-  <rect x="24" y="84" width="360" height="250" rx="12" fill="#e7f0f8" stroke="#1f4e79" stroke-width="2"/>
-  <text x="40" y="114" font-family="sans-serif" font-size="16" font-weight="700" fill="#1f4e79">Bank 0 · BBR 0x00</text>
-  <text x="40" y="146" font-family="sans-serif" font-size="15" fill="#1c2833">The shell, in flash.</text>
-  <text x="40" y="170" font-family="sans-serif" font-size="15" fill="#1c2833">Reset leaves BBR at 0.</text>
-  <text x="40" y="194" font-family="sans-serif" font-size="15" fill="#1c2833">cpm refuses bank 0.</text>
-  <text x="40" y="218" font-family="sans-serif" font-size="15" fill="#1c2833">The shell prints Bank 0 refused.</text>
-  <text x="40" y="250" font-family="sans-serif" font-size="15" fill="#1c2833">BBR 0xF0 aliases common.</text>
-  <text x="40" y="274" font-family="sans-serif" font-size="15" fill="#1c2833">It is not a CP/M bank.</text>
-  <text x="40" y="306" font-family="sans-serif" font-size="15" fill="#1c2833">The LED is on in the shell.</text>
+  <rect x="24" y="84" width="360" height="280" rx="12" fill="#e7f0f8" stroke="#1f4e79" stroke-width="2"/>
+  <text x="40" y="114" font-family="sans-serif" font-size="16" font-weight="700" fill="#1f4e79">Shell · BBR 0xF0</text>
+  <text x="40" y="146" font-family="sans-serif" font-size="15" fill="#1c2833">SRAM 0xF0000–0xFEFFF.</text>
+  <text x="40" y="170" font-family="sans-serif" font-size="15" fill="#1c2833">Boot copies the shell page here.</text>
+  <text x="40" y="194" font-family="sans-serif" font-size="15" fill="#1c2833">Ready lists sit at 0x0200.</text>
+  <text x="40" y="218" font-family="sans-serif" font-size="15" fill="#1c2833">The shell is not bank 0.</text>
+  <text x="40" y="242" font-family="sans-serif" font-size="15" fill="#1c2833">cpm 0 prints Bank 0 refused.</text>
+  <text x="40" y="274" font-family="sans-serif" font-size="15" fill="#1c2833">The lamp is on for the shell.</text>
+  <text x="40" y="298" font-family="sans-serif" font-size="15" fill="#1c2833">ASCI0 starts on the shell.</text>
+  <text x="40" y="322" font-family="sans-serif" font-size="15" fill="#1c2833">ASCI1 starts unbound.</text>
 
-  <rect x="404" y="84" width="376" height="250" rx="12" fill="#f5eef8" stroke="#6c3483" stroke-width="2"/>
-  <text x="420" y="114" font-family="sans-serif" font-size="16" font-weight="700" fill="#6c3483">Banks 1–6 · guest RAM</text>
-  <text x="420" y="146" font-family="sans-serif" font-size="15" fill="#1c2833">BBR 0x90, 0xA0, 0xB0, 0xC0, 0xD0, 0xE0.</text>
-  <text x="420" y="178" font-family="sans-serif" font-size="15" fill="#1c2833">bank_go runs in common memory.</text>
-  <text x="420" y="202" font-family="sans-serif" font-size="15" fill="#1c2833">It writes BBR, then loads SP from 0x0035.</text>
-  <text x="420" y="226" font-family="sans-serif" font-size="15" fill="#1c2833">That word is 0xF000. Byte 0 must be C3.</text>
-  <text x="420" y="250" font-family="sans-serif" font-size="15" fill="#1c2833">Ctrl-[ steps down. Ctrl-] steps up.</text>
-  <text x="420" y="274" font-family="sans-serif" font-size="15" fill="#1c2833">The shell is in that ring.</text>
-  <text x="420" y="298" font-family="sans-serif" font-size="15" fill="#1c2833">The LED is off while a bank runs.</text>
-  <text x="420" y="322" font-family="sans-serif" font-size="15" fill="#1c2833">Page 0x0066 stays zero. NMI is not handled.</text>
+  <rect x="404" y="84" width="376" height="280" rx="12" fill="#f5eef8" stroke="#6c3483" stroke-width="2"/>
+  <text x="420" y="114" font-family="sans-serif" font-size="16" font-weight="700" fill="#6c3483">Banks 1–7 · CP/M</text>
+  <text x="420" y="146" font-family="sans-serif" font-size="15" fill="#1c2833">BBR 0x80, 0x90, 0xA0, 0xB0,</text>
+  <text x="420" y="170" font-family="sans-serif" font-size="15" fill="#1c2833">0xC0, 0xD0, 0xE0.</text>
+  <text x="420" y="202" font-family="sans-serif" font-size="15" fill="#1c2833">Bank 1 is 0x80. Bank 7 is 0xE0.</text>
+  <text x="420" y="226" font-family="sans-serif" font-size="15" fill="#1c2833">Empty until cpm copies one bank.</text>
+  <text x="420" y="258" font-family="sans-serif" font-size="15" fill="#1c2833">Ctrl-[ and Ctrl-] move the port</text>
+  <text x="420" y="282" font-family="sans-serif" font-size="15" fill="#1c2833">that received the key.</text>
+  <text x="420" y="306" font-family="sans-serif" font-size="15" fill="#1c2833">The key is not delivered.</text>
+  <text x="420" y="330" font-family="sans-serif" font-size="15" fill="#1c2833">The shell may hold neither port.</text>
 
-  <rect x="800" y="84" width="356" height="250" rx="12" fill="#e7f6f1" stroke="#0f6e56" stroke-width="2"/>
-  <text x="816" y="114" font-family="sans-serif" font-size="16" font-weight="700" fill="#0f6e56">Bank 7 · BBR 0x80</text>
-  <text x="816" y="146" font-family="sans-serif" font-size="15" fill="#1c2833">System RAM. Same rules as banks 1-6.</text>
-  <text x="816" y="178" font-family="sans-serif" font-size="15" fill="#1c2833">cpm mounts directories A through P.</text>
-  <text x="816" y="202" font-family="sans-serif" font-size="15" fill="#1c2833">A missing A: stays in the shell.</text>
-  <text x="816" y="234" font-family="sans-serif" font-size="15" fill="#1c2833">The ROM CCP is copied into this bank.</text>
-  <text x="816" y="258" font-family="sans-serif" font-size="15" fill="#1c2833">CALL 5 enters the BDOS in the ROM.</text>
-  <text x="816" y="290" font-family="sans-serif" font-size="15" fill="#1c2833">An open is a write lock across banks.</text>
-  <text x="816" y="314" font-family="sans-serif" font-size="15" fill="#1c2833">A return to the shell releases the locks.</text>
+  <rect x="800" y="84" width="356" height="280" rx="12" fill="#e7f6f1" stroke="#0f6e56" stroke-width="2"/>
+  <text x="816" y="114" font-family="sans-serif" font-size="16" font-weight="700" fill="#0f6e56">Common · CBR 0xF0</text>
+  <text x="816" y="146" font-family="sans-serif" font-size="15" fill="#1c2833">Physical 0xFF000–0xFFFFF.</text>
+  <text x="816" y="178" font-family="sans-serif" font-size="15" fill="#1c2833">Rings 0xFB00 through 0xFE7F.</text>
+  <text x="816" y="202" font-family="sans-serif" font-size="15" fill="#1c2833">BIOS WBOOT is 0xFF03.</text>
+  <text x="816" y="226" font-family="sans-serif" font-size="15" fill="#1c2833">CALL 5 enters 0xE906.</text>
+  <text x="816" y="258" font-family="sans-serif" font-size="15" fill="#1c2833">0x0066 stays in the FCB.</text>
+  <text x="816" y="282" font-family="sans-serif" font-size="15" fill="#1c2833">NMI is not handled.</text>
+  <text x="816" y="314" font-family="sans-serif" font-size="15" fill="#1c2833">The lamp is off for a client.</text>
 
-  <rect x="24" y="354" width="1132" height="200" rx="12" fill="#fff6e8" stroke="#b9770e" stroke-width="2"/>
-  <text x="40" y="384" font-family="sans-serif" font-size="16" font-weight="700" fill="#9a6408">flash · program from common RAM</text>
-  <text x="40" y="412" font-family="sans-serif" font-size="15" fill="#1c2833">One SST command runs from common memory with interrupts off. Refresh stays off.</text>
-  <text x="40" y="436" font-family="sans-serif" font-size="15" fill="#1c2833">A BBR write unmaps the shell for that bus cycle. Restore BBR 0 before the return.</text>
-  <text x="40" y="460" font-family="sans-serif" font-size="15" fill="#1c2833">A 4096-byte sector is one BBR page. The part is 512 KB. The id is 0xBFB7.</text>
-  <text x="40" y="484" font-family="sans-serif" font-size="15" fill="#1c2833">The command does not erase below address 0x1000 and does not pass 0x80000.</text>
-  <text x="40" y="508" font-family="sans-serif" font-size="15" fill="#1c2833">If the first 4096 bytes differ, it prints sector 0 kept and programs from 0x1000.</text>
-  <text x="40" y="532" font-family="sans-serif" font-size="15" fill="#1c2833">The operator retypes yes before the first erase. Any other line prints program aborted.</text>
+  <rect x="24" y="384" width="1132" height="200" rx="12" fill="#fff6e8" stroke="#b9770e" stroke-width="2"/>
+  <text x="40" y="416" font-family="sans-serif" font-size="16" font-weight="700" fill="#9a6408">flash · plan payload</text>
+  <text x="40" y="448" font-family="sans-serif" font-size="15" fill="#1c2833">flash takes no filename. It jumps to ROM 0x0003.</text>
+  <text x="40" y="476" font-family="sans-serif" font-size="15" fill="#1c2833">The burner programs the plan payload from chip 0x1000.</text>
+  <text x="40" y="504" font-family="sans-serif" font-size="15" fill="#1c2833">Sector 0 is not erased. An address at or above 0x80000 is refused.</text>
+  <text x="40" y="532" font-family="sans-serif" font-size="15" fill="#1c2833">A finished program cold-boots through fl_reset.</text>
+  <text x="40" y="560" font-family="sans-serif" font-size="15" fill="#1c2833">The shell stays at BBR 0xF0. The command does not map bank 0 as the shell.</text>
 
-  <rect x="24" y="574" width="1132" height="180" rx="12" fill="#e7f0f8" stroke="#1f4e79" stroke-width="2"/>
-  <text x="40" y="604" font-family="sans-serif" font-size="16" font-weight="700" fill="#1f4e79">Reserved slots above sector 0</text>
-  <text x="40" y="632" font-family="sans-serif" font-size="15" fill="#1c2833">0x10000, BBR 0x10, is reserved for the CP/M 3 BDOS images.</text>
-  <text x="40" y="656" font-family="sans-serif" font-size="15" fill="#1c2833">0x20000, BBR 0x20, is reserved for the CP/M 3 CCP and the loader.</text>
-  <text x="40" y="680" font-family="sans-serif" font-size="15" fill="#1c2833">0x30000, BBR 0x30, is reserved for the MP/M II BDOS images.</text>
-  <text x="40" y="704" font-family="sans-serif" font-size="15" fill="#1c2833">0x40000, BBR 0x40, is reserved for the MP/M II CLI.</text>
-  <text x="40" y="728" font-family="sans-serif" font-size="15" fill="#1c2833">Those clients are not linked. Common memory is 4 KB, so MP/M II does not start.</text>
+  <text x="28" y="640" font-family="sans-serif" font-size="15" fill="#34495e">BBR 0x80 is CP/M bank 1. It is not a system bank.</text>
+  <text x="28" y="668" font-family="sans-serif" font-size="15" fill="#34495e">A step back onto the shell prints Returned. There is no con command.</text>
+  <text x="28" y="696" font-family="sans-serif" font-size="15" fill="#34495e">JP 0 in the shell restarts the command loop.</text>
 </svg>

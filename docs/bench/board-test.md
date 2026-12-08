@@ -4,7 +4,7 @@ This file is the live test of the chip in the SC131. Continue from the first ste
 
 The console is the existing `rc-screen` session. Do not open a second session. Do not send `halt`. Do not send Ctrl-\.
 
-The chip is seated in the SC131. It was programmed in place on 8 December 2026. The file is `build/images/plan/socket.bin`, 524288 bytes, length `0x1FF7E`, CRC `0xF700`, sha256 `d7d5d8c268cf9f3fa22210f50201439647fc308aa5ae354c6981d695e950233a`. Sector 0 was not in the payload. The board cold-booted this file. `SURVEY` printed `BDOS at E906` and 59654 bytes in the TPA. The BIOS line was `FF03`. The previous seated file was CRC `0xBF07`, with the BDOS entry at `E924`.
+The chip is seated in the SC131. It was programmed in place on 9 December 2026. The file is `build/images/plan/socket.bin`, 524288 bytes, length `0x1FF7E`, CRC `0x0177`, sha256 `774c27b2c1175d2bc19711cdce079b8463be4ef0c4207116380231a18fd748a9`. Sector 0 was not in the payload. The board cold-booted this file. The banner is `SC131 yash` and the hint is `Ctrl-[ lower client, Ctrl-] higher client, JP 0 resets`. `pack_plan` reported `proof_main` `0xF820`, `shell_task` `0x54F3`, `shell_end` `0xA9E1`, and common `0xFA8B`. The previous seated file was CRC `0xF700`.
 
 The log below starts from the earlier seated file, CRC `0x8624`. Sector 0 stays in the chip on an in-situ program. The burner payload is the socket file from offset `0x1000` for `0x1FF7E` bytes. That is 130942 bytes, 1023 XMODEM-128 CRC blocks, and two `0x1A` pad bytes.
 
@@ -26,6 +26,10 @@ The log below starts from the earlier seated file, CRC `0x8624`. Sector 0 stays 
 Exercise each of these lengths, in bytes: 0, 1, 127, 128, 129, 255, 256, 511, 512, 513, 1024, 4095, 4096, 4097, 32768, 65536, and one file above 65536.
 
 ## Log
+
+### Seated image, 9 December 2026
+
+`flash` received 1023 XMODEM-128 CRC blocks and ACKed EOT. The chip programmed and cold-booted. CRC `0x0177`. The banner is `SC131 yash` and the hint is `Ctrl-[ lower client, Ctrl-] higher client, JP 0 resets`. The shell prompt returned.
 
 ### Seated image, BDOS at E906
 

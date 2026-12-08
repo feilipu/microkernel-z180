@@ -113,11 +113,10 @@ $(PRODUCT_DIR)/system-raw.bin: $(HERE)system.asm $(HERE)nucleus.asm $(HERE)z180.
 	cp $(PRODUCT_DIR)/system.bin $(PRODUCT_DIR)/system-raw.bin
 	python3 $(REPO)/tools/cpm_path.py check $(MON:.bin=.map) $(PRODUCT_DIR)/system.map
 
-$(PRODUCT_DIR)/kern.bin: $(PRODUCT_DIR)/system-raw.bin $(BOOT_BIN) \
-		$(REPO)/tools/seat_bootrom.py $(REPO)/tools/stitch_sector0.py
-	python3 $(REPO)/tools/seat_bootrom.py $(PRODUCT_DIR)/system-raw.bin $(BOOT_BIN) \
-		$(PRODUCT_DIR)/kern.bin
-	python3 $(REPO)/tools/stitch_sector0.py $(PRODUCT_DIR)/kern.bin $(BOOT_BIN)
+# kern.bin is the linked 64 KB image. It is not a socket and it is not
+# burned. The burn file is build/images/plan/socket.bin from `plan`.
+$(PRODUCT_DIR)/kern.bin: $(PRODUCT_DIR)/system-raw.bin
+	cp $(PRODUCT_DIR)/system-raw.bin $(PRODUCT_DIR)/kern.bin
 
 $(PLAN_DIR)/socket.bin: $(PRODUCT_DIR)/system-raw.bin $(BOOT_BIN) $(PLAN_PAYLOAD) \
 		$(REPO)/tools/pack_plan.py

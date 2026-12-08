@@ -16,11 +16,11 @@ The first disk service is CPM-IDE mini-FAT (`common/fatfs.asm`). That code alrea
 
 Libraries stay in the language they are already written in. The hot path stays assembly.
 
-Common Area 1 stays the top 4KB (`CBAR = 0xF0`, logical `0xF000`–`0xFFFF`). Each application bank is a 64KB physical stride whose top 4KB is covered by that common area, so the program sees 60KB. The built product puts the shell at `BBR` `0xF0` and the seven CP/M clients at `BBR` `0x80` through `0xE0`. The ASCI rings are in common RAM at `0xFB00`–`0xFE7F`. The product does not write `retn` at `0x0066`. NMI stays unhandled. That map is `src/kernel/z180.inc`. The session-0 name `BANK_0` is the proof system bank. The startup that programs `CBAR`, `CBR`, and `BBR` is a custom block. The stock `+scz180` preamble programs a different `CBAR`.
+Common Area 1 stays the top 4KB (`CBAR = 0xF0`, logical `0xF000`–`0xFFFF`). Each application bank is a 64KB physical stride whose top 4KB is covered by that common area, so the program sees 60KB. The seated machine puts the shell at `BBR` `0xF0` and CP/M banks 1 to 7 at `BBR` `0x80` through `0xE0`. The ASCI rings are in common RAM at `0xFB00`–`0xFE7F`. The image does not write `retn` at `0x0066`. NMI stays unhandled. That map is `src/kernel/z180.inc`. There is no system bank. The name `BANK_0` below is the session-0 plan, not a bank in the seated image. The procedure of the seated image is `docs/architecture/method-of-operation.md`. The startup that programs `CBAR`, `CBR`, and `BBR` is a custom block. The stock `+scz180` preamble programs a different `CBAR`.
 
 MP/M, if it is built, is a client personality on the same nucleus. It is not a second dispatcher. The path diagrams and the comparison are in `docs/architecture/method-of-operation.md`.
 
-That layout yields **7 CP/M banks** plus the system bank on every board in `docs/architecture/targets.md`. Two of those banks can be interactive. The machine has two ASCI ports.
+The seated layout is 7 CP/M banks and the shell bank, on every board in `docs/architecture/targets.md`. The machine has two ASCI ports.
 
 ## A current microkernel, and the nucleus this CPU can hold
 
@@ -99,7 +99,7 @@ What the nucleus takes from that port:
 What the nucleus takes from MP/M II:
 
 - One resident system, and a CP/M interface at each console. MP/M II was written for that client and has run it.
-- Consoles and memory banks are different resources. This board has two ASCI ports and 7 application banks plus the system bank.
+- Consoles and memory banks are different resources. This board has two ASCI ports, seven CP/M banks at `BBR` `0x80` through `0xE0`, and the shell at `BBR` `0xF0`. There is no system bank.
 - The clock interrupt may preempt. The dispatcher it calls is the only dispatcher. An XIOS is the BIOS plus the bank switch and the timer, which is the role of the common-area switch here. An XIOS, if it is built, is a client on this nucleus.
 - Per-process system data (drive, user, DMA, search) with one copy of the code. The CPM-IDE stub has that data. Sharing the code across banks is still a design, drawn under Personality.
 
@@ -285,18 +285,16 @@ Physical address = `(register << 12) + logical`, masked to 20 bits. RAM is `0x80
 
 | Bank | Role | `BBR` | Physical of logical 0 | Bank window physical |
 | --- | --- | --- | --- | --- |
-| 0 | system | `0x80` | `0x80000` | `0x80000`–`0x8EFFF` |
-| 1 | CP/M | `0x90` | `0x90000` | `0x90000`–`0x9EFFF` |
-| 2 | CP/M | `0xA0` | `0xA0000` | `0xA0000`–`0xAEFFF` |
-| 3 | CP/M | `0xB0` | `0xB0000` | `0xB0000`–`0xBEFFF` |
-| 4 | CP/M | `0xC0` | `0xC0000` | `0xC0000`–`0xCEFFF` |
-| 5 | CP/M | `0xD0` | `0xD0000` | `0xD0000`–`0xDEFFF` |
-| 6 | CP/M | `0xE0` | `0xE0000` | `0xE0000`–`0xEEFFF` |
-| 7 | CP/M | `0xF0` | `0xF0000` | `0xF0000`–`0xFEFFF` |
+| 1 | CP/M | `0x80` | `0x80000` | `0x80000`–`0x8EFFF` |
+| 2 | CP/M | `0x90` | `0x90000` | `0x90000`–`0x9EFFF` |
+| 3 | CP/M | `0xA0` | `0xA0000` | `0xA0000`–`0xAEFFF` |
+| 4 | CP/M | `0xB0` | `0xB0000` | `0xB0000`–`0xBEFFF` |
+| 5 | CP/M | `0xC0` | `0xC0000` | `0xC0000`–`0xCEFFF` |
+| 6 | CP/M | `0xD0` | `0xD0000` | `0xD0000`–`0xDEFFF` |
+| 7 | CP/M | `0xE0` | `0xE0000` | `0xE0000`–`0xEEFFF` |
+| shell | Shell | `0xF0` | `0xF0000` | `0xF0000`–`0xFEFFF` |
 
-Common Area 1 is physical `0xFF000`–`0xFFFFF` in every row. Bank 7’s window ends at `0xFEFFF`, so it abuts the common area and does not overlap it. Eight strides fill `0x80000`–`0xFFFFF`. Banks 0–6 each leave physical `base + 0xF000` for 4KB outside the logical map. **Seven CP/M banks, about 60KB logical each, before the CCP and the per-bank stub take their share of that 60KB.**
-
-The table above is the eight-stride drawing. The built product assigns the shell to `BBR` `0xF0` and the seven CP/M clients to `BBR` `0x80` through `0xE0`. That map is `src/kernel/z180.inc`.
+Common Area 1 is physical `0xFF000`–`0xFFFFF` in every row. The shell window ends at `0xFEFFF`, so it abuts the common area and does not overlap it. Each CP/M bank leaves physical `base + 0xF000` for 4 KB outside the logical map. There is no system bank. `BBR` `0x80` is CP/M bank 1. The map is `src/kernel/z180.inc` and `docs/architecture/targets.md`. **Seven CP/M banks, about 60KB logical each, before the CCP and the per-bank stub take their share of that 60KB.**
 
 The stock preamble’s `CBR = $F0` with `CBAR = $E0` places common at physical `$FE000`. That comment in `crt_preamble.asm` (“Common 1 Base Physical `$FE000`”) is the monitor map. The kernel values are the table above.
 
@@ -365,7 +363,7 @@ RomWBW on this board reports 18.432 MHz, 0 memory waits, and 2 I/O waits. That i
 
 - `CMR_X2` and `CCR_XTAL_X2`, so PHI is 36.864 MHz from the 18.432 MHz crystal.
 - `DCNTL` = one memory wait and three I/O waits. Two memory waits if the first image mis-fetches.
-- `CBAR = 0xF0`, `CBR = 0xF0`, `BBR = 0x80` once the system bank is the one in the table. `BBR` changes after that only in the two switch sequences.
+- `CBAR = 0xF0` and `CBR = 0xF0`. The seated shell is `BBR` `0xF0`. The session-0 plan wrote `BBR` `0x80` for a system bank. That bank is not in the seated image.
 - `ICR` = `0xC0`. Internal I/O is `0xC0`–`0xFF`. `in0` / `out0` still address the on-chip registers at their native numbers.
 
 The usual DIL part is 70 ns. The first burned image is a banner on ASCI0 and a blink on the LED at `0x0E`, from the custom block. If that image mis-fetches, the next image keeps the doubler and uses two memory waits. The doubler stays on.
@@ -452,18 +450,14 @@ Common Area 1 (`0xF000`–`0xFFFF`), one physical copy, mapped in every bank:
 - `pxCurrentTCB`, the pointer. The TCB bodies stay in `BANK_0`
 - the kernel stack, growing down from `0xFFDE`, with the existing canary
 
-`BANK_0` on the SC131 is `BBR = 0x80`, mapped when the system is entered:
+The seated shell bank on the SC131 is `BBR` `0xF0`, mapped when the scheduler is entered. The session-0 name `BANK_0` is not that bank:
 
 - ready lists and queues, in the `tasks.c` / `list.c` / `queue.c` shape, and the TCBs
 - the BDOS disk half and mini-FAT
 - the disk server. On the SC131 the sector call is `diskio_sd.c`. On the SC130 and the SC126 it is the PATA driver, not linked yet
 - later, FatFs, and the APU and I2C servers
 
-Shell handlers stay in the system bank. The kernel, the queues, and the queue lists come before those handlers. The disk waiter ring and the serial waiter words sit in the system bank with the ready lists. A client bank does not map that RAM. Common memory holds the switch, the four count bytes, the wake flags, `pxCurrentTCB`, and `in_kernel`. The ring buffers live in the system bank. This CPU has no memory protection. A store in common memory can stop every task, so the common region stays small.
-
-The minimum common set is the switch, the ISR stubs, the two wake bytes, `in_kernel`, and `pxCurrentTCB`. The shipped image also keeps the ASCI driver, serve, the decision, and the resume epilogue in common memory. Those paths run on every character and every tick. The waiter walk is the nucleus code in the shell bank. It runs after that bank is mapped. An early proof link ended the common section at `0xFAB6`. The product tail is `common_code_end` in `build/images/product/system.map`. The canary stays at `0xFF5D`.
-
-A common-memory ring link matched these cycle counts. The rings stay at `0xC000`.
+The shell program, the ready lists, the TCBs, the disk queue, and the serial waiter words sit in the shell bank at `0x0200`. A client bank does not hold those words. A store at `0x0200` in a client is that program. Common memory holds the switch, the ASCI driver, serve, the resume epilogue, `tick_count`, and `pxCurrentTCB`. `nu_decision` runs in the shell bank. The rings are common RAM at `0xFB00`, `0xFC00`, `0xFD00`, and `0xFE00`. There is no ring at `0xC000`. Common code ends at or before `0xFB00`. The symbol `common_code_end` is in `build/images/product/system.map`. The canary stays at `0xFF5D`. This CPU has no memory protection. A store in common memory can stop every task, so the common region stays small.
 
 Each user bank, SC131 `BBR` from the table:
 
@@ -473,7 +467,7 @@ Each user bank, SC131 `BBR` from the table:
 - the per-bank stub and the 611-byte block
 - the program does not see `0xF000`–`0xFFFF` as its own RAM
 
-A console call runs the stub in that bank and then waits in the nucleus. A disk call queues the caller in the system bank and blocks that task. The disk thread copies that latch, runs mini-FAT, and copies the result back. The disk thread is the only code that calls mini-FAT, and later the only code that calls `f_*` or `disk_read`.
+A console call runs the stub in that bank and then waits in the nucleus. A disk call queues the caller in the shell bank and blocks that task. The disk thread copies that latch, runs mini-FAT, and copies the result back. The disk thread is the only code that calls mini-FAT, and later the only code that calls `f_*` or `disk_read`.
 
 Kernel threads and CP/M tasks use the same switch. A kernel thread’s stack is in `BANK_0`. A CP/M task’s stack is in its bank. The first TCB word is SP, as the port stores it. `BBR` and `I` are the two words added beside it. The interrupt flag travels in the register image on that stack.
 
@@ -526,9 +520,9 @@ One structure, filled in per machine. The numbered map is `docs/architecture/tar
 | Memory waits / I/O waits | 1 / 3 | 1 / 3 |
 | `ICR` base | `0xC0` | `0xC0` |
 | `CBAR` / `CBR` | `0xF0` / `0xF0` | `0xF0` / `0xF0` |
-| System `BBR` | `0x80` | `0x80` |
+| Shell `BBR` | `0xF0` | `0xF0` |
 | Scheduler tick | PRT0, reload 7199, vector `0xFFE4` | PRT0, reload 7199, vector `0xFFE4` |
-| CP/M banks | 7 plus the system bank | 7 plus the system bank |
+| CP/M banks | `0x80`–`0xE0` | `0x80`–`0xE0` |
 | Main disk | SD CSI/O, select `0x0C` | PATA or IDE, taskfile `0x10` |
 | Secondary disk | none | planned, not in this image |
 | Heartbeat | LED port `0x0E` bit 2 | board file |
@@ -560,9 +554,7 @@ One structure, filled in per machine. The numbered map is `docs/architecture/tar
 23. **Bank loader.** The system image starts in flash. The scheduler runs in RAM. One bank window cannot see both. A copy without a checksum can pass a banner and fail the first switch.
 24. **FatFs as the first disk.** Directory search, wildcards, extents, the allocation vector, and rename and delete are the BDOS disk half. They exist in mini-FAT. They do not exist as FatFs calls. The port is a later increment.
 
-Caveat 12 names the minimum common set. The shipped image also keeps the driver, serve, the decision, and the resume epilogue in common memory. The waiter walk lives in the shell bank. The product ring buffers live in common RAM at `0xFB00`. An early proof link kept them in the system bank at `0xC000` and ended the common section at `0xFAB6`. The ASCI0 receive ring stays at 256 bytes.
-
-A common-memory ring link matched these cycle counts. The rings stay at `0xC000`.
+Caveat 12 names the minimum common set. The seated image keeps the driver, serve, and the resume epilogue in common memory. `nu_decision` and the waiter walk live in the shell bank. The rings live in common RAM at `0xFB00`, `0xFC00`, `0xFD00`, and `0xFE00`. The ASCI0 receive ring stays at 256 bytes. There is no ring at `0xC000`.
 
 ## Increments
 
@@ -594,7 +586,7 @@ Silicon: DMA or the bounce, then execute from RAM twice across a power cycle. Th
 
 **Increment 3. Register switch, cooperative.**
 
-`pxCurrentTCB` is in Common Area 1. The save is the FreeRTOS register image. SP stays the first TCB word. `BBR` and `I` are stored where `BANK_0` can read them. Hold SP in registers, write `BBR = 0x80`, then load the kernel stack. The restore loads the next SP, `BBR`, and `I` into registers, writes `BBR`, then loads SP. Comment those two `out0 (BBR)` sites. They are the only places the scheduler writes `BBR`.
+`pxCurrentTCB` is in Common Area 1. The save is the FreeRTOS register image. SP stays the first TCB word. `BBR` and `I` are stored where `BANK_0` can read them. Hold SP in registers, write the shell `BBR` `0xF0`, then load the kernel stack. The restore loads the next SP, `BBR`, and `I` into registers, writes `BBR`, then loads SP. Comment those two `out0 (BBR)` sites. They are the only places the scheduler writes `BBR`.
 
 Host: `z88dk-ticks -mz180` runs two banks. Each dirties IX, IY, and both register files, yields, and checks them. A planted interrupt runs during the switch tail. The pass line is a bounded iteration count, long enough to cover the tail many times. The canary is checked in the same program.
 

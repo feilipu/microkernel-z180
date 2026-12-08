@@ -88,6 +88,25 @@ local sealed = false
 
 local mem = {}
 
+-- A plan image is larger than the 64 KB ticks loader. Fill physical
+-- memory here. The loader then rewrites the low 64 KB from the file
+-- it was given, which is the same prefix. The names live in this
+-- block so they do not stay in the main chunk.
+do
+    local plan_image = os.getenv("MK_PLAN_IMAGE")
+    if plan_image and plan_image ~= "" then
+        local pf = io.open(plan_image, "rb")
+        if pf == nil then
+            error("missing plan image " .. plan_image)
+        end
+        local raw = pf:read("*a")
+        pf:close()
+        for i = 1, #raw do
+            mem[i - 1] = raw:byte(i)
+        end
+    end
+end
+
 local rldr = 0
 local tcr = 0
 local cntla0 = 0
@@ -148,33 +167,16 @@ local max_cycles = 0
 -- Product shell run. Unset during the storage proof, so this block
 -- never injects a key and never prints a console byte for that run.
 local prod_on = os.getenv("MK_PRODUCT_SHELL") == "1"
-local prod_lines = {
-    "help\r",
-    "banks\r",
-    "cpm 0\r",
-    "banks\r",
-    "cpm 0\r",
-    "rmb 0\r",
-    "banks\r",
-}
-local prod_line_env = os.getenv("MK_PRODUCT_LINES")
-if prod_line_env and prod_line_env ~= "" then
-    prod_lines = {}
-    for line in string.gmatch(prod_line_env, "[^|]+") do
-        prod_lines[#prod_lines + 1] = line .. "\r"
-    end
-end
-local prod_i = 1
-local prod_n = 1
-local prod_wait = true
-local prod_mark = 0
-local prod_next = 0
 
 -- Product flash proof. The shell reads the card through CSI/O and
 -- programs the SST part one 512-byte chunk at a time. Other proofs
 -- leave the gate unset, so CNTR still looks like a missing card and
 -- a write below 0x80000 still does not stick.
 local flash_on = os.getenv("MK_FLASH_PROOF") == "1"
+-- The product disk thread bit-bangs CSI/O. The storage proof does not,
+-- and a missing card there stays a removed card. The flash proof and
+-- the product shell both need the sector image.
+local card_on = flash_on or prod_on
 local card_sectors = {}
 local card_phase = "idle"
 local card_cmd = {}
@@ -510,6 +512,22 @@ if fat_file == nil then
 end
 local fat = fat_file:read("*a")
 fat_file:close()
+
+-- Product reads go through CSI/O, not the proof disk port. The flash
+-- proof already filled card_sectors from its own image.
+if prod_on and not flash_on then
+    local at = 1
+    local lba = 0
+    while at <= #fat do
+        local chunk = fat:sub(at, at + 511)
+        if #chunk < 512 then
+            chunk = chunk .. string.rep("\0", 512 - #chunk)
+        end
+        card_sectors[lba] = chunk
+        at = at + 512
+        lba = lba + 1
+    end
+end
 
 local function lo(port)
     return port & 255
@@ -1043,7 +1061,7 @@ function io_out(port, value, cycles)
         return 0
     end
 
-    if flash_on and port == 0x0C then
+    if card_on and port == 0x0C then
         card_sel = value == 0x08
         if not card_sel then
             card_phase = "idle"
@@ -1098,7 +1116,7 @@ function io_out(port, value, cycles)
         return -1
     end
     if off == OFF_CNTR then
-        if flash_on then
+        if card_on then
             flash_cntr(value)
             return 0
         end
@@ -1113,7 +1131,7 @@ function io_out(port, value, cycles)
     end
     if off == OFF_TRDR then
         trdr = value
-        if flash_on then
+        if card_on then
             last_trdr = value
         end
         return 0
@@ -1145,6 +1163,14 @@ function io_out(port, value, cycles)
     if off == 0x07 then
         capture_tx(tx1, value)
         arm_tdre(1, cycles)
+        local log = os.getenv("MK_TX1_LOG")
+        if prod_on and log and log ~= "" then
+            local lf = io.open(log, "ab")
+            if lf ~= nil then
+                lf:write(string.char(value & 255))
+                lf:close()
+            end
+        end
         return 0
     end
     if off == 0x33 then
@@ -1193,13 +1219,13 @@ function io_in(port, cycles)
         return nil
     end
     if off == OFF_CNTR then
-        if flash_on then
+        if card_on then
             return 0
         end
         return cntr & 255
     end
     if off == OFF_TRDR then
-        if flash_on and card_sel then
+        if card_on and card_sel then
             return last_trdr & 255
         end
         return trdr & 255
@@ -1233,51 +1259,187 @@ function dma_done(channel, cycles)
     end
 end
 
-local function tail_is(buf, text)
-    if #buf < #text then
-        return false
+-- A segment is a shell line. `|` separates segments.
+-- `^1D` is raw bytes and has no CR. `@1` selects the port for this
+-- segment and the ones after it. `!1:Q` pushes bytes on that port and
+-- does not wait. The shell starts on port 0. Ctrl-] is 0x1D.
+-- The parser and the key state live in this function. The main chunk
+-- is already at Lua's 200-local limit.
+local product_keys = (function()
+    local function parse_hex(s)
+        if #s == 0 or (#s % 2) ~= 0 or s:find("[^0-9A-Fa-f]") then
+            error("bad hex " .. s)
+        end
+        local bytes = {}
+        for i = 1, #s, 2 do
+            bytes[#bytes + 1] = tonumber(s:sub(i, i + 1), 16)
+        end
+        return bytes
     end
-    local base = #buf - #text
-    for i = 1, #text do
-        if buf[base + i] ~= text:byte(i) then
+
+    local function bytes_of(text, cr)
+        local bytes = {}
+        for i = 1, #text do
+            bytes[i] = text:byte(i)
+        end
+        if cr then
+            bytes[#bytes + 1] = 13
+        end
+        return bytes
+    end
+
+    local function port_of(digit, what)
+        local port = tonumber(digit)
+        if port == nil or port < 0 or port > 1 then
+            error("bad port in " .. what)
+        end
+        return port
+    end
+
+    local function parse_prod_lines(spec)
+        local items = {}
+        local cur = 0
+        for line in string.gmatch(spec, "[^|]+") do
+            if line:sub(1, 1) == "!" then
+                local port = port_of(line:sub(2, 2), line)
+                local rest = line:sub(3)
+                local bytes
+                if rest:sub(1, 1) == ":" then
+                    bytes = bytes_of(rest:sub(2), false)
+                elseif rest:sub(1, 1) == "^" then
+                    bytes = parse_hex(rest:sub(2))
+                else
+                    error("bad side poke " .. line)
+                end
+                items[#items + 1] = { port = port, bytes = bytes, side = true }
+            else
+                local port = cur
+                if line:sub(1, 1) == "@" then
+                    port = port_of(line:sub(2, 2), line)
+                    cur = port
+                    line = line:sub(3)
+                end
+                local bytes
+                if line:sub(1, 1) == "^" then
+                    bytes = parse_hex(line:sub(2))
+                else
+                    bytes = bytes_of(line, true)
+                end
+                items[#items + 1] = { port = port, bytes = bytes, side = false }
+            end
+        end
+        return items
+    end
+
+    local prod_spec = "help|banks|cpm 0|banks|cpm 0|rmb 0|banks"
+    local prod_line_env = os.getenv("MK_PRODUCT_LINES")
+    if prod_line_env and prod_line_env ~= "" then
+        prod_spec = prod_line_env
+    end
+    local prod_items = parse_prod_lines(prod_spec)
+    local prod_i = 1
+    local prod_n = 1
+    local prod_wait = true
+    local prod_mark = 0
+    local prod_next = 0
+
+    local function tail_is(buf, text)
+        if #buf < #text then
             return false
         end
-    end
-    return true
-end
-
-local function product_keys(cycles)
-    if prod_i > #prod_lines then
-        return
-    end
-    if prod_wait then
-        local last = tx0[#tx0]
-        local prev = tx0[#tx0 - 1]
-        -- Shell prompt is "> ". The CCP prompt is "A>".
-        -- The flash confirm line ends at "chip.\n" and has no prompt.
-        local shell_prompt = last == 0x20 and prev == 0x3E
-        local ccp_prompt = last == 0x3E and prev ~= 0x20
-        local retype = flash_on and tail_is(tx0, "chip.\n")
-        if #tx0 >= prod_mark + 2 and (shell_prompt or ccp_prompt or retype) then
-            prod_wait = false
-            prod_n = 1
-            prod_mark = #tx0
-            prod_next = cycles
+        local base = #buf - #text
+        for i = 1, #text do
+            if buf[base + i] ~= text:byte(i) then
+                return false
+            end
         end
-        return
+        return true
     end
-    if cycles < prod_next or #fifo0 > 0 then
-        return
+
+    local function txbuf(port)
+        if port == 1 then
+            return tx1
+        end
+        return tx0
     end
-    local line = prod_lines[prod_i]
-    push_fifo(fifo0, line:byte(prod_n), 0)
-    prod_n = prod_n + 1
-    prod_next = cycles + CHAR0_T
-    if prod_n > #line then
-        prod_i = prod_i + 1
-        prod_wait = true
+
+    local function fifo_of(port)
+        if port == 1 then
+            return fifo1
+        end
+        return fifo0
     end
-end
+
+    -- Shell prompt is the two bytes "> ". A lone ">" is the first
+    -- half of that prompt. The CCP prompt is a drive letter or a
+    -- digit, then ">". The flash confirm line ends at "chip.\n".
+    local function prompt_ready(buf, mark)
+        if #buf < mark + 2 then
+            return false
+        end
+        local last = buf[#buf]
+        local prev = buf[#buf - 1]
+        local shell_prompt = last == 0x20 and prev == 0x3E
+        local prev_ccp = (prev >= 0x30 and prev <= 0x39)
+            or (prev >= 0x41 and prev <= 0x50)
+        local ccp_prompt = last == 0x3E and prev_ccp
+        local retype = flash_on and tail_is(buf, "chip.\n")
+        return shell_prompt or ccp_prompt or retype
+    end
+
+    local function watch_port()
+        if prod_i > #prod_items then
+            return 0
+        end
+        local item = prod_items[prod_i]
+        if item.side then
+            return 0
+        end
+        return item.port
+    end
+
+    local function product_keys(cycles)
+        if prod_i > #prod_items then
+            return
+        end
+        if prod_wait then
+            if prompt_ready(txbuf(watch_port()), prod_mark) then
+                prod_wait = false
+                prod_n = 1
+                prod_next = cycles
+            end
+            return
+        end
+        while prod_i <= #prod_items and prod_items[prod_i].side do
+            local item = prod_items[prod_i]
+            local fifo = fifo_of(item.port)
+            for i = 1, #item.bytes do
+                push_fifo(fifo, item.bytes[i], item.port)
+            end
+            prod_i = prod_i + 1
+            prod_n = 1
+        end
+        if prod_i > #prod_items then
+            return
+        end
+        local item = prod_items[prod_i]
+        local fifo = fifo_of(item.port)
+        if cycles < prod_next or #fifo > 0 then
+            return
+        end
+        push_fifo(fifo, item.bytes[prod_n], item.port)
+        prod_n = prod_n + 1
+        prod_next = cycles + CHAR0_T
+        if prod_n > #item.bytes then
+            prod_i = prod_i + 1
+            prod_n = 1
+            prod_wait = true
+            prod_mark = #txbuf(watch_port())
+        end
+    end
+
+    return product_keys
+end)()
 
 function interrupt(cycles)
     if frozen then

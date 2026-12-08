@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 980" width="1180" height="980" role="img" aria-labelledby="title desc">
   <title id="title">Kernel tick path</title>
-  <desc id="desc">PRT0 enters at the common vector. A task strike clears the timer, maps the system bank, and sets in_kernel before any enable. A strike that finds in_kernel already set does not write BBR and does not store a task stack.</desc>
+  <desc id="desc">PRT0 enters at the common vector and increments tick_count before the frame. A task strike maps the shell bank at BBR 0xF0, then serve reads TCR and TMDR0L, then the path enables and enters nu_decision. A strike that finds in_kernel already set does not write BBR and does not store a task stack.</desc>
   <rect width="1180" height="980" fill="#f6f3ee"/>
   <text x="28" y="36" font-family="sans-serif" font-size="22" font-weight="700" fill="#1c2833">Kernel tick path</text>
   <text x="28" y="60" font-family="sans-serif" font-size="15" fill="#34495e">PRT0 vector is 0xFFE4. The table base is 0xFFE0. I is 0xFF and IL is 0xE0.</text>
 
   <rect x="340" y="84" width="500" height="72" rx="10" fill="#1f4e79"/>
   <text x="360" y="114" font-family="sans-serif" font-size="16" font-weight="700" fill="#ffffff">prt0_isr in common memory</text>
-  <text x="360" y="138" font-family="sans-serif" font-size="14" fill="#ffffff">Push AF. Record the source. Build the register image.</text>
+  <text x="360" y="138" font-family="sans-serif" font-size="14" fill="#ffffff">Increment tick_count. Push AF. Build the register image.</text>
   <polygon points="574,166 606,166 590,188" fill="#1f4e79"/>
 
   <rect x="300" y="196" width="580" height="64" rx="10" fill="#fffaf3" stroke="#b9770e" stroke-width="2"/>
@@ -18,22 +18,22 @@
   <text x="120" y="360" font-family="sans-serif" font-size="14" font-weight="700" fill="#0f6e56">No. Task path.</text>
   <rect x="24" y="372" width="560" height="250" rx="12" fill="#e7f6f1" stroke="#0f6e56" stroke-width="2"/>
   <text x="40" y="400" font-family="sans-serif" font-size="15" fill="#1c2833">Reject a stack at or above 0xF000.</text>
-  <text x="40" y="424" font-family="sans-serif" font-size="15" fill="#1c2833">A PRT source clears the timer first.</text>
-  <text x="40" y="448" font-family="sans-serif" font-size="15" fill="#1c2833">in0 TCR, then in0 TMDR0L, while the task stack is still mapped.</text>
-  <text x="40" y="480" font-family="sans-serif" font-size="15" font-weight="700" fill="#0f6e56">task_bbr_system</text>
-  <text x="40" y="504" font-family="sans-serif" font-size="15" fill="#1c2833">out0 (BBR), 0x80. The next instruction is ld sp, STACK_TOP.</text>
-  <text x="40" y="528" font-family="sans-serif" font-size="15" fill="#1c2833">Store task SP, BBR, and I in the TCB. Set in_kernel.</text>
-  <text x="40" y="552" font-family="sans-serif" font-size="15" fill="#1c2833">serve runs with interrupts still off. PRT counts prt_ticks and clears again.</text>
-  <text x="40" y="576" font-family="sans-serif" font-size="15" fill="#1c2833">Rewrite IL to 0xE0. Then ei. Then jp nu_decision.</text>
-  <text x="40" y="604" font-family="sans-serif" font-size="15" fill="#1c2833">A syscall source enables and enters svc_dispatch instead of serve.</text>
+  <text x="40" y="424" font-family="sans-serif" font-size="15" font-weight="700" fill="#0f6e56">task_bbr_system</text>
+  <text x="40" y="448" font-family="sans-serif" font-size="15" fill="#1c2833">out0 (BBR), 0xF0. The next instruction is ld sp, STACK_TOP.</text>
+  <text x="40" y="472" font-family="sans-serif" font-size="15" fill="#1c2833">Store task SP, BBR, and I in the TCB. Set in_kernel.</text>
+  <text x="40" y="496" font-family="sans-serif" font-size="15" fill="#1c2833">serve then reads TCR and TMDR0L, still with interrupts off.</text>
+  <text x="40" y="520" font-family="sans-serif" font-size="15" fill="#1c2833">tick_count was already incremented in common, before the frame.</text>
+  <text x="40" y="544" font-family="sans-serif" font-size="15" fill="#1c2833">Rewrite IL to 0xE0. Then ei. Then jp nu_decision.</text>
+  <text x="40" y="568" font-family="sans-serif" font-size="15" fill="#1c2833">A syscall source enables and enters svc_dispatch instead of serve.</text>
+  <text x="40" y="600" font-family="sans-serif" font-size="15" fill="#1c2833">0xF0 is the shell bank. The ready lists are there.</text>
 
   <text x="760" y="360" font-family="sans-serif" font-size="14" font-weight="700" fill="#6c3483">Yes. Kernel-mode entry.</text>
   <rect x="620" y="372" width="536" height="250" rx="12" fill="#f5eef8" stroke="#6c3483" stroke-width="2"/>
   <text x="636" y="400" font-family="sans-serif" font-size="15" fill="#1c2833">The image is already on the kernel stack.</text>
   <text x="636" y="424" font-family="sans-serif" font-size="15" fill="#1c2833">Do not write a TCB. Do not write BBR.</text>
   <text x="636" y="448" font-family="sans-serif" font-size="15" fill="#1c2833">A syscall from kernel mode stops in fail_svc.</text>
-  <text x="636" y="480" font-family="sans-serif" font-size="15" fill="#1c2833">Increment nest_depth. Depth at or above the limit stops in fail_nest.</text>
-  <text x="636" y="504" font-family="sans-serif" font-size="15" fill="#1c2833">The shipped limit is 8. The frozen stages use 4.</text>
+  <text x="636" y="480" font-family="sans-serif" font-size="15" fill="#1c2833">Increment nest_depth. Depth at or above 5 stops in fail_nest.</text>
+  <text x="636" y="504" font-family="sans-serif" font-size="15" fill="#1c2833">NEST_LIMIT is 5. Five frames fit in the 128 byte stack.</text>
   <text x="636" y="528" font-family="sans-serif" font-size="15" fill="#1c2833">Call serve. Decrement the depth. Pop the image. reti.</text>
   <text x="636" y="560" font-family="sans-serif" font-size="15" fill="#1c2833">The ASCI top half does not touch a TCB.</text>
   <text x="636" y="584" font-family="sans-serif" font-size="15" fill="#1c2833">The decision resumes with every task pointer left alone.</text>
@@ -44,13 +44,13 @@
   <rect x="24" y="676" width="1132" height="140" rx="12" fill="#e7f0f8" stroke="#1f4e79" stroke-width="2"/>
   <text x="40" y="704" font-family="sans-serif" font-size="16" font-weight="700" fill="#1f4e79">nu_decision, with interrupts on</text>
   <text x="40" y="732" font-family="sans-serif" font-size="15" fill="#1c2833">Wake a console whose ring has a byte. Check the kernel canary.</text>
-  <text x="40" y="756" font-family="sans-serif" font-size="15" fill="#1c2833">Walk ready lists from READY_TOP downward. Take the first list with a count.</text>
-  <text x="40" y="780" font-family="sans-serif" font-size="15" fill="#1c2833">A blocked TCB on that list stops in fail_spin. An empty set stops in fail_empty.</text>
+  <text x="40" y="756" font-family="sans-serif" font-size="15" fill="#1c2833">Walk ready lists from READY3 at 0x021E down to READY0 at 0x0200.</text>
+  <text x="40" y="780" font-family="sans-serif" font-size="15" fill="#1c2833">Those lists are in the shell bank. A blocked TCB on a list stops in fail_spin.</text>
   <text x="40" y="804" font-family="sans-serif" font-size="15" fill="#1c2833">Idle is the ready thread of last resort. Idle is HALT. SLP stays unused.</text>
 
   <rect x="24" y="836" width="1132" height="120" rx="12" fill="#fff6e8" stroke="#b9770e" stroke-width="2"/>
   <text x="40" y="864" font-family="sans-serif" font-size="16" font-weight="700" fill="#9a6408">task_resume</text>
-  <text x="40" y="892" font-family="sans-serif" font-size="15" fill="#1c2833">Load SP, BBR, and I from the TCB. task_bbr_task writes BBR. The next instruction is ld sp, hl.</text>
+  <text x="40" y="892" font-family="sans-serif" font-size="15" fill="#1c2833">Load SP, BBR, and I from the TCB. task_bbr_task writes that BBR. The next instruction is ld sp, hl.</text>
   <text x="40" y="916" font-family="sans-serif" font-size="15" fill="#1c2833">Pop the image. Rewrite IL to 0xE0. A syscall return is ei / ret. An interrupt return is ei / reti.</text>
   <text x="40" y="940" font-family="sans-serif" font-size="15" fill="#1c2833">Clear in_kernel before that enable. Patch stacked A when a syscall result is waiting.</text>
 </svg>

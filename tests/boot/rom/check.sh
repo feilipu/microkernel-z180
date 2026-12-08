@@ -22,7 +22,10 @@
 # SOFTWARE.
 #
 # Assemble the sector-0 boot ROM and prove the boot decision, the receive
-# path, and the program bounds. The socket file is built and not burned.
+# path, and the program bounds. pack_product.py builds a stub socket.
+# That stub is not the seated image. The plan stage packs the shipped
+# layout into the proof directory and runs it to the shell prompt.
+# Neither file is burned.
 set -eu
 
 HERE=$(dirname "$(readlink -f "$0")")
@@ -30,15 +33,7 @@ REPO=$(readlink -f "$HERE/../../..")
 ROOT="$REPO/src/boot"
 BUILD="$REPO/build/images/boot-rom"
 PROOF="$REPO/build/proofs/boot-rom"
-# Native cold boot waits on DMA0. The 30 Nov 2026 ticks does not move
-# those bytes. Prefer the ticks that does when this tree can see it.
-if [ -n "${TICKS:-}" ]; then
-    TICKS=$TICKS
-elif [ -x /home/phillip/src/z88dk/src/ticks/z88dk-ticks ]; then
-    TICKS=/home/phillip/src/z88dk/src/ticks/z88dk-ticks
-else
-    TICKS=z88dk-ticks
-fi
+TICKS=$(sh "$REPO/tests/host/ticks.sh")
 MODEL="$REPO/tests/models/boot-rom.lua"
 
 mkdir -p "$BUILD" "$PROOF"
@@ -118,16 +113,16 @@ need(not chip_erase, "chip-erase command 0x10")
 need(len(socket) == 524288, f"socket {len(socket)}")
 need(socket[:len(boot)] == boot, "socket sector 0")
 need(socket[0x1000] == 0xC3 and socket[0x1003:0x1007] == b"SCB1", "socket header")
-need(socket[0x0F000:0x0F000 + len(kernel)] == kernel, "kernel placement")
-need(socket[0x11000:0x11000 + len(shell)] == shell, "shell placement")
-need(socket[0x20000:0x20004] == b"CPM1", "CP/M marker")
+need(socket[0x0F000:0x0F000 + len(kernel)] == kernel, "stub pack kernel placement")
+need(socket[0x11000:0x11000 + len(shell)] == shell, "stub pack shell placement")
+need(socket[0x20000:0x20004] == b"CPM1", "stub pack CPM1 marker")
 span = socket[0x1000:0x20004]
 span_crc = bytearray(span)
 span_crc[0x0A] = 0
 span_crc[0x0B] = 0
 need(crc16(span_crc) == socket[0x100A] + socket[0x100B] * 256, "socket CRC")
 length = socket[0x1007] + socket[0x1008] * 256 + socket[0x1009] * 65536
-need(length == 0x1F004, f"socket length {length:#x}")
+need(length == 0x1F004, f"stub pack length {length:#x}")
 
 def header(body, length):
     blob = bytearray(length)
@@ -289,8 +284,63 @@ if fail:
     for item in fail:
         print(item)
     sys.exit(1)
-print("PASS")
+print("boot rom stub PASS")
 print(f"boot_end=0x{syms['boot_end']:04X}")
 print(f"boot_cycles={cycles}")
 print(f"socket={len(socket)}")
 PY
+
+# Shipped cold boot. The pack is a proof file, not the seated socket.
+make -C "$REPO/src/kernel" product
+rm -f "$PROOF"/planload.bin "$PROOF"/planload_*.bin "$PROOF"/planload.map \
+    "$PROOF"/asm-plan.err "$PROOF"/plan.bin "$PROOF"/plan-low.bin
+( cd "$ROOT" && z88dk-z80asm -mz180 -b -m -s -I. -O"$PROOF" planload.asm ) \
+    2>"$PROOF/asm-plan.err"
+if [ -s "$PROOF/asm-plan.err" ]; then
+    echo "planload assembler warnings or errors:" >&2
+    cat "$PROOF/asm-plan.err" >&2
+    exit 1
+fi
+python3 "$REPO/tools/pack_plan.py" \
+    --boot "$BUILD/bootrom_code_boot.bin" \
+    --payload "$PROOF/planload_code_payload.bin" \
+    --payload-map "$PROOF/planload.map" \
+    --product "$REPO/build/images/product/system-raw.bin" \
+    --product-map "$REPO/build/images/product/system.map" \
+    --cpm "$REPO/build/images/product/system-raw.bin" \
+    --out "$PROOF/plan.bin"
+python3 "$REPO/tools/stitch_sector0.py" "$PROOF/plan.bin" \
+    "$BUILD/bootrom_code_boot.bin"
+dd if="$PROOF/plan.bin" of="$PROOF/plan-low.bin" bs=65536 count=1 status=none
+
+dd if=/dev/zero of="$PROOF/fat.bin" bs=512 count=2 status=none
+set +e
+MK_PRODUCT_SHELL=1 \
+MK_PLAN_IMAGE="$PROOF/plan.bin" \
+MK_DRIVES_CONSOLES_FAT="$PROOF/fat.bin" \
+    "$TICKS" -mz180 -x "$REPO/build/images/product/system.map" -end proof_done \
+    -int 128 -lua "$REPO/tests/models/storage-system.lua" \
+    -counter 120000000 "$PROOF/plan-low.bin" \
+    >"$PROOF/plan-banner.txt" 2>"$PROOF/plan-ticks.err"
+rc=$?
+set -e
+echo "ticks_exit=$rc" >>"$PROOF/plan-ticks.err"
+
+python3 - "$PROOF/plan-banner.txt" "$PROOF/plan-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+for needle in ("SC131 yash", "Bank 0 refused"):
+    if needle not in text:
+        fail.append(f"missing {needle!r}")
+if "FAIL" in text:
+    fail.append("nu_fail text in the banner")
+if fail:
+    print(text[-4000:])
+    print(err[-2000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("plan boot PASS")
+PY
+echo PASS

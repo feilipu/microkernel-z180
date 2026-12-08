@@ -130,6 +130,10 @@ nc_ok:
 ; Return. Carry set with the entry staged. Carry clear when missing.
 ; Clobber. AF, BC, HL.
 dir_find:
+        IF PRODUCT
+        ld a, OP_FIND
+        jp sh_submit
+        ENDIF
         ld hl, 0
         ld (dir_i), hl
 ; df_lp. Entry loop. One 32-byte entry per pass.
@@ -173,6 +177,10 @@ df_no:
 ; dir_load. Load a directory sector into secbuf. Call. LBA staged.
 ; Return. Buffered. Clobber. AF, BC.
 dir_load:
+        IF PRODUCT
+        ld a, OP_LOAD
+        jp sh_submit
+        ENDIF
         call dir_lba
         ret nc
         call sd_read
@@ -194,6 +202,10 @@ dir_load:
 ; dir_store. Store secbuf to a directory sector. Call. LBA staged.
 ; Return. Stored. Clobber. AF, BC.
 dir_store:
+        IF PRODUCT
+        ld a, OP_STORE
+        jp sh_submit
+        ENDIF
         call dir_lba
         ret nc
         call sd_read
@@ -355,6 +367,10 @@ dla_in:
 ; clus_lba. Cluster to LBA. Data start plus cluster offset times csize.
 ; Call. Cluster staged. Return. LBA staged.
 clus_lba:
+        IF PRODUCT
+        ld a, OP_LBA
+        jp sh_submit
+        ENDIF
         ld hl, work
         ld de, clus
         ld a, (de)
@@ -431,6 +447,10 @@ cl_add:
 ; fat_get. Read a FAT link. Follows one cluster of the chain.
 ; Call. Cluster staged. Return. HL holds the next link. Clobber. AF, HL.
 fat_get:
+        IF PRODUCT
+        ld a, OP_GET
+        jp sh_submit
+        ENDIF
         call fat_point
         ret nc
         call sd_read
@@ -454,6 +474,10 @@ fg_c:
 ; fat_put. Write a FAT link. Stores one link of the chain and mirrors it
 ; to the second FAT. Call. Cluster and link staged. Return. Stored.
 fat_put:
+        IF PRODUCT
+        ld a, OP_PUT
+        jp sh_submit
+        ENDIF
         call fat_point
         ret nc
         call sd_read
@@ -577,6 +601,10 @@ fp_sh:
 ; Call. Hint staged. Return. Carry set with the cluster, or clear when
 ; full. Clobber. AF, BC, HL.
 alloc_clus:
+        IF PRODUCT
+        ld a, OP_ALLOC
+        jp sh_submit
+        ENDIF
         ld hl, clus
         ld de, clus_next
         ld a, (de)
@@ -656,6 +684,10 @@ ac_no:
 ; Call. clus holds the head. Return. Carry set when the chain is freed.
 ; Carry clear when the card read or write fails. Clobber. AF, DE, HL.
 free_chain:
+        IF PRODUCT
+        ld a, OP_FREE
+        jp sh_submit
+        ENDIF
         ld hl, 0
         ld (step_n), hl
 ; fc_lp. Chain step. Follows one link.
@@ -766,6 +798,13 @@ file_begin:
         or a
         ret z
         call dir_use_cwd
+        IF PRODUCT
+        call claim_take
+        ret nc
+        call file_make
+        ret c
+        jp claim_all_drop
+        ENDIF
 ; file_make. Create or replace name11 in dir_clus. The shell file_begin
 ; selects the working directory first. A CP/M drive leaves dir_clus set.
 ; Call. Name packed. Return. Carry set, size zero. Clobber. AF, BC, DE, HL.
@@ -1063,6 +1102,11 @@ fa_new:
 ; Carry clear when the card refuses.
 ; Clobber. AF, BC, DE, HL.
 file_end:
+        IF PRODUCT
+        call fe_body
+        jp claim_all_drop
+        ENDIF
+fe_body:
         ld hl, (file_pos)
         ld a, h
         or l

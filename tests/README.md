@@ -1,12 +1,12 @@
 # Host proofs
 
-The operating image is the preemptive kernel. `make check` runs its proofs in order. The shell is a task in that kernel. `make -C src/monitor` still builds the yash command loop. That loop is not the linked shell task yet.
+The operating image is the preemptive kernel. `make check` runs the nucleus proofs, then the product image, the client lifecycle, and the boot ROM. The linked shell task is `shell_task`. `make -C src/monitor` still builds the standalone yash file, and `make monitor-check` runs that file. It is not the product.
 
 Each nucleus case builds one image and runs it under `z88dk-ticks`. Every `check.sh` assembles that image from the sources its `Makefile` names. `make check` follows `tests/cases.mk` and stops at the first failure. `make verify` runs the nucleus suite and the shell check.
 
 ## How to add a case
 
-1. Add the sources: a frozen stage goes under `tests/<type>/<case>/image/` with its own `z180.inc`; a product case (`tests/boot/*`, `tests/storage/system`, `tests/shell/monitor`) builds from `src/`.
+1. Add the sources: a frozen stage goes under `tests/<type>/<case>/image/` with its own `z180.inc`; a product case (`tests/boot/*`, `tests/storage/system`, `tests/storage/product`, `tests/storage/lifecycle`, `tests/shell/monitor`) builds from `src/`.
 2. Add the device model under `tests/models/`, data fixtures under `tests/fixtures/`, shared generators under `tools/`. Nothing case-local stays in a `host/` directory.
 3. Add `check.sh` beside the case (or beside `image/`, for stages). It must assemble with `z88dk-z80asm -mz180`, write every artifact under `$PROOF` (default `$BUILD_ROOT/proofs/<case>`), read every model path from the environment with a relative fallback, and exit 0 printing the manifest success line only when every assertion holds.
 4. Add the case slug, directory, and success line to `tests/cases.mk`, and a `check-<case>` / `image-<case>` chain link in the top-level `Makefile`.

@@ -21,15 +21,19 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 #
-# Product shell slot lifecycle. cpm 1 starts the CCP in that bank.
-# DIR lists the fixture, exit returns to the shell, banks reports cold,
-# and rmb 1 clears the slot. A later cpm 1 starts the CCP again.
+# Product shell slot lifecycle. cpm . 1 mounts bank 1 and returns.
+# Ctrl-] moves port 0 onto that client. DIR lists the fixture.
+# exit returns the port to the shell. banks reports cold.
+# rmb 1 clears the slot. A later cpm . 1 starts the CCP again.
+# The fixture root is empty, so directory entries A and B are planted.
 set -eu
 
 HERE=$(dirname "$(readlink -f "$0")")
 REPO=$(readlink -f "$HERE/../../..")
 BUILD="$REPO/build/images/product"
 PROOF="$REPO/build/proofs/lifecycle"
+
+TICKS=$(sh "$REPO/tests/host/ticks.sh")
 
 mkdir -p "$PROOF"
 make -C "$REPO/src/kernel" product
@@ -43,13 +47,36 @@ src = pathlib.Path(sys.argv[1])
 (src / "B" / "SRC_B.TXT").write_bytes(bytes([0x42]) * 128)
 PY
 python3 "$REPO/tests/fixtures/mkfat_system.py" "$FAT" --src "$PROOF/cpm-src"
+python3 - "$FAT" << 'PY'
+import struct, sys
+from pathlib import Path
+path = Path(sys.argv[1])
+image = bytearray(path.read_bytes())
+bps = struct.unpack_from("<H", image, 11)[0]
+reserved = struct.unpack_from("<H", image, 14)[0]
+fats = image[16]
+spf = struct.unpack_from("<H", image, 22)[0]
+root = (reserved + fats * spf) * bps
+
+def plant(off, letter, cluster):
+    image[off:off + 11] = letter.encode() + b" " * 10
+    image[off + 11] = 0x10
+    for i in range(12, 32):
+        image[off + i] = 0
+    struct.pack_into("<H", image, off + 26, cluster & 0xFFFF)
+    struct.pack_into("<H", image, off + 20, (cluster >> 16) & 0xFFFF)
+
+plant(root, "A", 2)
+plant(root + 32, "B", 6)
+path.write_bytes(image)
+PY
 
 set +e
 MK_PRODUCT_SHELL=1 \
-MK_PRODUCT_LINES='cpm 1|DIR|exit|banks|rmb 1|cpm 1|DIR|exit|banks' \
+MK_PRODUCT_LINES='cpm . 1|^1D|DIR|exit|banks|rmb 1|cpm . 1|^1D|DIR|exit|banks' \
 MK_DRIVES_CONSOLES_PROOF="$PROOF/host-io.txt" \
 MK_DRIVES_CONSOLES_FAT="$FAT" \
-    z88dk-ticks -mz180 -x "$BUILD/system.map" -end proof_done \
+    "$TICKS" -mz180 -x "$BUILD/system.map" -end proof_done \
     -int 128 -lua "$REPO/tests/models/storage-system.lua" \
     -counter 80000000 "$BUILD/system-raw.bin" >"$PROOF/banner.txt" 2>"$PROOF/ticks.err"
 rc=$?

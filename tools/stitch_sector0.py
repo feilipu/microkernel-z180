@@ -50,6 +50,8 @@ def main():
         raise SystemExit("fl_reset moved")
     if image[SECTOR] != 0xC3:
         raise SystemExit("entry at 0x1000 is not a jump")
+    if image[SECTOR + 3:SECTOR + 7] != b"SCB1":
+        raise SystemExit("entry at 0x1000 has no SCB1 header")
     print(f"sector 0 matches boot ROM {len(image)} bytes")
 
 

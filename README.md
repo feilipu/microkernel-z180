@@ -1,22 +1,24 @@
-# Z180 microkernel for CP/M 2.2
+# Seven CP/M programs, one Z180
 
-The product is the kernel in `src/kernel/`. The shell is one task. Seven CP/M clients can run with it. The shell bank is `BBR` `0xF0`, physical `0xF0000` to `0xFEFFF`. Client banks 1 to 7 are `BBR` `0x80` through `0xE0`. Those values are in `src/kernel/z180.inc`. Link addresses are in `build/images/product/system.map`.
+This is a preemptive kernel for the Z180. It runs several CP/M 2.2 programs at the same time. Each program has its own bank, its own page zero, and its own transient program area. The shell is a task beside them. A 256 Hz tick preempts. The disk thread and the shell outrank a client, so a long program does not own the machine.
 
-`cpm n` starts bank `n` and returns to the shell prompt. `rmb n` clears that bank. Ctrl-[ and Ctrl-] move the port that received the key across the shell and the started clients. The shell may be left with no port. A step back onto the shell prints `Returned`. There is no `con` command.
+Start a program with `cpm`. The shell prints `Bank N` and returns to the prompt. That program stays scheduled with no serial port attached. Console output is kept until a port arrives. Console input waits. Give it a serial port with Ctrl-[ or Ctrl-], or take the port back. A step back onto the shell prints `Returned`. The shell can hold neither port. The board has two ASCI ports and seven client banks, so several programs run while two of them can talk.
 
-Each client bank is one CP/M machine. Page zero, the TPA, and the BDOS belong to that bank. The CCP is linked at `0xE000` and meets the BDOS at `0xE900`. The BDOS base is that page. The six serial bytes sit at `0xE900`. The standard entry is `JP fbase` at `0xE906`. `CALL 5` jumps to `0xE906`. The TPA runs from `0x0100` to `0xE900`. The BIOS jump table is at `0xFF00` and `WBOOT` is at `0xFF03`. Common RAM is 4 KB. The ASCI rings sit in that window at `0xFB00` to `0xFE7F`.
+The machine is a Small Computer Workshop board. The prototype is the SC131: 512 KB of flash, 512 KB of SRAM, and an SD card, at 36.864 MHz. Drives `A` through `P` are directories on one FAT32 volume. One disk thread serves every client. A file that another bank already holds is refused for open and for read. `flash` programs a new image in place and leaves sector 0 on the chip.
 
-The socket file is `build/images/plan/socket.bin`. `make -C src/kernel plan` builds it. Do not burn `build/images/monitor/sc131-yash.bin` as this kernel.
+The shell bank is `BBR` `0xF0`. Client banks 1 to 7 are `BBR` `0x80` through `0xE0`. Common RAM is 4 KB, logical `0xF000` to `0xFFFF`. The program area in each client runs from `0x0100` to the BDOS at `0xE900`, which is 59392 bytes. `CALL 5` enters at `0xE906`. The BIOS warm start is at `0xFF03`.
 
-The program area is 59392 bytes. MP/M II keeps about 16 KB in common memory, so its program area is 48896 bytes.
+## RomWBW
 
-The CPM-IDE `ZORK.CPM` image holds the Zork programs. `SYS.CPM` holds `XMODEM.COM`. Start Zork in one bank. The shell prompt is still there. `xget` receives a file while that bank runs.
+RomWBW is the firmware most of these boards already run. HBIOS lives in ROM. Banks hold that BIOS, a RAM disk, disk buffers, and one user program area. The disk can carry many files and several operating-system images, and the loader can start CP/M 2.2, ZSDOS, CP/M 3, or another system such as FUZIX. One of those systems runs. Under CP/M, one program runs. This kernel uses the same 512 KB map and runs up to seven CP/M 2.2 programs together. The shell stays scheduled while they run.
 
-`docs/architecture/targets.md` is the board file. `docs/architecture/monitor.md` describes the shell commands and the standalone image.
+## MP/M II
 
-## Standalone yash file
+MP/M II is Digital Research's multi-user CP/M. Each console is a process in its own bank, and the clock can preempt. The Programmer's Guide (August 1982) puts the operating system in common memory, typically 16 KB, so the usual user segment is 48 KB. The System Implementor's Guide puts the whole system at about 27 KB, of which 16 KB must stay common. A program in that usual layout has 48896 bytes from `0x0100` to the common base. This kernel keeps a 4 KB common window and a private BDOS stub in each bank. The program area is 59392 bytes. Consoles and banks stay separate resources: two serial ports, seven programs.
 
-`build/images/monitor/monitor.bin` is the standalone shell. `make -C src/monitor` builds it. In that file the shell stays in flash at bank 0. Ctrl-[ steps to the lower warm bank. Ctrl-] steps to the higher warm bank. The shell is in that ring. That file is not the product map.
+## CP/M Plus
+
+CP/M Plus, also called CP/M 3, is one user and one program. The banked system moves most of the BDOS into another bank. The resident BDOS is 1.5 KB, and further banks hold directory hashes and disk buffers. A tuned machine often reports a transient program area near 60 KB. Those extra banks do not hold a second program. This kernel gives each client 59392 bytes, which is less room than that tuned CP/M Plus, and it runs several of those clients at once. The calls are CP/M 2.2.
 
 ## Commands
 
@@ -25,20 +27,20 @@ The prompt is `>`.
 - `cd` sets the working directory. `.` is the current directory. `..` is the parent. `cd ../..` climbs two levels. A path may start with `/`.
 - `pwd` prints the working directory.
 - `ls` lists a directory. The line shows the attribute marks, the size, and the name. A footer shows the file count, the directory count, and the free bytes.
-- `cpm` mounts `A` through `P` of the working directory on the next free bank and starts CP/M. On the product the shell stays at the prompt.
-- `cpm n` starts bank `n`. On the product the shell stays at the prompt. In the yash file this enters that bank.
-- `cpm path n` mounts that directory on bank `n` when the bank is cold. `.` is the working directory. `..` is the parent.
-- Ctrl-[ moves the port that received the key to the next lower started client. Ctrl-] moves it to the next higher one. The shell is in that ring. The key is not delivered. The yash file steps warm banks with the same keys. `md` and Ctrl-\ stay in that file.
+- `cpm` mounts `A` through `P` of the working directory on the lowest free bank and starts CP/M. The shell stays at the prompt.
+- `cpm n` starts bank `n`. The shell stays at the prompt. A bank that has never been mounted still starts.
+- `cpm path n` mounts that directory on bank `n` when the bank is cold. A warm bank prints `warm bank N` and keeps its drives.
+- Ctrl-[ moves the port that received the key to the next lower started client. Ctrl-] moves it to the next higher one. The shell is in that ring. The key is not delivered to the program.
 - `rm name` deletes one file. A directory or a read-only file is refused.
 - `cp src dst` copies one file. The same name in the same directory does nothing.
 - `mv src dst` moves one file. An existing destination is refused.
-- `rmb n` clears the warm lock. A later `cpm` can mount a new directory on that bank.
+- `rmb n` stops that client and clears the warm lock. The shell keeps the drive set. A later `cpm n` starts the bank again.
 - `mkcpm name` makes the drive tree `name/A` through `name/P`.
-- `format yes` writes one MBR FAT32 partition. `xget` receives one file by XMODEM-128 CRC. On the product, `flash` jumps to the ROM burner at `0x0003` and takes no filename. Start the sender before that command. Do not use `lsx`. The send order is the Product flash section of `docs/architecture/monitor.md`. The yash file's `flash` programs a file into the chip.
+- `format yes` writes one MBR FAT32 partition.
+- `xget name` receives one file into the working directory by XMODEM-128 CRC.
+- `flash` jumps to the ROM burner at `0x0003`. It takes no filename. Start the sender before the command. Do not use `lsx`. The send order is the Product flash section of `docs/architecture/monitor.md`.
 
-The shell prints `Bank N` before CP/M starts. A warm bank keeps its drives.
-
-On the product, Ctrl-[ and Ctrl-] move the port that received the key. The yash file uses those keys to step warm banks. The key is not delivered to the program. `md` dumps 16 bytes in the yash file only. Ctrl-\ detaches a yash TTY or CRT port. The product has neither.
+The shell prints `Bank N` before CP/M starts. A second start of a client that is still running prints `busy`.
 
 ## How to build
 
@@ -46,24 +48,23 @@ Build on the Ubuntu container. From the repository root:
 
 ```
 make -C src/kernel plan
-make -C src/monitor
-make monitor-check
 make check
 ```
 
-The first command writes the product socket file. The second writes the 64 KB yash file. `make monitor-check` is the yash host check. It is not `make check`. `make check` builds the nucleus proofs. `AGENTS.md` names the tools, the risks, and the later clients.
+The first command writes `build/images/plan/socket.bin`, the operating image. `make check` runs the kernel tests. `AGENTS.md` names the tools and the limits.
 
 ## Hardware
 
-- SC131 is the prototype. It has 512 KB of flash, 512 KB of SRAM, and an SD card on CSI/O. ASCI0 is 115200 8N2. ASCI1 is 115200 8N2. The clock is 36.864 MHz.
+- SC131 is the prototype. It has 512 KB of flash, 512 KB of SRAM, and an SD card on CSI/O. ASCI0 and ASCI1 are 115200 8N2. The clock is 36.864 MHz.
 - SC130 and SC126 use the same flash and RAM map. The IDE driver is not in this image.
 - SC140, SC503, SC111 with SC119, and SC722 with SC721 use the same map. The board file is `docs/architecture/targets.md`.
 
 ## Documents
 
-- `AGENTS.md` — how to build the shell, the limits, and the later clients.
+- `AGENTS.md` — how to build, and the limits.
 - `tools/rc-screen` — the Mac console. `tools/rc-burn` — the programmer wrapper.
-- `docs/architecture/monitor.md` — the shell, the image, and the disk calls.
+- `docs/architecture/monitor.md` — the shell commands and the disk calls.
 - `docs/architecture/targets.md` — the Workshop boards.
+- `docs/architecture/method-of-operation.md` — the scheduler, the banks, and the disk thread.
 - `docs/README.md` — the document index.
-- [Wiki](https://github.com/feilipu/microkernel-z180/wiki) — the same pages, with an index and links back to these documents.
+- [Wiki](https://github.com/feilipu/microkernel-z180/wiki) — the same material, with links back to these documents.

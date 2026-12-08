@@ -1,6 +1,6 @@
 # SC131 shell
 
-The shell is the command line in `src/monitor/`. Reset enters it. The image is linked at address 0 and runs with `BBR` at 0. It is the place a hung bank returns to. It is not a CP/M command processor.
+The shell is the command line in `src/monitor/`. On the operating image it is a task at `BBR` `0xF0`, physical `0xF0000` to `0xFEFFF`. It is not a CP/M command processor. Bank 0 is refused. It is not this shell.
 
 Three images are easy to mix up.
 
@@ -10,16 +10,13 @@ Three images are easy to mix up.
 | Socket pack | `build/images/monitor/sc131-yash.bin`, 524288 bytes. `src/monitor/pack.py` builds it. | Do not burn this pack unless a socket burn was asked for. |
 | Plan image | `build/images/plan/socket.bin`. `make plan` builds it. | The operating image. `flash` writes the payload. |
 
-The proof image `system.bin` frames three fixed clients and a placeholder shell in the spare bank (`BBR` `0xC0`). The product image does not. Its shell client uses `BBR` `0xF0`, physical `0xF0000` to `0xFEFFF`. CP/M clients use `BBR` `0x80` through `0xE0`.
-The yash loop, banks 1 to 7, the Ctrl keys, `cpm`, `rmb`, and console detach live in the monitor image.
-Compute and disk work continue while a task is not blocked.
-This nucleus has no detach primitive.
-A ready monitor at priority 3 runs before the disk thread.
+The operating image is the plan file. Its shell is `BBR` `0xF0`. CP/M banks 1 to 7 are `BBR` `0x80` through `0xE0`. Bank 1 is `0x80`. Bank 7 is `0xE0`.
+The command loop runs in that shell bank.
+There is no detach command.
+A ready shell at priority 3 runs before the disk thread.
 
-The shell image is the 64 KB file at address 0.
-`flash` writes that file. It does not erase sector 0 when the sector matches, and it does not write at or above `0x80000`.
-`src/monitor/pack.py` fills the bytes after the shell with `0xFF`, including four reserved slots.
-A socket burn of the pack replaces the whole chip.
+`build/images/monitor/monitor.bin` is the standalone 64 KB file. It is not the operating image.
+`src/monitor/pack.py` builds `build/images/monitor/sc131-yash.bin`. Do not burn that pack unless a socket burn was asked for.
 The named rollback image is `rom-backups/known-good-romwbw.bin`.
 
 ## For an agent
@@ -40,7 +37,7 @@ The product map is in `docs/architecture/targets.md` and in `src/kernel/z180.inc
 
 The product shell does not write `BBR` from the command loop. `md`, Ctrl-\, and the guest disk gate stay in the standalone shell. `cpm` starts a client and returns to the prompt. `rmb` clears one. Ctrl-[ (`0x1B`) and Ctrl-] (`0x1D`) move the port that received the key across the shell and the started clients. The key is not delivered. The shell may be left with no port. A step back onto the shell prints `Returned`. There is no `con` command. A bank copy goes through `dma_span`. An address at or above `0xF000` is common. A zero length copies nothing.
 
-The microkernel lives in common RAM. The shell bank holds the shell, the disk task, and the disk buffer. The ASCI rings are in common RAM at `0xFB00`–`0xFE7F`. Boot copies the ROM window into the shell bank. A TRAP in the shell kills that task. `JP 0` in the shell restarts the command loop.
+The microkernel switch lives in common RAM. The shell bank holds the shell, the disk task, idle, and `nu_decision`. The ASCI rings are in common RAM at `0xFB00`–`0xFE7F`. Boot copies the ROM window into the shell bank. A TRAP in the shell kills that task. `JP 0` in the shell restarts the command loop.
 
 Link addresses are symbols in `build/images/product/system.map`. `cpm` starts the CCP in the asked bank. The product BDOS base is `0xE900`. The standard entry is `0xE906`. `CALL 5` jumps there. The stub ends at `0xF000`. `xget` is in the shell client. The host check does not call it.
 
@@ -70,109 +67,44 @@ Use the existing `rc-screen` session. Do not open the USB serial node. Do not st
 
 Write the sender log to a file. Protocol bytes go to the board only. Success is an ACK of EOT, a silent program, then the banner and `>`.
 
-The yash command is different. It is the section Yash in-situ program.
+The standalone `flash name` command is the section Yash in-situ program. The operating command is Product flash.
 
-The table below is the yash file. It is not the product map.
+## Banks
 
-## Yash file banks
+`CBAR` is `0xF0`. Logical `0x0000`–`0xEFFF` follows `BBR`. Logical `0xF000`–`0xFFFF` is common RAM (`CBR` `0xF0`), physical `0xFF000`–`0xFFFFF`.
 
-`CBAR` is `0xF0`. Logical `0x0000`–`0xEFFF` is the `BBR` bank. Logical `0xF000`–`0xFFFF` is common (`CBR` `0xF0`).
-
-In this file, `BBR` `0xF0` is not a client bank. The product map assigns that value to the shell.
+The shell is `BBR` `0xF0`. It is not bank 0. `parse_bank` in `src/monitor/monitor.asm` builds the client value from `0x70` plus one stride of `0x10` for each bank number. Bank 1 is `0x80`. Bank 7 is `0xE0`.
 
 | Number | `BBR` | Use |
 | --- | --- | --- |
-| 0 | `0x00` | This shell, in flash. Refused. |
-| 1–6 | `0x90`, `0xA0`, `0xB0`, `0xC0`, `0xD0`, `0xE0` | CP/M banks. |
-| 7 | `0x80` | CP/M bank in system RAM. |
+| shell | `0xF0` | Shell. Physical `0xF0000`–`0xFEFFF`. |
+| 1 | `0x80` | CP/M bank 1. |
+| 2 | `0x90` | CP/M bank 2. |
+| 3 | `0xA0` | CP/M bank 3. |
+| 4 | `0xB0` | CP/M bank 4. |
+| 5 | `0xC0` | CP/M bank 5. |
+| 6 | `0xD0` | CP/M bank 6. |
+| 7 | `0xE0` | CP/M bank 7. |
 
-![Yash banks and the in-situ program path](../diagrams/shell-banks.svg)
+The token `0` prints `Bank 0 refused` and does not write `BBR`. Any other bad token prints `Bank 1-7`.
 
-Reset copies the common block. The shell stays in flash. `cpm` copies the CCP into the bank.
+![Shell bank and CP/M banks 1 to 7](../diagrams/shell-banks.svg)
 
-![Where the stub, the shell, the CCP, and common code sit](../diagrams/shell-copy.svg)
+Sector 0 is the boot ROM. The plan payload at physical `0x1000` copies the kernel from physical `0x0F000` to `0xFF000`, then the shell page from physical `0x10000` to `0xF0000`. The shell copy is `0xF000` bytes and stops at `0xFEFFF`. The shell runs from that SRAM bank. Banks `0x80` through `0xE0` stay empty until `cpm`.
 
-Reset copies the 4 KB common block from flash `0x0F000` to SRAM `0xFF000`.
-Sector 0 holds the reset stub and jumps to `shell_main` at `0x1000`.
-The shell from `0x1000` stays in flash and runs there.
-`cpm` copies from `0xE000` up to `0xEF7E` and writes page zero.
-`cpm` does not fill the transient program area at `0x0100`.
+![Sector 0, the shell page, and a CP/M bank](../diagrams/shell-copy.svg)
 
-`monitor.bin` is 65536 bytes.
-`tools/section_image.py` copies each linked section to its head.
-A byte with no section stays `0x00`.
+`cpm` copies the CCP and the BDOS stub from the flash window at `BBR` 0, starting at the CCP head, for the span up to `0xF000`. It then plants page zero in the asked bank. `JP` at `0x0000` is BIOS WBOOT `0xFF03`. `JP` at `0x0005` lands on `0xE906`. Address `0x0066` stays inside the FCB. NMI is not handled. The TPA runs from `0x0100` to `0xE900`. The copy does not fill the TPA below the CCP.
 
-| Section | Head | Tail | Contents |
-| --- | --- | --- | --- |
-| `code_boot` | `0x0000` | `0x0084` | Reset stub. `mon_done` and `fl_reset` stay in this sector. |
-| `code_shell` | `0x1000` | `0x604D` | Shell, FAT, and the disk path. |
-| `rodata_lib` | `0xE000` | `0xEF7E` | CCP at `0xE000`. BDOS at `0xE900`. BIOS at `0xEF00`. |
-| `code_common` | `0xF000` | `0xFF4C` | Bank gate, console, and the flash program. |
-| `code_vectors` | `0xFFE0` | `0xFFF2` | Nine interrupt words. Same sector as common. |
+The shell prints `Bank N` and returns to the prompt. The client runs while the shell waits for the next command. A client with no serial port stays scheduled. Its console output is kept until a port arrives. Console input waits. A second start of a client that is still held prints `busy`.
 
-These tails are the shell file in the first table.
-Shell code ends at `0x604D`.
-Bytes from `0x604D` to `0xDFFF` are `0x00`.
-The CCP image ends at `0xEF7E`.
+A command with no bank takes the lowest bank from 1 to 7 whose drive set is empty. When all seven have a drive set, the shell prints `no bank`. `cpm name n` mounts only when the warm lock is clear. A warm bank prints `warm bank N` and keeps its drives. A missing `A` prints `A: not mounted` and stays at the prompt. `cpm n` on a bank that has never mounted still starts that client. It does not print `no drives`.
 
-Common RAM ends at `0xFF4C`.
-The lock table is eight slots.
-Do not add lock slots without a new measurement of that tail.
+`rmb n` clears the warm lock and clears that client. The shell's saved drive set for the bank stays, so a later `cpm n` starts it again.
 
-The BIOS jump page stays at `0xEF00` in the bank image.
-`LD L,n` keeps every BIOS jump in that page.
-The page is banked RAM.
-Common RAM starts at `0xF000`.
-The shell window is flash, so writable kernel data stays in common RAM.
-A disk call switches bank once in `bd_gate`. A 128-byte record write uses DMA0.
+Ctrl-[ and Ctrl-] move the port that received the key across the shell and the started clients. The key is not delivered. The shell may be left with no port.
 
-`parse_bank` accepts one digit from 1 to 7.
-The token `0` returns carry clear and A holds 0.
-The shell prints `Bank 0 refused` and does not write.
-Any other bad token returns carry clear and A holds 1.
-The shell prints `Bank 1-7`.
-
-`cpm` enters through `ccp_warm`.
-That reload writes 256 bytes of page zero in the selected bank.
-It copies the CCP, sets the warm lock, and marks that bank running.
-Offset `0x0000` is `JP bios_wboot`.
-That entry is at `0xEF03` and jumps to `ccp_warm`.
-Offset `0x0005` is `JP bdos`.
-The word at `0x0035` is `0xF000`.
-`bank_go` loads `SP` from `0x0035`.
-Offset `0x0066` is left zero. NMI is not handled.
-`rmb` clears the task.
-The drive clusters for that bank stay.
-
-Each bank keeps its own TPA from `0x0100` to `0xE900`.
-That address is the BDOS entry at `CALL 5`.
-A warm boot copies from `0xE000` up to `0xEF7E`.
-It does not clear the TPA below `0xE000`.
-Common RAM cannot hold the resident BDOS.
-The directory record at `0xEF7E` stays across that copy.
-
-The dispatch starts at `0xE906`.
-The console router occupies `0xEAA7` to `0xEC10`.
-A console byte stays in the mapped bank.
-The resume stack is the word at `0xEC10`.
-The resume routines end at `0xEC4A`.
-The bytes from `0xEC4A` to `0xEC61` stay blank.
-
-A command with no bank takes the lowest bank from 1 to 7 with an empty drive set.
-When all seven banks have drives, the shell prints `no bank`.
-The shell prints `Bank N` before it enters.
-`ccp_warm` does not print the bank.
-`cpm name n` replaces the drives only when the warm lock is clear.
-A warm bank prints `warm bank N` and keeps its drives.
-
-`banks` prints that directory after cold, warm, stopped, or running.
-The record is 89 bytes at `0xEF7E` in the bank.
-The CCP copy stops at `0xEF7E` and leaves the record.
-
-The establish path tests that lock before it writes the drive row.
-It tests the lock again before it enters the bank.
-
-![Cold mount, warm entry, and rmb](../diagrams/cpm-banks.svg)
+![cpm, the warm lock, and rmb](../diagrams/cpm-banks.svg)
 
 ## Product commands
 
@@ -180,7 +112,7 @@ The product dispatch is `rmb`, `rm`, `cp`, `mv`, `disk`, `cd`, `pwd`, `ls`, `cpm
 
 ## Yash commands
 
-The table below is the yash file. The prompt is LF, `>`, space. The names are the commands in the table below.
+These rows are the standalone command set. The operating commands are the section above. The prompt on that file is LF, `>`, space.
 
 | Command | What it does |
 | --- | --- |
@@ -350,51 +282,20 @@ Each letter uses one parameter block of 8 MB and 2 KB blocks.
 A clear bit is one free 2 KB block, and the vector holds 4096 bits.
 DMAP shows the same file count in each user column.
 
-The BIOS jump table is at `0xEF00`.
-`WBOOT` is at `0xEF03`.
-A program can use `LD L,n` from that entry and stay in the page.
-
-`ccp_warm` is the CCP reload.
-`cpm` enters through that reload.
-`ccp_warm` writes `JP bios_wboot` at `0x0000`.
-BDOS function 0 also jumps to `ccp_warm`.
-`ccp_patch` writes `JP ccp_warm` over the DRI return at `0xE75A`.
-The patch writes that address only when the byte is `0xC3`.
-
-That return follows `CALL 0100`.
-Each reload copies the ROM image and writes page zero.
-The copy clears `bd_drive`, `bd_user`, and `bd_dmaa`.
-A client return passes the logged user and drive in `C`.
-A shell entry and a bank step with no saved stack pass `C` as 0.
-`exit` returns to the shell prompt.
+The BIOS jump table is at `0xFF00`.
+`WBOOT` is at `0xFF03`.
 
 `cpm` stores the bank number in `cpm_bank` and the `BBR` value in `cpm_bbr`.
-`ccp_warm` reloads that bank.
+On this image `ccp_warm` starts that client and returns to the prompt.
+`plant_page0` writes `JP` at `0x0000` to `0xFF03` and `JP` at `0x0005` to `0xE906`.
+BDOS function 0 enters `cpm_bios_wboot`. A TRAP kills the client. Otherwise the CCP restarts.
+`exit` returns to the shell prompt.
 
-Ctrl-[ (`0x1B`) steps to the next lower warm bank.
-Ctrl-] (`0x1D`) steps to the next higher warm bank.
-The shell is the first place in that ring.
-The highest warm bank wraps to the shell.
-The shell wraps to the highest warm bank.
-With no warm bank, both keys stay at the shell.
-
-XMODEM still stores `0x1B`, `0x1C`, and `0x1D` as file data.
-
-`asci0_isr` and `asci1_isr` take both keys.
-The CP/M console reader takes them too.
-The shell prompt takes them too.
-Those keys do not enter the command line.
-`exit` still returns to the shell.
-Reset still enters the shell.
-
-A guest that runs with interrupts disabled does not see these keys.
-Console output does not poll the receiver.
-
-A step into a bank with a saved stack returns to that program.
-The rotation key is not delivered to the program.
-A step into a bank with no saved stack reloads the CCP and prints `Bank N`.
-That reload does not mount the drives again.
-A step back to the shell prints `Returned`.
+Ctrl-[ (`0x1B`) and Ctrl-] (`0x1D`) move the port that received the key.
+The shell is in that ring. The shell may hold neither port.
+The key is not delivered.
+`xget` still stores `0x1B` and `0x1D` as file data.
+A step back onto the shell prints `Returned`.
 
 ## Disk
 
@@ -438,7 +339,7 @@ The word `yes` retyped proceeds.
 An empty or mismatched line prints `format aborted` and returns with no write run.
 A card with no protective slot formats without asking.
 An unreadable sector 0 refuses like a missing card.
-A rotation key at the ask leaves the shell when a warm bank exists.
+Ctrl-[ and Ctrl-] are not delivered to that line.
 The card stays untouched.
 With no warm bank, the ask stays open.
 Back up a GPT card before formatting it here.
@@ -464,7 +365,7 @@ DMA0 cycle steal copies each accepted block into the sector buffer.
 
 A duplicate block is acknowledged and not written. `CAN` (`0x18`) cancels. Thirty `NAK`s, then the transfer stops. The host side is `sx`. Names are 8.3 in the working directory. A name may contain digits. A directory walk follows the cluster chain. Replacing a name frees the old cluster chain, including an end mark of `0x0FFFFFF8`–`0x0FFFFFFF` (`src/monitor/fatfile.asm`).
 
-`mkcpm` makes a drive tree in the volume root. The tree is the named directory plus `A` through `P`, each with dot entries. The chain grows when one cluster is not enough (`mk_cpm_tree` in `src/monitor/fatfile.asm`). An existing name is refused. The command stays in the shell because the shell owns the card.
+`mkcpm` makes a drive tree in the volume root. The tree is the named directory plus `A` through `P`, each with dot entries. The chain grows when one cluster is not enough (`mk_cpm_tree` in `src/monitor/fatfile.asm`). An existing name is refused. The command stays in the shell. The disk thread owns the card and runs the job.
 
 `cpm name` stores the sixteen drive clusters for the chosen bank. `cpm n` enters that bank from the saved drives and does not walk the card.
 
@@ -488,11 +389,15 @@ The symbols are `SD_TICKS_4S` and `SD_TICKS_1S` in `src/monitor/z180.inc`.
 
 The shell holds the lamp on.
 A guest bank holds the lamp off.
-The prompt turns the lamp on again, and it enables the tick.
+The 256 Hz tick applies that mode.
+The product tick maps the shell bank for that write and restores `BBR`.
 Disk read toggles the lamp every 32 ticks.
 Disk write toggles the lamp every 8 ticks.
-A long command keeps one rate until the prompt returns.
+A long command keeps one rate until it returns.
 A nested sector read does not change a write command's rate.
+The end of the command restores the lamp the console left.
+The shell lamp comes back on.
+A guest lamp stays off.
 
 ## Console stall
 

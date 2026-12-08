@@ -20,9 +20,9 @@
 ; OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 ; SOFTWARE.
 ;
-; BANK_0 disk thread. The only CP/M caller of mini-FAT.
-; The shell calls its own FAT code only while disk_hold is set.
-; This thread does not start a request during that hold.
+; BANK_0 disk thread. The only caller of mini-FAT.
+; The product shell submits file work to this thread.
+; The write lock is one claim per file.
 ;
 ; A CP/M instance is launched with any set of A: through P: drive
 ; directories, sourced from any host subdirectory, into any bank. Each
@@ -76,8 +76,8 @@ rom_go:
 ; disk_thread. Disk server thread. Mounts the volume, records the drive
 ; letters, then loops: accept one caller, pull its context, install its
 ; bank's drive row, run the ROM, push the context back, and report
-; FN_DONE. Priority 2. The only caller of the BDOS mini-FAT.
-; The product shell uses fatfile.asm under FN_DLOCK. Call. Framed once
+; FN_DONE. Priority 2. The only caller of mini-FAT.
+; A product shell file call is a job on this thread. Call. Framed once
 ; at boot. Return. Never returns.
 disk_thread:
         call disk_clear
@@ -110,6 +110,13 @@ disk_loop:
 ; one-writer rule, pushes the context back, and completes the waiter.
 disk_pulled:
         call disk_reap
+        IF PRODUCT
+        ld hl, (disk_waiter)
+        ld de, TCB_SHELL
+        or a
+        sbc hl, de
+        jp z, shell_turn
+        ENDIF
         call ctx_pull
         IF PRODUCT
         call disk_ensure
@@ -472,9 +479,11 @@ ctx_dma:
 ; the same cluster. Isolation is two banks naming different ones.
 ; The operational rule is one writer per file until an MP/M lock layer exists.
 ; drives_install. Install the caller's drive row.
-; The product copies the 16 shell clusters for that client bank.
-; The proof widens the 8-bit drive_map row. A bank with no row is
-; refused, so it cannot inherit the previous caller's map.
+; The product copies that client's 16 clusters. An all-zero row is
+; copied and the call returns Z: every letter is unmounted. The shell
+; bank is not a client, and that call returns NZ.
+; The proof widens the 8-bit drive_map row. A BBR that is not a
+; launched bank returns NZ, so it cannot inherit another row.
 ; Call. disk_waiter holds the TCB. Return. Z installed, NZ no row.
 ; Clobber. AF, BC, DE, HL.
 drives_install:
@@ -578,16 +587,14 @@ bi_no:
         ret
 
         IF PRODUCT
-; disk_ensure. Mount on the first request. A missing card records the
-; failure and returns NZ. Letter clusters come from the shell drive
-; row. Call. Disk thread. Return. Z mounted, NZ failed.
+; disk_ensure. Mount on the first request. A missing card returns NZ
+; and the next request tries again. Letter clusters come from the
+; shell drive row. Call. Disk thread. Return. Z mounted, NZ failed.
 ; Clobber. AF, BC, DE, HL.
 disk_ensure:
         ld a, (disk_mounted)
         cp 1
         ret z
-        cp 2
-        jr z, de_nz
         call fat_mount
         jr nc, de_bad
         ld a, (_cpm_fat_vol)
@@ -598,9 +605,8 @@ disk_ensure:
         xor a
         ret
 de_bad:
-        ld a, 2
+        xor a
         ld (disk_mounted), a
-de_nz:
         or 1
         ret
 
@@ -628,17 +634,17 @@ drive_map:
         defb 2, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
         defb 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 
-; Eight write claims. flag, owner BBR, directory cluster, 11-byte name.
+; Eight write claims. flag, owner BBR, four-byte directory cluster, 11-byte name.
 ; The proof workload keeps GROW and SIDE open from the grow phase; four
 ; slots deny the letter walk's take, five is the observed minimum, and
 ; eight leaves margin. Rename moves a claim instead of orphaning it, and
 ; FN_KILL reaps a dead bank's claims. The walk closes every file it
 ; makes, so the table does not grow without bound.
 defc OW_N              = 8
-defc OW_SZ             = 14
+defc OW_SZ             = 17
 
 ow_tab:         defs OW_N * OW_SZ, 0
-ow_cl:          defb 0
+ow_cl:          defs 4, 0
 ow_bbr:         defb 0
 ow_nm:          defs 11, 0
 ow_fresh:       defw 0
@@ -682,10 +688,19 @@ ow_drv:
         ld d, 0
         ld hl, _cpm_dir_sclust
         add hl, de
+        ld de, ow_cl
+        ld bc, 4
+        ldir
+        ld hl, ow_cl
+        ld b, 4
+ow_any:
         ld a, (hl)
-        ld (ow_cl), a
         or a
-        jr z, ow_bad
+        jr nz, ow_name
+        inc hl
+        djnz ow_any
+        jr ow_bad
+ow_name:
         ld hl, bdos_fcb+1
         ld de, ow_nm
         ld bc, 11
@@ -717,10 +732,13 @@ ow_id_new:
 ; the name denies; the same bank may take it again. Call. Staged.
 ; Return. Z to write, NZ refused. Clobber. AF, BC, DE, HL.
 ow_take:
-        ld hl, 0
-        ld (ow_fresh), hl
         call ow_id
         jr nc, ow_no
+; ow_take_key. Take a claim already staged in ow_cl, ow_nm, and ow_bbr.
+; The shell uses this. ow_id is not called. Return. Z held, NZ refused.
+ow_take_key:
+        ld hl, 0
+        ld (ow_fresh), hl
         call ow_find
         jr z, ow_alloc
         inc hl
@@ -742,9 +760,10 @@ ow_alloc:
         inc hl
         ld a, (ow_bbr)
         ld (hl+), a
-        ld a, (ow_cl)
-        ld (hl+), a
         ex de, hl
+        ld hl, ow_cl
+        ld bc, 4
+        ldir
         ld hl, ow_nm
         ld bc, 11
         ldir
@@ -757,6 +776,7 @@ ow_alloc:
 ow_release:
         call ow_id
         ret nc
+ow_release_key:
         call ow_find
         ret z
         inc hl
@@ -775,6 +795,9 @@ ow_release:
 ow_other:
         call ow_id
         jr nc, ow_none
+; ow_other_key. NZ when ow_bbr does not hold the staged name.
+; Z when the slot is free or this bank holds it. ow_id is not called.
+ow_other_key:
         call ow_find
         jr z, ow_none
         inc hl
@@ -847,9 +870,10 @@ ow_ren_take:
         inc hl
         ld a, (ow_bbr)
         ld (hl+), a
-        ld a, (ow_cl)
-        ld (hl+), a
         ex de, hl
+        ld hl, ow_cl
+        ld bc, 4
+        ldir
         ld hl, ow_nm
         ld bc, 11
         ldir
@@ -919,10 +943,10 @@ orb_step:
 
 ow_rel_bbr:     defb 0
 
-; reap_tab. One slot per launched bank. The kernel records a killed
+; reap_tab. One slot per client bank. The kernel records a killed
 ; task's BBR here; disk_reap releases that bank's claims before the
 ; next request, so ow_tab keeps a single writer, the disk thread.
-defc REAP_N            = 5
+defc REAP_N            = CLIENT_N
 reap_tab:       defs REAP_N, 0
 
 ; A = BBR of a killed bank. reap_add records it for disk_reap.
@@ -992,13 +1016,18 @@ of_lp:
         push hl
         inc hl
         inc hl
-        ld a, (ow_cl)
-        cp (hl)
-        jr nz, of_pop
-        inc hl
         push de
-        ld de, ow_nm
+        ld de, ow_cl
         push bc
+        ld b, 4
+of_cl:
+        ld a, (de)
+        cp (hl)
+        jr nz, of_nm_no
+        inc de
+        inc hl
+        djnz of_cl
+        ld de, ow_nm
         ld b, 11
 of_nm:
         ld a, (de)
@@ -1035,3 +1064,7 @@ of_next:
         djnz of_lp
         xor a
         ret
+
+        IF PRODUCT
+        INCLUDE "shelljob.asm"
+        ENDIF
