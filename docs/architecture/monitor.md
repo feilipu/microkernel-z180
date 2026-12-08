@@ -38,11 +38,11 @@ The part name for minipro 0.7.4 is `SST39SF040`. `SST39SF040@DIP32` is not in th
 
 The product map is in `docs/architecture/targets.md` and in `src/kernel/z180.inc`. The kernel has no RAM bank. The shell uses `BBR` `0xF0`. Seven CP/M clients use `BBR` `0x80` through `0xE0`. Bank 7 is `BBR` `0xE0`.
 
-The product shell does not write `BBR` from the command loop. `md`, the warm-bank ring, and the guest disk gate stay in the standalone shell. `cpm` starts a client and returns to the prompt. `rmb` clears one. `con p s` attaches ASCI `p` to the shell. `con p n` attaches ASCI `p` to bank `n`. The shell keeps one port. A bank copy goes through `dma_span`. An address at or above `0xF000` is common. A zero length copies nothing.
+The product shell does not write `BBR` from the command loop. `md`, Ctrl-\, and the guest disk gate stay in the standalone shell. `cpm` starts a client and returns to the prompt. `rmb` clears one. Ctrl-[ (`0x1B`) and Ctrl-] (`0x1D`) move the port that received the key across the shell and the started clients. The key is not delivered. The shell may be left with no port. A step back onto the shell prints `Returned`. There is no `con` command. A bank copy goes through `dma_span`. An address at or above `0xF000` is common. A zero length copies nothing.
 
 The microkernel lives in common RAM. The shell bank holds the shell, the disk task, and the disk buffer. The ASCI rings are in common RAM at `0xFB00`–`0xFE7F`. Boot copies the ROM window into the shell bank. A TRAP in the shell kills that task. `JP 0` in the shell restarts the command loop.
 
-Link addresses are symbols in `build/images/product/system.map`. `cpm` starts the CCP in the asked bank. `xget` is in the shell client. The host check does not call it.
+Link addresses are symbols in `build/images/product/system.map`. `cpm` starts the CCP in the asked bank. The product BDOS base is `0xE900`. The standard entry is `0xE906`. `CALL 5` jumps there. The stub ends at `0xF000`. `xget` is in the shell client. The host check does not call it.
 
 `flash` jumps to `0x0003` in the boot ROM. Cold boot does not enter that address. The product disk thread mounts the card on the first request.
 
@@ -150,7 +150,7 @@ It tests the lock again before it enters the bank.
 
 ## Product commands
 
-The product dispatch is `rmb`, `rm`, `cp`, `mv`, `disk`, `cd`, `pwd`, `ls`, `cpm`, `format`, `mkcpm`, `flash`, `xget`, `con`, `banks`, `halt`, and `help`. There is no `md`. `flash` takes no filename and jumps to ROM `0x0003`. `con p s` attaches ASCI `p` to the shell. `con p n` attaches ASCI `p` to bank `n`. `cpm` starts the client and returns to this prompt. `cpm n` on a bank that has never mounted starts the client and does not print `no drives`. A cold mount with no `A` still prints `A: not mounted`.
+The product dispatch is `rmb`, `rm`, `cp`, `mv`, `disk`, `cd`, `pwd`, `ls`, `cpm`, `format`, `mkcpm`, `flash`, `xget`, `banks`, `halt`, and `help`. There is no `md` and no `con`. `flash` takes no filename and jumps to ROM `0x0003`. Ctrl-[ and Ctrl-] move the port that received the key. `cpm` starts the client and returns to this prompt. `cpm n` on a bank that has never mounted starts the client and does not print `no drives`. A cold mount with no `A` still prints `A: not mounted`.
 
 ## Yash commands
 
@@ -352,8 +352,6 @@ The highest warm bank wraps to the shell.
 The shell wraps to the highest warm bank.
 With no warm bank, both keys stay at the shell.
 
-The shell does not take Ctrl-^ as a break.
-A terminal can capture that chord.
 XMODEM still stores `0x1B`, `0x1C`, and `0x1D` as file data.
 
 `asci0_isr` and `asci1_isr` take both keys.

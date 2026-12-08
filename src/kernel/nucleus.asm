@@ -711,7 +711,11 @@ conin_take:
         call drop_conin
         pop hl
         ld a, l
+        IF PRODUCT
+        jp port_give
+        ELSE
         jp return_a
+        ENDIF
 
 ; conin_empty. Slow block for an empty chain. Blocks, arms, and
 ; rechecks under DI so a byte arriving in the window is taken.
@@ -1434,6 +1438,10 @@ wp_got:
         pop de
         push de
         push hl
+        IF PRODUCT
+        call port_turn
+        jr c, wp_ate
+        ENDIF
         push af
         call wq_pop
         jp z, fail_svc
@@ -1449,6 +1457,16 @@ wp_got:
         pop de
         pop de
         jr wp_loop
+
+        IF PRODUCT
+; wp_ate. The byte was Ctrl-[ or Ctrl-]. HL and DE were saved
+; around port_turn. Z stays on this waiter. NZ stops the drain.
+wp_ate:
+        pop hl
+        pop de
+        ret nz
+        jr wp_loop
+        ENDIF
 
 ; wake_tx. Send one queued byte per port while the ring has space.
 ; A refused putc puts that waiter back at the head. Call. Enabled, the

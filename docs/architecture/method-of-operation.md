@@ -56,7 +56,7 @@ Common RAM keeps the switch, the interrupt code, and the tick count. The ready l
 
 Boot loads the shell into `BBR` `0xF0`. It leaves banks `0x80` through `0xE0` empty. `cpm` copies one client into the asked bank and returns to the shell prompt. The kernel stays in common RAM.
 
-The CCP and the BDOS stub are linked at logical `0xE000`. `cpm` DMA-copies `0x1000` bytes from the flash window at `BBR` 0, logical `0xE000`, into the asked bank. That window is not CP/M bank 0. `cpm 0` is refused. The task PC is the CCP. The task frame sits under `CCP_ORG`. That symbol is in `build/images/product/system.map`. The word at `0x0001` is the common BIOS warm slot at `0xFF03`. Console programs enter that table. Disk calls use the BDOS.
+The CCP is linked at logical `0xE000`. The BDOS base is `0xE900`. The standard entry is the `JP` at `0xE906`. `cpm` DMA-copies `0x1000` bytes from the flash window at `BBR` 0, logical `0xE000`, into the asked bank. That window is not CP/M bank 0. `cpm 0` is refused. The task PC is the CCP. The task frame sits under `CCP_ORG`. That symbol is `0xE900` in `build/images/product/system.map`. The word at `0x0001` is the common BIOS warm slot at `0xFF03`. The word at `0x0006` is `0xE906`. Console programs enter the BIOS table. Disk calls use the BDOS.
 
 The product disk thread mounts the card on the first request. Boot copies the ROM window into the shell bank. The disk task and the idle task run in that bank. A frame built in flash returns to address 0.
 
@@ -69,7 +69,7 @@ The index wraps when the next pointer is the end marker.
 That marker value is `0xFFFF`.
 A blocked task leaves its list, and a wake inserts it at the tail.
 
-The product ready lists and TCBs sit in the shell bank at `0x0200`. The shell bank is `BBR` `0xF0`. Offsets from `KDATA` are in `src/kernel/z180.inc`. Link addresses are in `build/images/product/system.map`. The canary is `0xFF5D`. Boot binds ASCI0 to the shell and leaves ASCI1 unbound. `con` moves a port. `FN_BIND` readies a blocked task that gains the port, unless that task is the disk waiter or already on a console chain. The result byte is 0. `FN_PWAIT` ignores that byte and looks the port up again. A console call that blocked in the gate returns once with A = 0. A client is not bound until `con`.
+The product ready lists and TCBs sit in the shell bank at `0x0200`. The shell bank is `BBR` `0xF0`. Offsets from `KDATA` are in `src/kernel/z180.inc`. Link addresses are in `build/images/product/system.map`. The canary is `0xFF5D`. Boot binds ASCI0 to the shell and leaves ASCI1 unbound. Ctrl-[ and Ctrl-] move a port. `FN_BIND` readies a blocked task that gains the port, unless that task is the disk waiter or already on a console chain. The result byte is 0. `FN_PWAIT` ignores that byte and looks the port up again. A console call that blocked in the gate returns once with A = 0. A client is not bound until one of those keys moves the port onto it.
 
 The addresses below are the proof image. That image has three client banks. Its shell uses spare `BBR` `0xC0`.
 
@@ -177,7 +177,7 @@ Inside one bank window the image is laid out as follows (`src/kernel/system.asm:
 | `0x0200`–`0x03FF` | Ready lists and TCBs. The scheduler reads and writes these only while `BBR` is the system bank. |
 | `0x0400`–`0xBFFF` | Mini-FAT, the disk ROM, the disk thread, spawn, and the task bodies. `CODE_ORIGIN` is `0x0400` (`src/kernel/z180.inc:84`). |
 | `0xC000`–`0xC37F` | ASCI ring buffers. The live bytes are the system-bank copy. |
-| `CCP_ORG`–`0xEFFF` | The per-bank BDOS stub. `CCP_ORG` is `0xF000` minus the stub length, measured by `src/cpm/size.asm`. |
+| `0xE900`–`0xEFFF` | The per-bank BDOS stub. The base is pinned at `0xE900`. The standard entry, `JP fbase`, is at `0xE906`. The stub is padded to `0x700` bytes and ends at `0xF000`. A longer stub fails the build. |
 | `0xF000`–`0xFFFF` | The four count bytes, the ASCI driver, the nucleus, the kernel stack, and the vector table. |
 
 The proof common section starts at `0xF000`. Its tail is the symbol in that image's map. The four count bytes stay in common memory. In the proof the ring buffers live in the system bank at `0xC000`. In the product the rings are common RAM at `0xFB00` through `0xFE7F`, and the product common tail is `common_code_end` in `build/images/product/system.map`.
@@ -186,9 +186,9 @@ A second link put the four rings at `0xF000` and common code at `0xF380`. Ticks 
 
 An earlier proof link moved the common tail and left the rings in the system bank. That move did not change serial throughput. `disk_ctx` was already a per-bank block and did not move. The product does not use that placement.
 
-The proof tails are the symbols in `build/images/system/system.map`. Those names are `__code_bank0_tail`, `bank_code_end`, `__code_lib_tail`, `__code_common_tail`, and `CCP_ORG`. Do not copy those addresses into this file. The BDOS stub runs from `CCP_ORG` to `0xF000`. Each client bank holds its own copy.
+The proof tails are the symbols in `build/images/system/system.map`. Those names are `__code_bank0_tail`, `bank_code_end`, `__code_lib_tail`, `__code_common_tail`, and `CCP_ORG`. Do not copy those addresses into this file. The BDOS stub runs from `0xE900` to `0xF000`. Each client bank holds its own copy.
 
-The program area in each proof client runs from `0x0100` to `CCP_ORG`. In the proof the ring copy in that area is dead. The live proof rings are the system-bank copy at `0xC000`. On the product a store at `0xFB00` hits the live common rings. The product has no second copy.
+The program area in each proof client runs from `0x0100` to `0xE900`. In the proof the ring copy in that area is dead. The live proof rings are the system-bank copy at `0xC000`. On the product a store at `0xFB00` hits the live common rings. The product has no second copy.
 
 Interrupt entry stays in common memory. The two `BBR` and SP pairs stay there. The ASCI driver, serve, the decision, and the resume epilogue stay there. Those paths run on every character and every tick. The waiter walk runs in bank 0 after the system bank is mapped. A call from common memory into bank 0 is valid while `BBR` is the system bank.
 
@@ -257,7 +257,7 @@ A second `FN_SHELL` while one take is current returns `0xFF`. The first taker st
 
 `sys_kill` detaches the caller from the disk waiter, the disk queue, and every console chain. It then blocks that caller. A later wake cannot insert the dead task. The storage proof still retries a kill. It does not park two readers on one port.
 
-The yash file in `build/images/monitor/monitor.bin` keeps its shell in flash and rotates warm banks with Ctrl-[ and Ctrl-]. That file is not the product. The product shell is `BBR` `0xF0`. In the proof nucleus `BBR` `0x80` is the system bank, and it is not a client. The product assigns an ASCI port with `con`. It has no Ctrl-^ lead-in.
+The yash file in `build/images/monitor/monitor.bin` keeps its shell in flash and rotates warm banks with Ctrl-[ and Ctrl-]. That file is not the product. The product shell is `BBR` `0xF0`. In the proof nucleus `BBR` `0x80` is the system bank, and it is not a client. Ctrl-[ and Ctrl-] move an ASCI port across the shell and the started clients. The shell may be left with no port. There is no `con` command.
 This nucleus has no detach primitive.
 Compute and disk work continue.
 A task blocked on the console stays parked until a byte arrives or that task is killed.
@@ -303,11 +303,11 @@ This image has no thread-delete call. A proof ends by writing `PORT_STOP` and ju
 
 ## 4. Syscall path
 
-Page zero of a user bank is `JP` at address 0 to `wboot`, and `JP` at address 5 to `_cpm_bdos_fbase` (`src/kernel/system.asm:291–307`). A task reaches BDOS with `call 0x0005` (`src/cpm/tasks.asm:1212–1216`).
+Page zero of a user bank is `JP` at address 0 to `wboot`, and `JP` at address 5 to `_cpm_bdos_fbase` (`src/kernel/system.asm`). On the shipped image that address is `0xE906`. A task reaches BDOS with `call 0x0005` (`src/cpm/tasks.asm`).
 
 `_cpm_bdos_fbase` is the CPM-IDE fragment `cpm22bdos.asm` lines 170–217, copied unchanged into `bdos_fbase.inc`. It indexes `functns` in the stub (`src/cpm/bdos.asm`).
 
-BDOS entry shape matches CPM-IDE 3.0 (and classic BDOS): 6 serial bytes at +0 (`00 16 00 00 00 00`: `SNH=0`, `VER*10+REL=0x16` for 2.2, `REV=0`, `SNL=0`), `JP fbase` at +6 (callers enter at +6 via `CALL 5`), 4 error vectors at +9 (`badsctr`, `badslct`, `rodisk`, `rofile` into the disk ROM), then `fbase`. `ccp` equals `_cpm_bdos_head`/`bdos` at +0; same offsets, same jumps, same error bytes as `common/cpm22bdos.asm:170–217`. Page zero `CALL 5` lands at +6, `CALL 0` via `bios_wboot`.
+BDOS entry shape matches CPM-IDE 3.0 (and classic BDOS): 6 serial bytes at +0 (`00 16 00 00 00 00`: `SNH=0`, `VER*10+REL=0x16` for 2.2, `REV=0`, `SNL=0`), `JP fbase` at +6 (callers enter at +6 via `CALL 5`), 4 error vectors at +9 (`badsctr`, `badslct`, `rodisk`, `rofile` into the disk ROM), then `fbase`. `ccp` equals `_cpm_bdos_head`/`bdos` at `0xE900`; same offsets, same jumps, same error bytes as `common/cpm22bdos.asm`. Page zero `CALL 5` lands at `0xE906`. `CALL 0` enters via `bios_wboot`.
 
 | BDOS function | Where it runs |
 | --- | --- |

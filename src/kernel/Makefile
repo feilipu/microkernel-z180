@@ -57,7 +57,7 @@ $(BUILD)/system.bin: $(HERE)system.asm $(HERE)nucleus.asm $(HERE)z180.inc \
 	python3 $(REPO)/tools/rx_order.py $(BUILD)
 	python3 $(REPO)/tools/tx_nest.py $(BUILD)
 	( cd $(CPM) && $(Z80ASM) -mz180 -b -m -s -I. -I$(HERE) -I$(BUILD) -O$(BUILD) size.asm )
-	python3 $(REPO)/tools/bank_org.py --profile system $(BUILD)/size.map $(BUILD)/bank.inc
+	python3 $(REPO)/tools/bank_org.py --profile system --page 0xE900 $(BUILD)/size.map $(BUILD)/bank.inc
 	printf 'defc HOST_BUILD = 1\ndefc PRODUCT = 0\n' > $(BUILD)/host.inc
 	python3 $(REPO)/tools/z88dk_link.py --set drives --here $(HERE) --build $(BUILD) \
 		--stem system -I$(CPM) -I$(DISK) \
@@ -102,7 +102,7 @@ $(PRODUCT_DIR)/system-raw.bin: $(HERE)system.asm $(HERE)nucleus.asm $(HERE)z180.
 	python3 $(REPO)/tools/tx_nest.py $(PRODUCT_DIR)
 	python3 $(REPO)/tools/rx_rie.py $(PRODUCT_DIR)
 	( cd $(CPM) && $(Z80ASM) -mz180 -b -m -s -I. -I$(HERE) -I$(PRODUCT_DIR) -O$(PRODUCT_DIR) size.asm )
-	python3 $(REPO)/tools/bank_org.py --profile system $(PRODUCT_DIR)/size.map $(PRODUCT_DIR)/bank.inc
+	python3 $(REPO)/tools/bank_org.py --profile system --page 0xE900 $(PRODUCT_DIR)/size.map $(PRODUCT_DIR)/bank.inc
 	printf 'defc HOST_BUILD = 0\ndefc PRODUCT = 1\n' > $(PRODUCT_DIR)/host.inc
 	python3 $(REPO)/tools/cpm_path.py emit $(MON:.bin=.map) $(PRODUCT_DIR)/cpm_path.inc
 	python3 $(REPO)/tools/z88dk_link.py --set drives --here $(HERE) --build $(PRODUCT_DIR) \

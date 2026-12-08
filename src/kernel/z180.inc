@@ -203,7 +203,7 @@ defc FN_RELEASE         = 13
 ; The product accepts 0 through 6 for banks 0x80 through 0xE0.
 ; The proof binds bank A to ASCI0 and bank B to ASCI1.
 ; The product binds ASCI0 to the shell in shell_bind and leaves
-; ASCI1 clear. cpm does not bind a port. con does, through FN_BIND.
+; ASCI1 clear. cpm does not bind a port. Ctrl-[ and Ctrl-] move one.
 ; port_wake_new readies a blocked task that gains the port, unless
 ; it is the disk waiter or already on a console chain. FN_PWAIT
 ; ignores that result and looks the port up again.
@@ -216,8 +216,10 @@ defc FN_LOOK            = 15
 ; 0xFF when that client has not been created.
 defc FN_CLEAR           = 16
 ; Monitor only. B is the ASCI port, 0 or 1. E is the client 0 through
-; 6, or 0xFF for the shell. A is 0 when the port is bound, 1 when the
-; shell would be left with no port, 0xFF on a bad argument.
+; 6, or 0xFF for the shell. A is 0 when the port is bound, or 0xFF
+; on a bad argument. The shell may be left with no port.
+; Ctrl-[ (0x1B) and Ctrl-] (0x1D) move that port across the shell
+; and the started clients. The key is not delivered.
 defc FN_BIND            = 17
 ; Monitor only. Hold the card until FN_DUNLOCK. The disk thread does
 ; not start a request while the hold is set. A nested call counts.

@@ -61,7 +61,7 @@ The yash file uses a different numbering. That file is in the shell document. It
 
 The linked product byte at `0x1000` is a jump to `proof_main`. Bank code begins at `0x2000`. `proof_main`, `shell_task`, and `shell_end` are symbols in `build/images/product/system.map`.
 
-`cpm` copies `0x1000` bytes from the flash window at `BBR` 0, logical `0xE000`, into the asked bank. That span is the CCP and the BDOS stub. The task PC is the CCP. The task frame sits under `CCP_ORG`. That symbol is in `build/images/product/system.map`. The word at `0x0001` is `0xFF03`, the BIOS warm slot. A console program replaces the low byte of that word and jumps. Disk calls use the BDOS. Function 27 copies the 512-byte allocation bitmap to `0xDE00`.
+`cpm` copies `0x1000` bytes from the flash window at `BBR` 0, logical `0xE000`, into the asked bank. That span is the CCP and the BDOS stub. The CCP meets the BDOS at `0xE900`. The six serial bytes sit on that page. The standard entry is `JP fbase` at `0xE906`. The word at `0x0006` is `0xE906`. The task PC is the CCP. The task frame sits under `0xE900`. The word at `0x0001` is `0xFF03`, the BIOS warm slot. A console program replaces the low byte of that word and jumps. Disk calls use the BDOS. Function 27 copies the 512-byte allocation bitmap to `0xDE00`.
 
 The product disk thread mounts the card on the first request. A sector transfer uses the shell CSI/O driver. The letter clusters are the shell drive row for that client. Boot copies the ROM window into the shell bank. The disk task and the idle task run in that bank. A frame built in flash returns to address 0.
 

@@ -21,8 +21,9 @@
 ; SOFTWARE.
 ;
 ; Measures the stub. code_bdos is ORG 0, so bdos_block_end is the
-; byte length. CCP_ORG is 0xF000 minus that length. The dummies stay
-; in this section and are not part of the length.
+; byte length. The page pad in bdos.asm holds that length at 0x700,
+; so the base is 0xE900 and the standard entry is 0xE906. The
+; dummies stay in this section and are not part of the length.
 ; The real bad-sector vectors live in the disk ROM, which this link omits.
 ; tools/bank_org.py reads the map this link writes and publishes CCP_ORG.
 

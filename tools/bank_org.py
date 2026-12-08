@@ -21,7 +21,11 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 #
-"""CCP_ORG from the measured stub. bdos_block_end then lands on 0xF000."""
+"""CCP_ORG from the measured stub. bdos_block_end then lands on 0xF000.
+
+--page pins the system profile on that page. The stub must already
+be exactly 0xF000 minus the page, so a longer stub fails here.
+"""
 
 import argparse
 import pathlib
@@ -43,6 +47,11 @@ def load_map(path):
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", choices=("cpm", "system"), default="system")
+    parser.add_argument(
+        "--page",
+        default=None,
+        help="pin the system-profile BDOS base (for example 0xE900)",
+    )
     parser.add_argument("size_map", type=pathlib.Path)
     parser.add_argument("bank_inc", type=pathlib.Path)
     return parser.parse_args()
@@ -81,15 +90,34 @@ def main():
         raise SystemExit(f"ccp is {syms['ccp']:#x}, size.asm is not ORG 0")
     if end == 0 or end > 0xF000:
         raise SystemExit(f"stub length {end:#x} does not fit under 0xF000")
-    ccp = 0xF000 - end
+    if args.page is not None:
+        page = int(args.page, 0)
+        span = 0xF000 - page
+        if end != span:
+            raise SystemExit(
+                f"stub length {end:#x} is not {span:#x}; "
+                f"the BDOS base stays at {page:#06x} and the tail stays at 0xF000"
+            )
+        ccp = page
+        entry = page + 6
+        note = (
+            f"; The BDOS base is pinned at {page:#06x}.\n"
+            f"; The standard entry is {entry:#06x}.\n"
+            "; bdos_block_end = 0xF000.\n"
+        )
+    else:
+        ccp = 0xF000 - end
+        note = (
+            "; The user-bank stub is placed so bdos_block_end is 0xF000.\n"
+            f"; ccp = {ccp:#06x}, stub = {end:#06x} bytes.\n"
+        )
     if ccp < 0x4000:
         raise SystemExit(f"CCP_ORG {ccp:#x} leaves no room for fat and the disk ROM")
     text = (
         "; Generated from the stub link. Do not edit.\n"
-        "; The user-bank stub is placed so bdos_block_end is 0xF000.\n"
-        f"; ccp = {ccp:#06x}, stub = {end:#06x} bytes.\n"
-        f"defc CCP_ORG = {ccp:#06x}\n"
-        f"defc STUB_BYTES = {end:#06x}\n"
+        + note
+        + f"defc CCP_ORG = {ccp:#06x}\n"
+        + f"defc STUB_BYTES = {end:#06x}\n"
     )
     args.bank_inc.write_text(text)
     print(f"CCP_ORG={ccp:#06x} STUB_BYTES={end:#06x}")

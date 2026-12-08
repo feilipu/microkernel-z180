@@ -202,7 +202,7 @@ s_hint:
         IF !PRODUCT
         defm "Ctrl-[ lower bank, Ctrl-] higher bank, Ctrl-\\ detaches, JP 0 resets", 10, 0
         ELSE
-        defm "JP 0 resets", 10, 0
+        defm "Ctrl-[ lower client, Ctrl-] higher client, JP 0 resets", 10, 0
         ENDIF
 s_help_head:
         defm "SC131 yash - SC131 shell", 10
@@ -234,8 +234,8 @@ s_help_head:
         defm "  cpm path [n] - mount that directory, . is here and .. is the parent", 10
         IF PRODUCT
         defm "  cpm n - start bank n. The shell stays at this prompt", 10
-        defm "  con p s - attach ASCI p to this shell", 10
-        defm "  con p n - attach ASCI p to bank n", 10
+        defm "  Ctrl-[ - lower client on this port, shell included", 10
+        defm "  Ctrl-] - higher client on this port, shell included", 10
         ELSE
         defm "  cpm n - enter bank n with its saved drives", 10
         ENDIF
@@ -644,6 +644,28 @@ getline:
 ; gl_lp. Line edit loop. One keystroke per pass.
 gl_lp:
         call getc
+        IF PRODUCT
+        push af
+        ld a, (con_back)
+        or a
+        jr z, gl_keep
+        xor a
+        ld (con_back), a
+        ld hl, s_back
+        call put_str
+        ld hl, s_prompt
+        call put_str
+        pop af
+        cp 0x20
+        jp c, getline
+        ld hl, line
+        ld (hl), 0
+        ld b, 70
+        jr gl_ch
+
+gl_keep:
+        pop af
+        ENDIF
         cp 0x1B
         jr z, gl_key
         cp 0x1D
@@ -658,6 +680,7 @@ gl_lp:
         jr z, gl_bs
         cp 0x20
         jr c, gl_lp
+gl_ch:
         ld c, a
         ld a, b
         or a
@@ -670,7 +693,8 @@ gl_lp:
         jr gl_lp
 
 ; gl_key. Ctrl-[ or Ctrl-]. The yash file steps one bank.
-; The product drops the byte. It is not stored in the line.
+; The product kernel consumes the key before it reaches this loop.
+; A byte that still arrives is not stored in the line.
 gl_key:
         IF !PRODUCT
         call bank_key
@@ -907,12 +931,6 @@ dispatch:
         ELSE
         jp z, do_xget
         ENDIF
-        IF PRODUCT
-        ld de, cmd_con
-        ld bc, s_conn
-        call cmd_is
-        jp z, do_con
-        ENDIF
         ld de, cmd_banks
         ld bc, s_banksn
         call cmd_is
@@ -938,9 +956,6 @@ cmd_cd:     defm "cd", 0
 cmd_pwd:    defm "pwd", 0
 cmd_ls:     defm "ls", 0
 cmd_cpm:    defm "cpm", 0
-        IF PRODUCT
-cmd_con:    defm "con", 0
-        ENDIF
 cmd_format: defm "format", 0
 cmd_mkcpm: defm "mkcpm", 0
 cmd_flash:  defm "flash", 0
@@ -958,9 +973,6 @@ s_cdn:      defb 0
 s_pwdn:     defb 0
 s_lsn:      defb 0
 s_cpmn:     defb 0
-        IF PRODUCT
-s_conn:     defb 0
-        ENDIF
 s_formn:    defb 0
 s_mkcpn:    defb 0
 s_fln:      defb 0
@@ -3934,6 +3946,8 @@ xm_wipe:
 ; Clobber. AF. BC, DE, and HL stay.
 xm_getc:
         IF PRODUCT
+        ld a, 1
+        ld (con_raw), a
         push hl
         push de
         push bc
@@ -3967,6 +3981,10 @@ xmg_pgot:
         pop bc
         pop de
         pop hl
+        push af
+        xor a
+        ld (con_raw), a
+        pop af
         scf
         ret
 
@@ -3974,7 +3992,8 @@ xmg_pto:
         pop bc
         pop de
         pop hl
-        or a
+        xor a
+        ld (con_raw), a
         ret
         ELSE
         push hl
@@ -5463,81 +5482,8 @@ go_xget:
         call do_xget
         jp sh_dunlock
 
-; do_con. Attach ASCI p to the shell or to bank n.
-; Call. line holds 'con P S' or 'con P N'. Return. Printed.
-do_con:
-        ld hl, line
-        call next_tok
-        jp nc, do_need
-        ld a, (hl)
-        cp '0'
-        jr z, con_p
-        cp '1'
-        jr nz, con_bad
-con_p:
-        sub '0'
-        ld b, a
-        inc hl
-        ld a, (hl)
-        or a
-        jr z, con_tok
-        cp ' '
-        jr nz, con_bad
-con_tok:
-        call next_tok
-        jp nc, do_need
-        ld a, (hl)
-        cp 's'
-        jr z, con_sh
-        cp 'S'
-        jr z, con_sh
-        push bc
-        call parse_bank
-        jr nc, con_pop
-        dec a
-        ld e, a
-        pop bc
-        jr con_go
-
-con_pop:
-        pop bc
-        jp do_b0
-
-con_sh:
-        ld e, 0xFF
-        inc hl
-        ld a, (hl)
-        or a
-        jr z, con_go
-        cp ' '
-        jr nz, con_bad
-con_go:
-        ld c, FN_BIND
-        call syscall
-        or a
-        jr z, con_ok
-        cp 1
-        ld hl, s_shport
-        jp z, put_str
-        ld hl, s_conbad
-        jp put_str
-
-con_ok:
-        ld hl, s_conok
-        jp put_str
-
-con_bad:
-        ld hl, s_conbad
-        jp put_str
-
-s_conok:
-        defm "attached", 10, 0
-s_shport:
-        defm "shell port", 10, 0
 s_shellp:
         defm "shell ", 0
-s_conbad:
-        defm "con p s, or con p n", 10, 0
         ELSE
         di
         ld sp, STACK_TOP
@@ -6112,6 +6058,12 @@ sec_left:       defb 0
 xm_pkt:         defs 128
 xm_expect:      defb 0
 ; xm_mode. 0 polls with C. 1 means a block has started. CRC only.
+        IF PRODUCT
+; con_raw. 1 while xget is reading a file byte. Those bytes are data.
+con_raw:        defb 0
+; con_back. 1 when this port has just returned to the shell.
+con_back:       defb 0
+        ENDIF
 xm_mode:        defb 0
 pd_nz:          defb 0
 dec_num:        defs 6

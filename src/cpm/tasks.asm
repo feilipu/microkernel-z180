@@ -1771,9 +1771,12 @@ sys_only_shell:
         jp fail_svc
 
 ; port_clear_hl. Remove HL from either port binding.
+; A freed port returns to the shell when the shell holds neither
+; port. Clearing the shell does not put it back.
 ; Call. HL holds the TCB. Shell bank mapped. Return. HL kept.
-; Clobber. AF, DE.
+; Clobber. AF, BC, DE.
 port_clear_hl:
+        ld b, 0
         push hl
         ld de, (PORT_TASK0)
         or a
@@ -1784,6 +1787,7 @@ port_clear_hl:
         ld de, 0
         ld (PORT_TASK0), de
         pop hl
+        set 0, b
 
 pch_1:
         push hl
@@ -1791,9 +1795,56 @@ pch_1:
         or a
         sbc hl, de
         pop hl
-        ret nz
+        jr nz, pch_back
         ld de, 0
         ld (PORT_TASK1), de
+        set 1, b
+
+; pch_back. Hand a freed port to a shell that has none.
+pch_back:
+        ld a, b
+        or a
+        ret z
+        push hl
+        ld de, TCB_SHELL
+        or a
+        sbc hl, de
+        pop hl
+        ret z
+        ld de, (PORT_TASK0)
+        push hl
+        ld hl, TCB_SHELL
+        or a
+        sbc hl, de
+        pop hl
+        ret z
+        ld de, (PORT_TASK1)
+        push hl
+        ld hl, TCB_SHELL
+        or a
+        sbc hl, de
+        pop hl
+        ret z
+        bit 0, b
+        jr z, pch_p1
+        ld de, TCB_SHELL
+        ld (PORT_TASK0), de
+        jr pch_wake
+
+pch_p1:
+        bit 1, b
+        ret z
+        ld de, TCB_SHELL
+        ld (PORT_TASK1), de
+
+pch_wake:
+        ld a, 1
+        ld (con_back), a
+        call led_hold
+        push hl
+        ld hl, TCB_SHELL
+        call port_wake_new
+        pop hl
         ret
 
 ; conin_gate. Product FN_CONIN. A caller that does not own svc_port
@@ -1835,10 +1886,11 @@ po_cmp:
         ret
 
 ; sys_bind. Attach one ASCI port to the shell or to a live client.
-; The shell keeps one port. A task keeps one port: the other word is
-; cleared when it names the same TCB. A blocked task that gains the
-; port and is not already on a console chain is made ready.
-; Call. Shell bank mapped. Return. A is 0, 1, or 0xFF.
+; The shell may be left with no port. Ctrl-[ and Ctrl-] move a port
+; back. A task keeps one port: the other word is cleared when it
+; names the same TCB. A blocked task that gains the port and is not
+; already on a console chain is made ready.
+; Call. Shell bank mapped. Return. A is 0, or 0xFF.
 sys_bind:
         call sys_only_shell
         ld a, (svc_port)
@@ -1858,10 +1910,6 @@ bind_shell:
         ld hl, TCB_SHELL
 
 bind_set:
-        push hl
-        call bind_shell_ok
-        pop hl
-        jp nz, bind_keep
         ld a, (svc_port)
         or a
         jr nz, bind_old1
@@ -1932,54 +1980,280 @@ bind_woke:
         xor a
         jp return_a
 
-bind_keep:
-        ld a, 1
-        jp return_a
-
 bind_bad:
         ld a, 0xFF
         jp return_a
 
-; bind_shell_ok. Z when this bind leaves the shell a port.
-; Call. HL is the new owner. svc_port is 0 or 1. Return. Z allow,
-; NZ refuse. HL kept. Clobber. AF, DE.
-bind_shell_ok:
+; port_turn. Ctrl-[ or Ctrl-] on the port in conin_port.
+; 0x1B steps down the ring. 0x1D steps up. Slot 0 is the shell.
+; Slots 1 to 7 are the clients, and only a started client counts.
+; The shell is always in the ring. A full circle stays.
+; The key is not delivered. A move rebinds this port.
+; Call. A holds the byte. Shell bank mapped. conin_port is 0 or 1.
+; Return. Carry clear: not a turn key, A kept.
+; Carry set, Z: consumed, this port stayed.
+; Carry set, NZ: consumed, this port moved.
+; Clobber. On a turn key, AF, BC, DE, HL. A plain byte keeps A.
+port_turn:
+        push af
+        ld a, (con_raw)
+        or a
+        jr z, pt_on
+        pop af
+        or a
+        ret
+
+pt_on:
+        pop af
+        cp 0x1B
+        jr z, pt_down
+        cp 0x1D
+        jr z, pt_up
+        or a
+        ret
+
+pt_down:
+        ld e, 0
+        jr pt_dir
+
+pt_up:
+        ld e, 1
+
+pt_dir:
+        push de
+        call pt_owner
+        call pt_slot
+        pop de
+        cp 0xFF
+        jr z, pt_stay
+        ld d, a
+        ld c, a
+        ld b, 8
+
+pt_loop:
+        ld a, e
+        or a
+        jr z, pt_dec
+        inc d
+        ld a, d
+        cp 8
+        jr c, pt_try
+        ld d, 0
+        jr pt_try
+
+pt_dec:
+        ld a, d
+        or a
+        jr nz, pt_d1
+        ld d, 7
+        jr pt_try
+
+pt_d1:
+        dec d
+
+pt_try:
+        ld a, d
+        cp c
+        jr z, pt_stay
+        or a
+        jr z, pt_go
+        call pt_live
+        jr nz, pt_go
+        djnz pt_loop
+
+pt_stay:
+        xor a
+        scf
+        ret
+
+pt_go:
+        ld a, d
+        call pt_tcb
         push hl
-        ld de, TCB_SHELL
+        call pt_owner
+        pop de
+        push hl
         or a
         sbc hl, de
         pop hl
-        ret z
-        ld a, (svc_port)
+        jr z, pt_stay
+        push de
+        push hl
+        ld a, (conin_port)
         or a
-        jr nz, bso_1
-        ld de, (PORT_TASK0)
-        push hl
-        ld hl, (PORT_TASK1)
-        jr bso_cmp
+        jr nz, ptb_st1
+        ld (PORT_TASK0), de
+        jr ptb_cmp
 
-bso_1:
-        ld de, (PORT_TASK1)
-        push hl
+ptb_st1:
+        ld (PORT_TASK1), de
+
+ptb_cmp:
+        ld a, (conin_port)
+        or a
+        jr nz, ptb_c0
+        ld hl, (PORT_TASK1)
+        jr ptb_eq
+
+ptb_c0:
         ld hl, (PORT_TASK0)
 
-bso_cmp:
+ptb_eq:
+        or a
+        sbc hl, de
+        jr nz, ptb_old
+        ld hl, 0
+        ld a, (conin_port)
+        or a
+        jr nz, ptb_z0
+        ld (PORT_TASK1), hl
+        jr ptb_olost
+
+ptb_z0:
+        ld (PORT_TASK0), hl
+
+ptb_olost:
         push de
-        ld de, TCB_SHELL
-        or a
-        sbc hl, de
-        pop de
         pop hl
-        ret z
+        call port_wake_old
+
+ptb_old:
+        pop hl
+        ld a, h
+        or l
+        jr z, ptb_new
+        call port_wake_old
+
+ptb_new:
+        pop hl
         push hl
-        ld hl, de
+        call port_wake_new
+        pop hl
+        ld de, TCB_SHELL
+        or a
+        sbc hl, de
+        jr z, pt_lamp_sh
+        call led_bank
+        jr pt_move
+
+pt_lamp_sh:
+        ld a, 1
+        ld (con_back), a
+        call led_hold
+
+pt_move:
+        ld a, 1
+        scf
+        ret
+
+; pt_owner. TCB bound to conin_port. Call. Shell bank mapped.
+; Return. HL holds that TCB, or 0. Clobber. AF, HL.
+pt_owner:
+        ld a, (conin_port)
+        or a
+        jr nz, pto_1
+        ld hl, (PORT_TASK0)
+        ret
+
+pto_1:
+        ld hl, (PORT_TASK1)
+        ret
+
+; pt_slot. Ring slot for the TCB in HL. Call. HL holds the TCB.
+; Return. A is 0 for the shell, 1 to 7 for a client, or 0xFF.
+; Clobber. AF, DE, HL.
+pt_slot:
+        push bc
+        push hl
         ld de, TCB_SHELL
         or a
         sbc hl, de
         pop hl
-        ret nz
-        or 1
+        jr nz, pts_scan
+        pop bc
+        xor a
         ret
+
+pts_scan:
+        ld b, 1
+        ld de, cl_tcb_tab
+
+pts_lp:
+        ld a, (de)
+        cp l
+        jr nz, pts_nx
+        inc de
+        ld a, (de)
+        dec de
+        cp h
+        jr z, pts_hit
+
+pts_nx:
+        inc de
+        inc de
+        inc b
+        ld a, b
+        cp CLIENT_N+1
+        jr c, pts_lp
+        pop bc
+        ld a, 0xFF
+        ret
+
+pts_hit:
+        ld a, b
+        pop bc
+        ret
+
+; pt_live. Started-client test. Slot A is 1 to 7.
+; Call. A holds the slot. Return. NZ when CLIENT_HAVE is set.
+; BC and DE kept. Clobber. AF, HL.
+pt_live:
+        push de
+        push bc
+        dec a
+        ld e, a
+        ld d, 0
+        ld hl, CLIENT_HAVE
+        add hl, de
+        ld a, (hl)
+        or a
+        pop bc
+        pop de
+        ret
+
+; pt_tcb. TCB for ring slot A. Call. A is 0 to 7.
+; Return. HL holds that TCB. Clobber. AF, DE, HL.
+pt_tcb:
+        or a
+        jr z, ptt_sh
+        dec a
+        ld hl, cl_tcb_tab
+        ld e, a
+        ld d, 0
+        add hl, de
+        add hl, de
+        ld a, (hl)
+        inc hl
+        ld h, (hl)
+        ld l, a
+        ret
+
+ptt_sh:
+        ld hl, TCB_SHELL
+        ret
+
+; port_give. Deliver A, or consume a turn key.
+; A move blocks this task and wakes it with no port, so the
+; console wait runs again. A stay waits for the next byte.
+; Call. A holds the byte taken from the ring. Return. Never.
+port_give:
+        call port_turn
+        jp nc, return_a
+        jp z, conin_empty
+        call mark_blocked
+        ld hl, (pxCurrentTCB)
+        call port_wake_old
+        jp nu_decision
 
 ; port_wake_old. Wake a console waiter that lost its port.
 ; A disk waiter is left blocked. Call. HL holds the old owner.

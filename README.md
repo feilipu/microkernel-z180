@@ -2,13 +2,13 @@
 
 The product is the kernel in `src/kernel/`. The shell is one task. Seven CP/M clients can run with it. The shell bank is `BBR` `0xF0`, physical `0xF0000` to `0xFEFFF`. Client banks 1 to 7 are `BBR` `0x80` through `0xE0`. Those values are in `src/kernel/z180.inc`. Link addresses are in `build/images/product/system.map`.
 
-`cpm n` starts bank `n` and returns to the shell prompt. `rmb n` clears that bank. `con p s` attaches ASCI `p` to the shell. `con p n` attaches ASCI `p` to bank `n`. The shell keeps one port, so `rmb` still has a console. The product has no Ctrl-[, Ctrl-], or Ctrl-^ bank switch.
+`cpm n` starts bank `n` and returns to the shell prompt. `rmb n` clears that bank. Ctrl-[ and Ctrl-] move the port that received the key across the shell and the started clients. The shell may be left with no port. A step back onto the shell prints `Returned`. There is no `con` command.
 
-Each client bank is one CP/M machine. Page zero, the TPA, and BDOS at `CALL 5` belong to that bank. The TPA runs from `0x0100` to `0xE000`. The CCP is linked at `0xE000`. The BIOS jump table is at `0xFF00` and `WBOOT` is at `0xFF03`. Common RAM is 4 KB. The ASCI rings sit in that window at `0xFB00` to `0xFE7F`.
+Each client bank is one CP/M machine. Page zero, the TPA, and the BDOS belong to that bank. The CCP is linked at `0xE000` and meets the BDOS at `0xE900`. The BDOS base is that page. The six serial bytes sit at `0xE900`. The standard entry is `JP fbase` at `0xE906`. `CALL 5` jumps to `0xE906`. The TPA runs from `0x0100` to `0xE900`. The BIOS jump table is at `0xFF00` and `WBOOT` is at `0xFF03`. Common RAM is 4 KB. The ASCI rings sit in that window at `0xFB00` to `0xFE7F`.
 
 The socket file is `build/images/plan/socket.bin`. `make -C src/kernel plan` builds it. Do not burn `build/images/monitor/sc131-yash.bin` as this kernel.
 
-The program area is 57088 bytes. MP/M II keeps about 16 KB in common memory, so its program area is 48896 bytes.
+The program area is 59392 bytes. MP/M II keeps about 16 KB in common memory, so its program area is 48896 bytes.
 
 The CPM-IDE `ZORK.CPM` image holds the Zork programs. `SYS.CPM` holds `XMODEM.COM`. Start Zork in one bank. The shell prompt is still there. `xget` receives a file while that bank runs.
 
@@ -28,7 +28,7 @@ The prompt is `>`.
 - `cpm` mounts `A` through `P` of the working directory on the next free bank and starts CP/M. On the product the shell stays at the prompt.
 - `cpm n` starts bank `n`. On the product the shell stays at the prompt. In the yash file this enters that bank.
 - `cpm path n` mounts that directory on bank `n` when the bank is cold. `.` is the working directory. `..` is the parent.
-- `con p s` attaches ASCI `p` to the shell. `con p n` attaches ASCI `p` to bank `n`. These two forms are the product. The yash file does not have them.
+- Ctrl-[ moves the port that received the key to the next lower started client. Ctrl-] moves it to the next higher one. The shell is in that ring. The key is not delivered. The yash file steps warm banks with the same keys. `md` and Ctrl-\ stay in that file.
 - `rm name` deletes one file. A directory or a read-only file is refused.
 - `cp src dst` copies one file. The same name in the same directory does nothing.
 - `mv src dst` moves one file. An existing destination is refused.
@@ -38,7 +38,7 @@ The prompt is `>`.
 
 The shell prints `Bank N` before CP/M starts. A warm bank keeps its drives.
 
-The product shell does not take Ctrl-[, Ctrl-], or Ctrl-^ as a bank switch. Those Ctrl-[ and Ctrl-] keys belong to the yash file. The bank-switch proof uses Ctrl-^ (`0x1E`) and a digit. The product does not.
+On the product, Ctrl-[ and Ctrl-] move the port that received the key. The yash file uses those keys to step warm banks. The key is not delivered to the program. `md` dumps 16 bytes in the yash file only. Ctrl-\ detaches a yash TTY or CRT port. The product has neither.
 
 ## How to build
 

@@ -65,12 +65,12 @@ Rings, `code_common` at `0xF380`, the canary, and the vector table match console
 | `code_reset` | `0x0000`, ends at or before `0x0200` |
 | `bss_bank0` | `0x0200`–`0x0400` |
 | `code_bank0` | `0x0400` |
-| `code_bdos` (drives) | `CCP_ORG`, tail `0xF000` |
+| `code_bdos` (drives) | `0xE900`, tail `0xF000` |
 | storage-disk rings and `code_common` | same as console-io |
 
 `code_lib`, `code_driver`, `code_clib`, `code_l`, and `bss_compiler` are introduced with no `ORG`, in that order, so they pack from the `code_bank0` tail toward the ceiling. Disk's ceiling is `0xF000`. Drives' ceiling is `CCP_ORG - 0x800`. `code_clib` is empty on the disk link (`l_mirror.asm` opens it and then uses `code_l`). Drives does not link `code_driver`, `code_clib`, or `code_l`.
 
-The proof tails are the symbols in `build/images/system/system.map`. Those names are `__code_common_tail`, `__code_bank0_tail`, `__code_lib_tail`, `bank_code_end`, and `CCP_ORG`. Do not copy those addresses into this file. The common section starts at `0xF000`. The canary stays at `0xFF5D`. The BDOS stub runs from `CCP_ORG` to `0xF000`.
+The proof tails are the symbols in `build/images/system/system.map`. Those names are `__code_common_tail`, `__code_bank0_tail`, `__code_lib_tail`, `bank_code_end`, and `CCP_ORG`. Do not copy those addresses into this file. The common section starts at `0xF000`. The canary stays at `0xFF5D`. The BDOS base is pinned at `0xE900`. The standard entry is `0xE906`. The stub runs from `0xE900` to `0xF000`. `tools/bank_org.py --page 0xE900` requires the measured stub to be `0x700` bytes.
 
 `bank_code_end` is the start of the waiter walk in that proof image. The section continues to `__code_bank0_tail`. Interrupt entry, the ASCI driver, serve, the decision, and the resume epilogue stay in `code_common`. The waiter walk, `install_bank`, `dma_span`, and `idle_task` run in bank 0. The four count bytes stay in common memory. In the proof image the ring buffers live at `0xC000` in the system bank. In the product the rings are common RAM at `0xFB00` through `0xFE7F`. The product common tail is the symbol `common_code_end` in `build/images/product/system.map`.
 

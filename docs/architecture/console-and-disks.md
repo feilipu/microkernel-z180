@@ -1,6 +1,6 @@
 # Console switch, drive map, and one-bank relog
 
-This page is the bank-switch proof in `tests/consoles/bank-switch/`. It is not the product kernel and it is not the yash file. The product assigns a port with the shell command `con`. It does not use Ctrl-^. In the yash file, bank 7 is `BBR` `0x80`. The procedure of the nucleus is `docs/architecture/method-of-operation.md`.
+This page is the bank-switch proof in `tests/consoles/bank-switch/`. It is not the product kernel and it is not the yash file. The product moves a port with Ctrl-[ and Ctrl-]. It does not use Ctrl-^. There is no `con` command. In the yash file, bank 7 is `BBR` `0x80`. The procedure of the nucleus is `docs/architecture/method-of-operation.md`.
 
 Seven application banks (`BANK_SLOTS`, `tests/consoles/bank-switch/image/z180.inc:206`). Bank `n` is `BBR` `0x90 + (n - 1) * 0x10` (`index_bbr`, `tests/consoles/bank-switch/image/policy.asm:796–803`). Digit `1` is `0x90`. Digit `7` is `0xF0`. This image installs the system bank and banks 1–3. Banks 4–7 have an entry word of zero (`tests/consoles/bank-switch/image/policy.asm:838–845`).
 

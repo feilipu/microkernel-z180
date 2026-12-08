@@ -880,12 +880,13 @@ cpm_io_wait:
 ; cpm_io_call. One console syscall, then compare the port. E is kept.
 ; D holds the function: the wait path overwrites C, and the port
 ; lookup uses C for the caller's bank. A completed CONIN has already
-; taken the byte. A completed CONOUT has already queued it. Those
-; returns keep the same port, because the shell cannot bind until
-; this task blocks. A return after the task lost the port has A = 0:
-; the byte was not taken and the CONOUT was not queued. NZ makes the
-; caller use the port it owns now. Call. B holds the port, D the
-; function, E the byte. Return. Z when the task still owns that port.
+; taken the byte. A completed CONOUT has already queued it.
+; A turn key rebinds the port before this call returns. That return
+; has A = 0 and the port differs, so the wait runs again. A return
+; after the task lost the port has A = 0: the byte was not taken
+; and the CONOUT was not queued. NZ makes the caller use the port
+; it owns now. Call. B holds the port, D the function, E the byte.
+; Return. Z when the task still owns that port.
 ; A holds the syscall byte. E is kept. Clobber. AF, BC, HL.
 cpm_io_call:
         ld c, d

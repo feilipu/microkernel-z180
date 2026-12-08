@@ -22,13 +22,16 @@
 ;
 ; Per-bank CP/M 2.2 stub for the shipped system.
 ;
-; ccp is the BDOS base. The bytes from here through bdos_block_end
-; are one copy in each bank. Layout matches CPM-IDE 3.0 (and classic
-; BDOS): 6 serial bytes at +0, JP fbase at +6, 4 error vectors at +9,
-; then fbase. Page zero CALL 5 enters at +6 (JP fbase). CALL 0 enters
-; via bios_wboot. Absolute loads in the extracted BDOS hit
-; the bank that BBR currently maps. The disk thread DMA-copies disk_ctx
-; and does not copy the stack below bdos_stack.
+; ccp is the BDOS base. The real link pins that base at 0xE900.
+; The bytes from here through bdos_block_end are one copy in each
+; bank, 0x700 bytes, so the tail is 0xF000. Layout matches CPM-IDE
+; 3.0 (and classic BDOS): 6 serial bytes at +0, JP fbase at +6,
+; 4 error vectors at +9, then fbase. Page zero CALL 5 enters at
+; +6, which is 0xE906. CALL 0 enters via bios_wboot. Absolute
+; loads in the extracted BDOS hit the bank that BBR currently maps.
+; The disk thread DMA-copies disk_ctx and does not copy the stack
+; below bdos_stack. A stub longer than 0x700 bytes fails the page
+; pad below.
 ;
 ; Functions 13-24 and 33-35 run on the disk thread. The product image
 ; also sends function 27 there. 25, 26, and 32 stay in this bank.
@@ -470,4 +473,11 @@ bdos_rec:       defs 128, 0
 disk_ctx_end:
 
 stub_canary:    defb 0xC3
+
+; Page pad. ccp is 0 in the size link and 0xE900 in the real link.
+; The fill holds this stub at 0x700 bytes, so bdos_block_end is
+; 0xF000 and the standard entry stays at ccp+6. The canary stays
+; the byte before the pad. disk_ctx ends on that byte. A stub
+; past the page makes this count negative and the assemble fails.
+        defs (ccp + 0x700) - $, 0
 bdos_block_end:

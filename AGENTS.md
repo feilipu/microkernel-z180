@@ -2,7 +2,7 @@
 
 The product is one preemptive kernel. Reset enters that kernel. The monitor is the highest priority task. Hardware interrupt service stays above it. Boot starts with the monitor ready. The cpm command creates a client task. The rmb command clears that task.
 
-ROM is 512 KB at physical 0. Fixed code runs from that ROM. Writable data for that code sits in common RAM. ROM holds the CCP, the BDOS, and the BIOS extensions until a cpm command builds a client bank.
+ROM is 512 KB at physical 0. Fixed code runs from that ROM. Writable data for that code sits in common RAM. ROM holds the CCP, the BDOS, and the BIOS extensions until a cpm command builds a client bank. The BDOS base is pinned at `0xE900`. The standard entry is `0xE906`. The stub ends at `0xF000`.
 
 The kernel has no RAM bank. The microkernel lives in common RAM. The shell is a task. A TRAP kills the current task. The disk thread and idle share the shell page zero, so a TRAP there kills that task. A TRAP in the shell kills the shell. There is no recovery task. `JP 0` while the shell is current drops the card hold, reloads the shell stack, and restarts the command loop. `JP 0` in the disk thread or idle kills that task.
 
@@ -12,9 +12,9 @@ CP/M clients use `BBR` `0x80`, `0x90`, `0xA0`, `0xB0`, `0xC0`, `0xD0`, and `0xE0
 
 Common RAM keeps the switch, the interrupt code, and the tick count. The ready lists and the TCBs sit in the shell bank at `0x0200`. A client bank cannot see them. The scheduler maps the shell bank before the walk. The product common tail, the disk thread, and `fat_mount` are symbols in `build/images/product/system.map`. Boot copies the disk thread and the shell into the shell bank.
 
-This nucleus has no detach primitive. Compute and disk work continue. A console-blocked task stays parked until a byte arrives or that task is killed. On the product, `cpm` returns to the prompt and the shell blocks in `FN_CONIN`. A second client can run. `con` assigns a port. The shell keeps one port. `rmb` clears a client from that prompt. `FN_SHELL` and `FN_RELEASE` are the proof take. A second `FN_SHELL` while one take is current returns `0xFF`.
+This nucleus has no detach primitive. Compute and disk work continue. A console-blocked task stays parked until a byte arrives or that task is killed. On the product, `cpm` returns to the prompt and the shell blocks in `FN_CONIN`. A second client can run. Ctrl-[ and Ctrl-] move the port that received the key across the shell and the started clients. The shell may be left with no port. There is no `con` command. `rmb` clears a client from that prompt. A port held by a cleared client returns to the shell when the shell holds neither port. `FN_SHELL` and `FN_RELEASE` are the proof take. A second `FN_SHELL` while one take is current returns `0xFF`.
 
-`make check` builds the proof images. The monitor is inserted before the first decision. In the proof, `FN_SHELL` is the take and `FN_RELEASE` returns to the task that took it. Task A is bound to ASCI0 and takes the monitor at its start. Task B is bound to ASCI1. The product binds ASCI0 to the shell at boot and leaves ASCI1 unbound. `cpm` does not bind a port. `con` does.
+`make check` builds the proof images. The monitor is inserted before the first decision. In the proof, `FN_SHELL` is the take and `FN_RELEASE` returns to the task that took it. Task A is bound to ASCI0 and takes the monitor at its start. Task B is bound to ASCI1. The product binds ASCI0 to the shell at boot and leaves ASCI1 unbound. `cpm` does not bind a port. Ctrl-[ and Ctrl-] move the port that received the key.
 
 The plan image is `build/images/plan/socket.bin`. The shell client uses `BBR` `0xF0`. `cpm` starts banks 1 to 7. Those banks are `BBR` `0x80` through `0xE0`. `cpm 0` is refused. The proof image still uses three client banks and spare `BBR` `0xC0`.
 
@@ -48,7 +48,7 @@ In that file, `BBR` `0xF0` is not a client bank. The product map assigns `BBR` `
 
 Common RAM is the 4 KB window at `0xF000`. In this shell it ends at `0xFF4C`. The shell prints on both ports. A CP/M bank splits them into TTY and CRT. Each port is 115200 8N2. The clock is 36.864 MHz.
 
-Ctrl-[ steps to the lower warm bank. Ctrl-] steps to the higher warm bank. The shell is in that ring. The shell does not use Ctrl-^ as a break.
+Ctrl-[ steps to the lower warm bank. Ctrl-] steps to the higher warm bank. The shell is in that ring.
 
 The card is FAT32 on the SC131 SD port. `cpm` mounts `A` through `P` from letter directories. Users 0 to 15 share one directory on each drive. The FCB stores the start cluster and the size. A later read uses that chain when the lock is gone.
 
