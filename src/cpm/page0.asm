@@ -27,7 +27,7 @@
 ; JP 0 and a Z180 TRAP both enter here. The TRAP bit in ITC
 ; separates an illegal opcode from a warm boot.
 ; z88dk-ticks does not raise TRAP or NMI. The host calls the TRAP
-; path. NMI at 0x0066 is retn, planted after the FCB zero.
+; path. NMI is not handled. Address 0x0066 is inside the default FCB.
 ; The pin and the illegal fetch are hardware-only.
 
 ; bios_boot. Cold entry. Stops the proof with 'C'; a cold boot never

@@ -498,13 +498,11 @@ bl_nx:
 
 ; HL = lock slot C. C is kept. A slot is 24 bytes.
 lck_at:
-        push bc
         ld h, c
         ld l, 24
         mlt hl
         ld de, lck_tab
         add hl, de
-        pop bc
         ret
 
 ; C and C = slot when this bank may hold the name.
@@ -1396,9 +1394,8 @@ rs_add:
 rs_got:
         call sd_read
         ret nc
-        ld a, (bd_off)
-        ld l, a
-        ld a, (bd_off+1)
+        ld hl, (bd_off)
+        ld a, h
         and 1
         ld h, a
         ld de, secbuf
@@ -2367,23 +2364,42 @@ ba_copy:
         xor a
         ld (copy_n+2), a
         ld (copy_n+3), a
+        ; The product vector is the 512 bytes under the CCP.
+        ; The standalone vector is bios_alv. That address is product
+        ; BDOS code. A zero bank is bank 7.
+        IF PRODUCT
+        ld hl, _cpm_ccp_head - 512
+        ELSE
         ld hl, bios_alv
+        ENDIF
         ld de, secbuf
         ld a, (cpm_bbr)
         or a
         jr nz, ba_bbr
+        IF PRODUCT
+        ld a, BBR_CL6
+        ELSE
         ld a, 0x80
+        ENDIF
 ba_bbr:
         ld c, a
         call copy_to_bank
+        IF PRODUCT
+        ld hl, _cpm_ccp_head - 512
+        ELSE
         ld hl, bios_alv
+        ENDIF
         jp bdr_ptr
 
 ; bdr_dpb. Function 31. One disk parameter block for every letter.
 ; Call. bd_fn and the staged arguments are set.
 ; Clobber. AF, BC, DE, HL.
 bdr_dpb:
+        IF PRODUCT
+        ld hl, bdos_dpb
+        ELSE
         ld hl, bios_dpb
+        ENDIF
 ; bdr_ptr. Pointer result. H and L both return. A returns L.
 bdr_ptr:
         ld a, h

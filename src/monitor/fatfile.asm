@@ -1264,20 +1264,19 @@ load_slice:
         ld a, h
         cp 0xF0
         jp nc, ls_none
-        ld de, 0xF000
+        ld de, CA1_ORIGIN
         or a
         sbc hl, de
-        ; room is -HL if load_at < F000. Recompute.
+        ; room is -HL if load_at is below common. Recompute.
         ld hl, (load_at)
-        ld de, 0xF000
+        ld de, CA1_ORIGIN
         ex de, hl
         or a
         sbc hl, de
         ld (room), hl
         ld hl, (file_size)
-        ld a, (file_size+2)
-        ld c, a
-        ld a, (file_size+3)
+        ld bc, (file_size+2)
+        ld a, b
         or c
         jr nz, ls_cap
         ld de, (room)
@@ -1950,11 +1949,9 @@ clus_ge2:
         or (hl)
         jr nz, cg2_hi
         pop hl
-        push hl
         ld a, (hl)
         cp 2
         ccf
-        pop hl
         ret
 
 cg2_hi:

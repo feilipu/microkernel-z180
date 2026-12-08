@@ -16,22 +16,6 @@ Inside a section, `$` in `defs` is the section offset at assemble time. `ORG` is
 
 The storage-disk stage and the shipped system named `code_reset`, `code_lib`, `code_common`, and (system) `code_bdos`. `code_reset` ran from 0 to `0x400` and included the `0x200`–`0x3FF` hole. Bank code and minifat shared `code_lib`. Rings, the nucleus, the canary, and the vector table shared `code_common` from `0xF000` to `0x10000`. `tools/z88dk_link.py` measured the library, wrote `place.asm` with an `ORG` per packed section, and stitched. The bytes were right. The section names were not the regions.
 
-## startup
-
-Flash-resident. `BBR` stays 0. This is not BANK_0.
-
-| Section | Head | Tail |
-| --- | --- | --- |
-| `code_boot` | `0x0000` | `code_end` (`0x0321`) |
-| `code_math` | that tail | `0x044F` |
-| `code_l` | `0x044F` | `0x0463` |
-| `code_error` | `0x0463` | `0x0488` |
-| `bss_error` | `0x0488` | `0x048A` |
-| `bss_common` | `0xF000` | `ca1_data_end` (`0xF017`) |
-| `code_vectors` | `0xFFE0` | `0xFFF2` (9 words) |
-
-`code_math`, `code_l`, `code_error`, and `bss_error` have no `ORG`. `src/boot/smoke.asm` introduces them after `code_boot` and before the common-area `ORG`, so the z88dk integer helpers pack there. `code_clib` and `bss_clib` are introduced in that same run and are empty. `bss_error` is `_errno`, two bytes in the flash image. The divider writes it only for a zero divisor, and this image's divisors are not zero. The image is 65536 bytes. Bytes after the nine vector words are the stitch hole.
-
 ## bank-loader
 
 | Section | Head | Tail |
@@ -86,11 +70,11 @@ Rings, `code_common` at `0xF380`, the canary, and the vector table match console
 
 `code_lib`, `code_driver`, `code_clib`, `code_l`, and `bss_compiler` are introduced with no `ORG`, in that order, so they pack from the `code_bank0` tail toward the ceiling. Disk's ceiling is `0xF000`. Drives' ceiling is `CCP_ORG - 0x800`. `code_clib` is empty on the disk link (`l_mirror.asm` opens it and then uses `code_l`). Drives does not link `code_driver`, `code_clib`, or `code_l`.
 
-The shipped system map records these tails. The common section starts at `0xF000` and ends at `0xFAB6`. 1191 bytes remain before the canary at `0xFF5D`. `code_bank0` ends at `0x32B7`. `code_lib` ends at `0x4628` and FAT data ends at `0x48DD`. The BDOS stub runs from `0xE91D` to `0xF000`.
+The proof tails are the symbols in `build/images/system/system.map`. Those names are `__code_common_tail`, `__code_bank0_tail`, `__code_lib_tail`, `bank_code_end`, and `CCP_ORG`. Do not copy those addresses into this file. The common section starts at `0xF000`. The canary stays at `0xFF5D`. The BDOS stub runs from `CCP_ORG` to `0xF000`.
 
-`bank_code_end` at `0x2F6B` is the start of the waiter walk. The section continues to `0x32B7`. Interrupt entry, the ASCI driver, serve, the decision, and the resume epilogue stay in `code_common`. The waiter walk, `install_bank`, `dma_span`, and `idle_task` run in bank 0. The four count bytes stay in common memory. The ring buffers live at `0xC000` in the system bank.
+`bank_code_end` is the start of the waiter walk in that proof image. The section continues to `__code_bank0_tail`. Interrupt entry, the ASCI driver, serve, the decision, and the resume epilogue stay in `code_common`. The waiter walk, `install_bank`, `dma_span`, and `idle_task` run in bank 0. The four count bytes stay in common memory. In the proof image the ring buffers live at `0xC000` in the system bank. In the product the rings are common RAM at `0xFB00` through `0xFE7F`. The product common tail is the symbol `common_code_end` in `build/images/product/system.map`.
 
-A second link with the rings at `0xF000` and common code at `0xF380` matched these cycle counts. The common tail on that link was `0xFE36`. The rings stay at `0xC000`. The method document records the counts.
+A second link with the rings at `0xF000` and common code at `0xF380` matched these cycle counts. The common tail on that link was `0xFE36`. The proof rings stay at `0xC000`. The method document records the counts.
 
 The sources use the z88dk post-increment form for a load or a store plus `inc` or `dec` of that pointer. The sources use `ld de, hl` for a register-pair copy. Those forms expand to the same bytes as the hand sequence.
 

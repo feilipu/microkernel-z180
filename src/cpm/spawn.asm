@@ -26,19 +26,18 @@
 ; writes nothing. A fitting image is DMA-copied and returns A = 0, and
 ; plant_page0 runs in the destination including the spare. The system
 ; bank is refused so the filesystem is not overwritten.
-; Call. C holds the destination BBR, HL the source in the system bank,
-; DE the length. Return. A holds 0x00 placed or 0xFF refused.
+; Call. C holds the destination BBR. HL is the source in the shell
+; bank. The proof source bank is the system bank. DE is the length.
+; Return. A holds 0x00 placed or 0xFF refused.
 ; Clobber. AF, BC, DE, HL.
 spawn_image:
         ld a, d
         or e
         jr z, spawn_no
         push hl
-        push de
         ld hl, CCP_ORG - 0x0100
         or a
         sbc hl, de
-        pop de
         pop hl
         jr c, spawn_no
         ld a, c
@@ -58,7 +57,11 @@ spawn_no:
 
 ; spawn_yes. Accepted. DMA-copies the image, plants page zero, returns 0.
 spawn_yes:
+        IF PRODUCT
+        ld a, BBR_SHELL
+        ELSE
         ld a, BBR_SYSTEM
+        ENDIF
         ld (dma_src_bbr), a
         ld a, c
         ld (dma_dst_bbr), a

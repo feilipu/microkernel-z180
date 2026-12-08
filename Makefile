@@ -24,17 +24,15 @@
 # The default target is the preemptive kernel. The shell is a task in it.
 #
 # Targets:
-#   make / make check     DMA0 probe, then eleven nucleus host proofs
+#   make / make check     DMA0 probe, then ten nucleus host proofs
 #   make -C src/monitor   write build/images/monitor/monitor.bin
 #   make monitor-check    build the shell and run its host check
 #   make check-<case>     run one nucleus proof case
 #   make image-<case>     build one nucleus image without its proof
-#   make rom              pack the smoke file rom/sc131.bin
-#   make rom-check        rebuild the smoke file aside and compare it
 #   make plan             pack build/images/plan/socket.bin
-#   make verify           nucleus suite, smoke rebuild, and shell check
+#   make verify           nucleus suite and shell check
 #   make list             print the ordered nucleus case manifest
-#   make clean            remove build/ and rom/build/
+#   make clean            remove build/
 
 HERE := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 BUILD_ROOT ?= $(HERE)build
@@ -44,7 +42,7 @@ export BUILD_ROOT PROOF_ROOT
 include $(HERE)tests/cases.mk
 
 .PHONY: all check $(addprefix check-,$(CASES)) $(addprefix image-,$(CASES)) \
-	check-dma-probe rom rom-check monitor-check plan verify clean list
+	check-dma-probe monitor-check plan verify clean list
 
 all: check
 
@@ -53,10 +51,7 @@ check: check-consoles-roam
 check-dma-probe:
 	$(MAKE) -C $(HERE)tests/host/dma-probe check
 
-check-boot-smoke: check-dma-probe
-	$(MAKE) -C $(HERE)$(CASE_DIR_boot-smoke) check
-
-check-boot-loader: check-boot-smoke
+check-boot-loader: check-dma-probe
 	$(MAKE) -C $(HERE)$(CASE_DIR_boot-loader) check
 
 check-kernel-switch: check-boot-loader
@@ -89,23 +84,17 @@ check-consoles-roam: check-consoles-bank-switch
 $(addprefix image-,$(CASES)): image-%:
 	$(MAKE) -C $(HERE)$(CASE_DIR_$*) all
 
-rom:
-	$(MAKE) -C $(HERE)rom
-
-rom-check:
-	$(MAKE) -C $(HERE)rom check
-
 plan:
 	$(MAKE) -C $(HERE)src/kernel plan
 
 monitor-check:
 	$(MAKE) -C $(HERE)tests/shell/monitor check
 
-verify: check rom-check monitor-check
+verify: check monitor-check
 	@echo "VERIFY PASS"
 
 clean:
-	rm -rf $(BUILD_ROOT) $(HERE)rom/build
+	rm -rf $(BUILD_ROOT)
 
 list:
 	@printf '%s\n' $(CASES)

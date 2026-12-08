@@ -149,8 +149,8 @@ if sys_bbr is not None:
     need(blob[sys_bbr:sys_bbr + 5] == bytes([0x3E, 0x80, 0xED, 0x39, 0xF9]),
          "system BBR site " + blob[sys_bbr:sys_bbr + 5].hex())
 if task_bbr is not None:
-    need(blob[task_bbr:task_bbr + 5] == bytes([0x79, 0xED, 0x39, 0xF9, 0xF9]),
-         "task BBR site " + blob[task_bbr:task_bbr + 5].hex())
+    need(blob[task_bbr:task_bbr + 4] == bytes([0xED, 0x09, 0xF9, 0xF9]),
+         "task BBR site " + blob[task_bbr:task_bbr + 4].hex())
 if ksp is not None:
     need(blob[ksp:ksp + 3] == bytes([0x31, 0xDE, 0xFF]),
          "kernel sp " + blob[ksp:ksp + 3].hex())
@@ -166,14 +166,15 @@ if y is not None and ei is not None:
 if y is not None and ret is not None:
     body = blob[y:ret]
     sites = []
-    start = 0
-    pat = bytes([0xED, 0x39, 0xF9])
-    while True:
-        i = body.find(pat, start)
-        if i < 0:
-            break
-        sites.append(y + i)
-        start = i + 1
+    for pat in (bytes([0xED, 0x39, 0xF9]), bytes([0xED, 0x09, 0xF9])):
+        start = 0
+        while True:
+            i = body.find(pat, start)
+            if i < 0:
+                break
+            sites.append(y + i)
+            start = i + 1
+    sites.sort()
     need(len(sites) == 2, f"scheduler BBR writes {len(sites)}: " +
          " ".join(f"{s:#06x}" for s in sites))
 

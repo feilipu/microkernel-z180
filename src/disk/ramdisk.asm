@@ -42,6 +42,63 @@ asm_disk_initialize:
         scf
         ret
 
+        IF PRODUCT
+; ide_read_sector. One sector from the CSI/O card into the caller buffer.
+; The shell driver already initialised the card. Call. HL holds the
+; buffer, BCDE the LBA, E low. Return. Carry set and HL advanced by 512.
+; Carry clear and HL kept when the card refuses. Clobber. AF, BC, DE.
+ide_read_sector:
+        push hl
+        call ide_lba
+        call sd_read
+        jr nc, ide_rd_x
+        pop de
+        ld hl, secbuf
+        ld bc, 512
+        ldir
+        ex de, hl
+        scf
+        ret
+
+; ide_rd_x. Card refused. Restore the caller buffer. Carry clear.
+ide_rd_x:
+        pop hl
+        or a
+        ret
+
+; ide_write_sector. One sector from the caller buffer to the card.
+; Call. HL holds the buffer, BCDE the LBA, E low. Return. Carry set and
+; HL advanced by 512. Carry clear and HL kept when the card refuses.
+; Clobber. AF, BC, DE.
+ide_write_sector:
+        push hl
+        call ide_lba
+        pop hl
+        push hl
+        ld de, secbuf
+        ld bc, 512
+        ldir
+        call sd_write
+        pop hl
+        ret nc
+        ld bc, 512
+        add hl, bc
+        scf
+        ret
+
+; ide_lba. Store BCDE into the shell LBA. E is the low byte.
+; Call. BCDE holds the LBA. Return. lba set. Clobber. AF.
+ide_lba:
+        ld a, e
+        ld (lba), a
+        ld a, d
+        ld (lba+1), a
+        ld a, c
+        ld (lba+2), a
+        ld a, b
+        ld (lba+3), a
+        ret
+        ELSE
 ; ide_read_sector. Named sector read. Issues command 1 with the LBA.
 ; Call. HL holds the buffer, BCDE the LBA. Return. Carry set on success.
 ide_read_sector:
@@ -82,3 +139,4 @@ ide_sector:
         add hl, bc
         scf
         ret
+        ENDIF

@@ -2,9 +2,9 @@
 
 The product is one preemptive kernel. The monitor is a task at priority 3. Boot starts with the monitor ready. Client banks are further tasks. Start with `../AGENTS.md` and `design/microkernel-z180-design.md`.
 
-The wiki holds the same shell pages, with an index and links back to these documents: https://github.com/feilipu/microkernel-z180/wiki
+The wiki leads with the product map and keeps the yash file on its own pages: https://github.com/feilipu/microkernel-z180/wiki
 
-## Shell — the operating image
+## Shell file and board map
 
 - `architecture/monitor.md` — commands, banks, disk calls, in-situ `flash`, and the host-check contract.
 - `architecture/targets.md` — the Workshop boards, the 36.864 MHz clock, and the disk split.
@@ -13,7 +13,7 @@ The wiki holds the same shell pages, with an index and links back to these docum
 
 ## Kernel
 
-These pages describe the preemptive kernel and the host proofs under `tests/`. The product shell client uses `BBR` `0x80`. CP/M clients use `BBR` `0x90` through `0xF0`. The proof image still places its shell in the spare bank at `BBR` `0xC0`.
+These pages describe the preemptive kernel and the host proofs under `tests/`. The product shell client uses `BBR` `0xF0`, physical `0xF0000` to `0xFEFFF`. CP/M clients use `BBR` `0x80` through `0xE0`. The proof image still places its shell in the spare bank at `BBR` `0xC0`.
 
 - `architecture/method-of-operation.md` — boot, task life cycle, syscall, interrupt, and disk for that machine.
 - `architecture/ei-landing.md` — the enable sites in that machine.
@@ -23,14 +23,11 @@ These pages describe the preemptive kernel and the host proofs under `tests/`. T
 - `design/microkernel-z180-review.md` — the review of that argument.
 - `design/history.md` — the increment history and the former directory names.
 
-## Smoke file — not the shell
+## Bench notes
 
-`rom/sc131.bin` halts. Do not burn it over the chip that runs the shell.
+The operating image is `build/images/plan/socket.bin`. `flash` writes that payload from offset `0x1000`. Sector 0 stays in the chip.
 
-- `rom/rom-layout.md` — the layout of that committed file.
 - `bench/bench-inventory.md` — the clock gate before a socket erase.
-- `bench/first-burn.md` — the smoke image and its banner.
-- `bench/burner-instructions.md` — the programmer profile and the socket steps.
-- `handoff/README.md` — what to pull for a socket session, and what not to burn.
+- `handoff/README.md` — what to pull for a socket session.
 - `handoff/report.md` — the report form.
 - `upstream/z88dk-additions.md` — where a z88dk target cannot serve an image.

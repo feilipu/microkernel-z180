@@ -137,7 +137,7 @@ need("call detach_chains" in text and "waiter_dead" in text and "wq_unlink" in t
      "kill leaves a waiter linked")
 need("jr z, shell_take" in text and "SHELL_FROM" in text, "second shell take is unguarded")
 need("defs REAP_N, 0" in text, "reap table has no bound")
-need("ld (0x0066), hl" in text and "0x45ED" in text, "system bank NMI epilogue missing")
+need("ld (0x0066), hl" not in text and "0x45ED" not in text, "NMI retn is still planted")
 need("IF HOST_BUILD" in text and "PORT_HOLD" in text, "host ports are not gated")
 need("ld i, a" in text, "I is not restored on the entry path")
 need("conout_full" in text, "tx block missing")
@@ -218,7 +218,7 @@ for name in ("install_ei", "kmode_ei", "task_resume_ei", "resume_iret_ei", "idle
 
 for name, pat in (
     ("task_bbr_system", bytes([0x3E, 0x80, 0xED, 0x39, 0xF9, 0x31, 0xDE, 0xFF])),
-    ("task_bbr_task", bytes([0x79, 0xED, 0x39, 0xF9, 0xF9])),
+    ("task_bbr_task", bytes([0xED, 0x09, 0xF9, 0xF9])),
 ):
     addr = at(name)
     if addr is not None:

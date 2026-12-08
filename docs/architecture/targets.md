@@ -18,36 +18,36 @@ Flash occupies physical `0x00000` to `0x7FFFF`. SRAM occupies `0x80000` to `0xFF
 
 ![Physical flash and SRAM, and the logical window](../diagrams/physical-map.svg)
 
-The kernel has no RAM bank. The table is the client map. The shell is the first client.
+The kernel has no RAM bank. The table is the client map. The shell is the high bank.
 
 | Bank | Role | `BBR` | Bank window physical |
 | --- | --- | --- | --- |
-| 0 | Shell client | `0x80` | `0x80000`–`0x8EFFF` |
-| 1 | CP/M | `0x90` | `0x90000`–`0x9EFFF` |
-| 2 | CP/M | `0xA0` | `0xA0000`–`0xAEFFF` |
-| 3 | CP/M | `0xB0` | `0xB0000`–`0xBEFFF` |
-| 4 | CP/M | `0xC0` | `0xC0000`–`0xCEFFF` |
-| 5 | CP/M | `0xD0` | `0xD0000`–`0xDEFFF` |
-| 6 | CP/M | `0xE0` | `0xE0000`–`0xEEFFF` |
-| 7 | CP/M | `0xF0` | `0xF0000`–`0xFEFFF` |
+| 1 | CP/M | `0x80` | `0x80000`–`0x8EFFF` |
+| 2 | CP/M | `0x90` | `0x90000`–`0x9EFFF` |
+| 3 | CP/M | `0xA0` | `0xA0000`–`0xAEFFF` |
+| 4 | CP/M | `0xB0` | `0xB0000`–`0xBEFFF` |
+| 5 | CP/M | `0xC0` | `0xC0000`–`0xCEFFF` |
+| 6 | CP/M | `0xD0` | `0xD0000`–`0xDEFFF` |
+| 7 | CP/M | `0xE0` | `0xE0000`–`0xEEFFF` |
+| shell | Shell client | `0xF0` | `0xF0000`–`0xFEFFF` |
 
-Bank 7 ends at physical `0xFEFFF`. Common RAM starts at `0xFF000`. The two regions meet and do not overlap.
+The shell window ends at physical `0xFEFFF`. Common RAM starts at `0xFF000`. The two regions meet and do not overlap.
 
-The microkernel lives in common RAM. It has no RAM bank. The shell is a client. It is the first client. The kernel restarts that task if it fails.
+The microkernel lives in common RAM. It has no RAM bank. The shell is a client. The disk thread and idle share the shell bank's page zero. A TRAP kills the current task. A TRAP in the disk thread kills the disk thread. A TRAP in the shell kills the shell. There is no recovery task when the shell is killed. `JP 0` while the shell is current drops the card hold, reloads the shell stack, and restarts the command loop. `JP 0` in the disk thread or idle kills that task.
 
-Bank 0 holds the shell client. Boot copies the ROM window into that bank. The bank holds the shell, the disk task, the disk buffer, and the serial buffers. The nucleus stays in common RAM.
+The shell client uses `BBR` `0xF0`. Boot copies the ROM window into that bank. The bank holds the shell, the disk task, and the disk buffer. The ASCI rings are in common RAM. The nucleus stays in common RAM. Serve does not switch `BBR` to reach a ring.
 
 The disk server and the mini-FAT do not fit in common RAM. Boot copies them into the shell bank. The disk task runs from that copy. A client reaches the disk through the common syscall.
 
-The proof image keeps kernel data at `0x0200` and waiter code at `0x2F6B`. Its common tail is `0xFAB6`. The product image keeps the ready lists and the TCBs in the shell bank at `0x0200`. The product common tail is `0xFA4F`. The flash streamer occupies `0xFB00` through `0xFD9E`. 447 bytes remain under the canary at `0xFF5D`.
+The proof image keeps kernel data at `0x0200` in its system bank. The product image keeps the ready lists and the TCBs in the shell bank at `0x0200`. The ASCI rings occupy `0xFB00` through `0xFE7F`. The BIOS jump table occupies `0xFF00` through `0xFF32`. WBOOT is `0xFF03`. Common code ends at or before `0xFB00`. The current tails are the symbols in `build/images/product/system.map`. Do not copy a tail out of that file into this one.
 
-The disk thread is at `0x330C`. `fat_mount` is at `0xAECF`. Boot copies them into the shell bank. The shell command loop is at `0x4E0B`. That loop is the shell client. It is not kernel code.
+Boot copies the disk thread and the shell command loop into the shell bank. Those addresses are in the same map. The command loop is the shell client. It is not kernel code.
 
 The yash file uses a different numbering. That file is in the shell document. It is not this product map.
 
 ## Flash image
 
-`make plan` runs `tools/pack_plan.py` and writes `build/images/plan/socket.bin`. The file is 524288 bytes. Sector 0 is the boot ROM. The payload header starts at `0x1000`. Its length field is `0x1FF7E` and its CRC is `0xC041`.
+`make plan` runs `tools/pack_plan.py` and writes `build/images/plan/socket.bin`. The file is 524288 bytes. Sector 0 is the boot ROM. The payload header starts at `0x1000`. The length and the CRC are printed by that build. The CRC of the chip that is seated is the burn record in `docs/bench/board-test.md`. It is not a property of the working tree.
 
 | Physical | Contents |
 | --- | --- |
@@ -55,17 +55,17 @@ The yash file uses a different numbering. That file is in the shell document. It
 | `0x01000`–`0x01FFF` | Payload header and start code. Product bank code does not live here. |
 | `0x02000`–`0x0EFFF` | ROM services. The disk server and mini-FAT are stored here. |
 | `0x0F000`–`0x0FFFF` | Microkernel image. Boot copies this page to common RAM at logical `0xF000`. |
-| `0x10000`–`0x1FFFF` | Shell page. This is the linked image. Boot copies it to the shell bank, `BBR` `0x80`. The scheduler and the shell client are in that page. |
+| `0x10000`–`0x1FFFF` | Shell page. This is the linked image. Boot copies the bank window to the shell bank, `BBR` `0xF0`, physical `0xF0000`–`0xFEFFF`. The scheduler and the shell client are in that page. |
 | `0x20000`–`0x2FFFF` | CP/M client slot. The image is `0x0F7E` bytes from `0x20000`. The rest of the slot is `0xFF`. |
 | `0x30000`–`0x7FFFF` | Free. The packer leaves these bytes at `0xFF`. |
 
-The linked product byte at `0x1000` is a jump to `proof_main`. `proof_main` is `0xF882`. Bank code begins at `0x2000`. The shell client in the ROM page runs from `0x4E0B` to `0xA39A`.
+The linked product byte at `0x1000` is a jump to `proof_main`. Bank code begins at `0x2000`. `proof_main`, `shell_task`, and `shell_end` are symbols in `build/images/product/system.map`.
 
-`cpm` copies `0x1000` bytes from logical `0xE000` into the asked bank. That span is the CCP and the BDOS stub. The task PC is the CCP. The task frame sits in the gap under `0xE91D`. The client bank has no BIOS. Console and disk calls use the common syscalls.
+`cpm` copies `0x1000` bytes from the flash window at `BBR` 0, logical `0xE000`, into the asked bank. That span is the CCP and the BDOS stub. The task PC is the CCP. The task frame sits under `CCP_ORG`. That symbol is in `build/images/product/system.map`. The word at `0x0001` is `0xFF03`, the BIOS warm slot. A console program replaces the low byte of that word and jumps. Disk calls use the BDOS. Function 27 copies the 512-byte allocation bitmap to `0xDE00`.
 
-The product disk thread mounts the card on the first request. Boot copies the ROM window into the shell bank. The disk task and the idle task run in that bank. A frame built in flash returns to address 0.
+The product disk thread mounts the card on the first request. A sector transfer uses the shell CSI/O driver. The letter clusters are the shell drive row for that client. Boot copies the ROM window into the shell bank. The disk task and the idle task run in that bank. A frame built in flash returns to address 0.
 
-`disk_clear` zeros the FAT work area in that bank. `reap_tab` is at `0x37BE`. A store with `BBR` 0 hits the ROM copy. That store does not change the RAM copy.
+`disk_clear` zeros the FAT work area in that bank. `reap_tab` is the symbol of that name in `build/images/product/system.map`. A store with `BBR` 0 hits the ROM copy. That store does not change the RAM copy.
 
 The shell command `xget` receives an XMODEM-128 CRC file into the shell bank. The host check does not run that command. `flash` jumps to boot ROM address `0x0003`. That entry is the sector-0 burner. It is not a call into the shell.
 
@@ -73,7 +73,7 @@ Cold boot checks the payload header and the CRC. A valid payload continues at `0
 
 The payload sets `I` to `0xFF`, `IL` to `0xE0`, and interrupt mode 2 before `proof_main`. The kernel reset stub is not in sector 0. A mode 0 interrupt restarts at `0x0000`.
 
-Do not burn `build/images/monitor/sc131-yash.bin` or `rom/sc131.bin` as this image. Those files are not this map.
+Do not burn `build/images/monitor/sc131-yash.bin` as this image. That file is not this map. The socket file is `build/images/plan/socket.bin`.
 
 A second flash socket is a select. It is not eight more banks. The shell requires ROM at the bottom of the address space and RAM at the top.
 
@@ -81,7 +81,7 @@ A second flash socket is a select. It is not eight more banks. The shell require
 
 The SC131 is the pocket computer and the packed ROM. It has no expansion bus. It has one `SST39SF040` and one SD card. The SD card uses CSI/O. The select port is `0x0C`. `CNTR` is `0xCA`. `TRDR` is `0xCB`.
 
-The product image is the kernel in `docs/architecture/method-of-operation.md`. `build/images/monitor/monitor.bin` is the yash file. `flash` writes a 64 KB image. `rom/sc131.bin` is the smoke file. It halts. SD is the only disk in this image.
+The product image is the kernel in `docs/architecture/method-of-operation.md`. `build/images/monitor/monitor.bin` is the yash file. `flash` writes the plan payload. SD is the only disk in this image.
 
 The socket file for this map is `build/images/plan/socket.bin`. On 7 December 2026 the programmer wrote that file to the SST39SF040 and the verify step reported OK. The board ran that image. Cold boot entered the burner and repeated.
 
@@ -122,7 +122,7 @@ An expansion UART, a real-time clock, and I2C stay out of this image.
 
 ## Disk
 
-One disk thread is the only caller of mini-FAT.
+The disk thread is the only caller of the BDOS mini-FAT. The product shell's file commands call the FAT code in `src/monitor/fatfile.asm` and the SD driver. Those commands take `FN_DLOCK`, so the disk thread does not start a request while the shell holds the card. Open (function 15) and read (function 20) refuse when another bank already holds that file. They do not take a claim. A write can still start during a read that is already in progress.
 
 The SC131 main disk is the SD card. The driver is the +scz180 CSI/O driver. A write of `0x0C` to port `0x0C` releases the card. A write of `0x08` selects socket 0. A write of `0x04` would select a second socket. That socket is empty on the SC131.
 
@@ -136,16 +136,14 @@ The PATA driver is not in this image yet. The secondary disk is not in this imag
 
 ## Page zero
 
-Logical `0x0066` is in the bank. The Z180 starts an NMI there. `plant_page0` zeros the 36-byte default FCB at `0x005C`. It then writes `retn` at `0x0066`. The bytes are `ED 45`. `RETN` copies IFF2 to IFF1, as UM0050 specifies. A noise NMI returns with the interrupt state from before the NMI.
+Logical `0x0066` is in the bank. The Z180 starts an NMI there. This image does not handle NMI. `plant_page0` zeros the 36-byte default FCB at `0x005C`. It does not write `retn` at `0x0066`.
 
-Those two bytes are the epilogue. They are not a jump to a counted handler. The FCB overlaps them. A program that fills the default FCB replaces the epilogue.
+The word at `0x0035` stays `0xF000`. The loader page zero keeps three `nop` bytes at `0x0066` so the published template stays aligned. `tools/adapt/bank_loader.py` writes those `nop` bytes over `jp l_retn`.
 
-The monitor guest template carries the same two bytes at offset `0x66`. The word at `0x0035` stays `0xF000`. The loader page zero uses the same opcode. `tools/adapt/bank_loader.py` writes `retn` over the published `jp l_retn`. A `nop` follows so the rest of that template stays aligned.
-
-TRAP still enters at `0x0000`. That entry is a jump. It splits a warm boot from an illegal opcode. NMI does not use that path.
+TRAP still enters at logical `0x0000` of the bank that is mapped. The product plants a jump there. The client entry is the BIOS warm slot at `0xFF03`. That body reads ITC bit 7. A set bit clears the bit and kills that client. A clear bit rebuilds `C` and enters the CCP. The shell bank jumps to `shell_trap`. A set bit kills the current task. The disk thread and idle share that page zero, so a TRAP in the disk thread kills the disk thread. A clear bit while the shell is current drops the card hold, reloads the shell stack, and restarts the command loop. A clear bit in the disk thread or idle kills that task. There is no recovery task when the shell itself is killed. NMI does not use that path.
 
 ## Left unchanged
 
-`nu_decision`, the two scheduler `BBR` writes, and `CBAR` stay as the method of operation describes them. The proof common tail stays `0xFAB6`. The product serve path maps the shell bank before it reads or writes a serial ring. It then restores the previous bank.
+`nu_decision`, the two scheduler `BBR` writes, and `CBAR` stay as the method of operation describes them. The proof common tail is a symbol in that image's map. The product serve path does not switch `BBR`. The rings are in common RAM.
 
 The PATA copy waits. Empty ROM pages can hold a later ROM-resident CCP. That copy waits too.

@@ -1,6 +1,6 @@
 # Increment 0 — bench inventory
 
-The operating image is the shell in `docs/architecture/monitor.md`. This sheet is the clock gate before a socket erase. It is not a description of the shell.
+The operating image is `build/images/plan/socket.bin`. This sheet is the clock gate before a socket erase. It is not a description of the shell.
 
 No code. Fill this sheet at the SC131 before anyone burns a chip (`docs/design/microkernel-z180-design.md:584–586`). Five minutes, power off for the chip readings, one cable in your hand.
 
@@ -12,14 +12,14 @@ The board the design names is the SC131 (`docs/design/microkernel-z180-design.md
 
 ## Clock go / no-go
 
-Read the CPU line first. The clock is a prerequisite (`docs/architecture/targets.md`). The smoke image turns the doubler on (`src/boot/smoke.asm`, the `CMR_X2` and `CCR_XTAL_X2` writes). PHI is 36.864 MHz. Go only on a confirmed 33 MHz or faster part. Unknown or 20 is NO-GO.
+Read the CPU line first. The clock is a prerequisite (`docs/architecture/targets.md`). Every image writes the doubler (`CMR_X2` and `CCR_XTAL_X2` in `src/boot/bootrom.asm`). PHI is 36.864 MHz. Go only on a confirmed 33 MHz or faster part. Unknown or 20 is NO-GO.
 
 1. Power off. Lift the PLCC only if the marking is hidden; otherwise read it in the socket. The speed grade is the number after `Z8S180` on the top line.
-2. If that number is **20** (`Z8S18020VSC` or `Z8S18020VSG`): write **NO-GO**. Stop. Do not burn `build/images/boot-smoke/smoke.bin`. A 20 MHz part is not a target. Every image writes the doubler. Use RomWBW for that part.
+2. If that number is **20** (`Z8S18020VSC` or `Z8S18020VSG`): write **NO-GO**. Stop. A 20 MHz part is not a target. Every image writes the doubler. Use RomWBW for that part.
 3. If that number is **33** (`Z8S18033VSC` or `Z8S18033VSG`): write **GO**. 36.864 MHz is above the 33 MHz catalogue rating, and the design keeps that target.
 4. If you cannot read a 20 or a 33: write **NO-GO**. An unread grade is not a confirmed 33 MHz part.
 
-The oscillator is a separate reading. The image's baud and PRT reload assume 18.432 MHz (`src/boot/z180.inc:75–78`, `docs/design/microkernel-z180-design.md:348`). If the can does not say 18.432, write the number you see and do not burn this image. The terminal on port A matches the image: 115200 baud, 8 data bits, no parity, 2 stop bits. The bit clock is `36864000 / 10 / 2 / 16` (`src/boot/z180.inc:76`).
+The oscillator is a separate reading. The baud and the PRT reload assume 18.432 MHz (`src/boot/z180.inc:75–78`, `docs/design/microkernel-z180-design.md:348`). If the can does not say 18.432, write the number you see and do not program the seated image. The terminal on port A matches the image: 115200 baud, 8 data bits, no parity, 2 stop bits. The bit clock is `36864000 / 10 / 2 / 16` (`src/boot/z180.inc:76`).
 
 ## Cable: `/RTS0` on port A
 
@@ -42,11 +42,11 @@ Check the cable that is plugged into **port A**, not port B. Port B (ASCI1) has 
 - If a wire is seated on pin 2 and lands on the adapter's RTS pin, the answer is **yes**.
 - If pin 2 is empty, or the adapter plug has no RTS conductor, the answer is **no**.
 
-Either answer is a completed inventory. The smoke image still prints its banner with the answer "no". Later floods use the answer (`docs/design/microkernel-z180-design.md:511`).
+Either answer is a completed inventory. Later floods use the answer (`docs/design/microkernel-z180-design.md:511`).
 
 ## Card
 
-Record the card that is in the socket, or write **empty**. Increment 0 asks which card is on the bench (`docs/design/microkernel-z180-design.md:586`). The startup image does not talk to it. The SD chip select is port `0x0C` when a later image does (`docs/design/microkernel-z180-design.md:380`).
+Record the card that is in the socket, or write **empty**. Increment 0 asks which card is on the bench (`docs/design/microkernel-z180-design.md:586`). This sheet does not talk to the card. The SD chip select is port `0x0C` when a later image does (`docs/design/microkernel-z180-design.md:380`).
 
 Read the label on the card: brand, and the capacity printed on it. If the card is unmarked, write "unmarked, in the socket".
 
@@ -64,4 +64,4 @@ Write the answers in the right-hand column. Leave a cell blank only when you hav
 | Card | label in the SD socket, or "empty" | |
 | Clock | rule above | GO / NO-GO |
 
-GO plus an 18.432 MHz can is the permission to follow `docs/bench/first-burn.md`. NO-GO ends the session with this sheet filled in.
+GO plus an 18.432 MHz can is the permission to program the seated chip with `flash`. The steps are `docs/architecture/monitor.md` and `docs/bench/board-test.md`. NO-GO ends the session with this sheet filled in.

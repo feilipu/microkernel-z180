@@ -4,7 +4,7 @@ The first nine images used to be named in build order. The directory is now the 
 
 | Directory then | Case now | What this image is |
 | --- | --- | --- |
-| `startup` | `tests/boot/smoke` (from `src/boot`) | Clock, memory map, ASCI0 banner. Runs from flash with `BBR` left at `0x00`. |
+| `startup` | removed | The directory is gone. Sector 0 is `src/boot/bootrom.asm`. |
 | `bank-loader` | `tests/boot/loader` (from `src/boot`) | Bounce-copies a system image and an application image into RAM, checksums both, then writes `BBR = 0x80`. |
 | `kernel-switch` | `tests/kernel/switch` | Cooperative register switch. Two banks yield. The switch lives in common memory. |
 | `interrupt-entry` | `tests/kernel/interrupt` | Kernel-mode interrupt entry, and a thousand-byte lost-wakeup test. |
@@ -17,4 +17,4 @@ The first nine images used to be named in build order. The directory is now the 
 
 Increment 0 is a bench checklist with no code (`docs/design/microkernel-z180-design.md:584–586`, `docs/bench/bench-inventory.md`). Increment 10 is written down and not built (`docs/design/microkernel-z180-design.md:662–668`).
 
-Each frozen stage builds and proves one complete image. A later stage carries its own copy of the earlier mechanisms. The machine described by the diagram is `src/`; when an earlier stage has the same filename, that file is the proof that introduced the mechanism. `rom/sc131.bin` packs `src/boot` and the `src/kernel` + `src/cpm` + `src/disk` system image.
+Each frozen stage builds and proves one complete image. A later stage carries its own copy of the earlier mechanisms. The machine described by the diagram is `src/`; when an earlier stage has the same filename, that file is the proof that introduced the mechanism. The seated socket image is `build/images/plan/socket.bin`. Sector 0 is `src/boot/bootrom.asm`. The plan payload starts at physical `0x1000`.

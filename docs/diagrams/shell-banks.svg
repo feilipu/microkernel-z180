@@ -25,7 +25,7 @@
   <text x="420" y="250" font-family="sans-serif" font-size="15" fill="#1c2833">Ctrl-[ steps down. Ctrl-] steps up.</text>
   <text x="420" y="274" font-family="sans-serif" font-size="15" fill="#1c2833">The shell is in that ring.</text>
   <text x="420" y="298" font-family="sans-serif" font-size="15" fill="#1c2833">The LED is off while a bank runs.</text>
-  <text x="420" y="322" font-family="sans-serif" font-size="15" fill="#1c2833">Page 0x0066 is retn. No ei is planted.</text>
+  <text x="420" y="322" font-family="sans-serif" font-size="15" fill="#1c2833">Page 0x0066 stays zero. NMI is not handled.</text>
 
   <rect x="800" y="84" width="356" height="250" rx="12" fill="#e7f6f1" stroke="#0f6e56" stroke-width="2"/>
   <text x="816" y="114" font-family="sans-serif" font-size="16" font-weight="700" fill="#0f6e56">Bank 7 · BBR 0x80</text>

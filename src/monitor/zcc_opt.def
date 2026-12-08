@@ -20,10 +20,9 @@
 ; OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 ; SOFTWARE.
 ;
-; CCP image in the shell. The console BDOS head is 0xE900.
-; The dispatch is at 0xE906. The console router follows the BDOS.
-; Disk data then fills 0xEC61 through 0xEEFF.
-; The BIOS page is 0xEF00. The common area still begins at 0xF000.
+; CCP phase. The CCP occupies 0xE000. Its stack is 0xE900.
+; The product BDOS is a separate section. It does not use the
+; standalone BIOS fields. Common RAM still begins at 0xF000.
 
 defc __COMMON_AREA_PHASE_CCP  = 0xE000
 defc __COMMON_AREA_PHASE_BDOS = 0xE900

@@ -20,7 +20,7 @@
 ; OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 ; SOFTWARE.
 ;
-; SC131 / Z8S180 constants for the boot smoke image.
+; SC131 / Z8S180 constants for sector 0 and the loader.
 ; Internal I/O is relocated to 0xC0. ICR itself is written at the reset
 ; address 0x3F before that move. These are the relocated addresses.
 

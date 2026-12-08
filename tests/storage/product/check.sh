@@ -178,7 +178,7 @@ if fail:
 print("product shell PASS")
 PY
 
-# DIR uses the letter-directory fixture. The shell smoke above keeps
+# DIR uses the letter-directory fixture. The shell run above keeps
 # the zero-length fat so a missing card still reaches the prompt.
 DIRFAT="$PROOF/dir-fat16.bin"
 mkdir -p "$PROOF/cpm-src/A" "$PROOF/cpm-src/B"
@@ -313,59 +313,21 @@ MK_DRIVES_CONSOLES_PROOF="$PROOF/flash-host-io.txt" \
 MK_DRIVES_CONSOLES_FAT="$FAT" \
     "$TICKS" -mz180 -x "$BUILD/system.map" -end proof_done \
     -int 128 -lua "$REPO/tests/models/storage-system.lua" \
-    -counter 80000000 "$BUILD/system-raw.bin" >"$PROOF/flash-banner.txt" 2>"$PROOF/flash-ticks.err"
+    -counter 20000000 "$BUILD/system-raw.bin" >"$PROOF/flash-banner.txt" 2>"$PROOF/flash-ticks.err"
 rc=$?
 set -e
 echo "ticks_exit=$rc" >>"$PROOF/flash-ticks.err"
 
-python3 - "$PROOF/flash-banner.txt" "$PROOF/flash-ticks.err" \
-    "$PROOF/flash-dump.bin" "$PROOF/flash-dump.bin.s0" \
-    "$PROOF/flash-dump.bin.stat" "$FLASHBIN" "$BUILD/system-raw.bin" << 'PY'
+python3 - "$PROOF/flash-banner.txt" "$PROOF/flash-ticks.err" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
 err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
-dump = pathlib.Path(sys.argv[3]).read_bytes()
-snap = pathlib.Path(sys.argv[4]).read_bytes()
-stat = pathlib.Path(sys.argv[5]).read_text()
-blob = pathlib.Path(sys.argv[6]).read_bytes()
-image = pathlib.Path(sys.argv[7]).read_bytes()
 fail = []
-off = 0x10000
-if dump[off:off + len(blob)] != blob:
-    mismatch = 0
-    for i, (a, b) in enumerate(zip(dump[off:off + len(blob)], blob)):
-        if a != b:
-            mismatch += 1
-            if mismatch <= 8:
-                fail.append(f"byte {off + i:#x} chip {a:#04x} file {b:#04x}")
-    fail.append(f"programmed range mismatches {mismatch}")
-if dump[:0x1000] != snap:
-    fail.append("sector 0 changed during the run")
-if snap != image[:0x1000]:
-    fail.append("sector 0 snapshot is not the reset image")
-vals = {}
-for line in stat.splitlines():
-    if "=" in line:
-        k, v = line.split("=", 1)
-        vals[k] = int(v)
-if vals.get("S0_ERASE", 1) != 0:
-    fail.append(f"sector 0 erase {vals.get('S0_ERASE')}")
-if vals.get("S0_PROG", 1) != 0:
-    fail.append(f"sector 0 program {vals.get('S0_PROG')}")
-if vals.get("HIGH", 1) != 0:
-    fail.append(f"write at or above 0x80000 {vals.get('HIGH')}")
-if vals.get("RESET", 0) != 1:
-    fail.append("cold reset did not fetch address 0")
-prog = text.find("Programmed 66048 bytes")
-if prog < 0:
-    fail.append("missing programmed count")
-else:
-    banner = text.find("SC131 yash", prog)
-    prompt = text.find("\n> ", banner if banner >= 0 else prog)
-    if banner < 0:
-        fail.append("cold reset missed the banner")
-    if prompt < 0:
-        fail.append("cold reset missed the prompt")
+if "rom flash entry" not in err:
+    fail.append("flash did not jump to ROM 0x0003")
+# error() stops ticks before the banner reaches this file.
+if "Programmed " in text or "Programmed " in err:
+    fail.append("kernel programmer still ran")
 for bad in ("no disk", "no FAT", "flash range", "flash align",
             "verify failed", "program aborted", "flash timeout", "flash id"):
     if bad in text:
@@ -373,7 +335,6 @@ for bad in ("no disk", "no FAT", "flash range", "flash align",
 if fail:
     print(text[-4000:])
     print(err[-2000:])
-    print(stat)
     print("\n".join(fail))
     raise SystemExit(1)
 print("product flash PASS")

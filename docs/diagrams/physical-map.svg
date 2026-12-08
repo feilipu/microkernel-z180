@@ -9,10 +9,10 @@
   <text x="28" y="100" font-family="sans-serif" font-size="15" font-weight="700" fill="#1c2833">Physical</text>
   <rect x="28" y="112" width="520" height="70" fill="#e7f0f8" stroke="#1f4e79" stroke-width="2"/>
   <text x="288" y="142" text-anchor="middle" font-family="sans-serif" font-size="15" font-weight="700" fill="#1f4e79">Flash 0x00000–0x7FFFF</text>
-  <text x="288" y="164" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">512 KB. The shell runs here at BBR 0.</text>
+  <text x="288" y="164" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">512 KB. Boot ROM and the plan payload.</text>
   <rect x="552" y="112" width="520" height="70" fill="#e7f6f1" stroke="#0f6e56" stroke-width="2"/>
   <text x="812" y="142" text-anchor="middle" font-family="sans-serif" font-size="15" font-weight="700" fill="#0f6e56">SRAM 0x80000–0xFFFFF</text>
-  <text x="812" y="164" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">512 KB. Guest banks and common RAM.</text>
+  <text x="812" y="164" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">Clients 0x80000–0xEEFFF. Shell 0xF0000–0xFEFFF.</text>
 
   <text x="28" y="230" font-family="sans-serif" font-size="15" font-weight="700" fill="#1c2833">Logical, CBAR 0xF0</text>
   <rect x="28" y="242" width="820" height="70" fill="#fff6e8" stroke="#b9770e" stroke-width="2"/>

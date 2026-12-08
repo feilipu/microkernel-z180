@@ -30,8 +30,9 @@
 ; the bank that BBR currently maps. The disk thread DMA-copies disk_ctx
 ; and does not copy the stack below bdos_stack.
 ;
-; Functions 13-24 and 33-35 run on the disk thread. 25, 26, and 32 stay
-; in this bank. The included fragments are cpm22bdos.asm, unchanged.
+; Functions 13-24 and 33-35 run on the disk thread. The product image
+; also sends function 27 there. 25, 26, and 32 stay in this bank.
+; The included fragments are cpm22bdos.asm, unchanged.
 
 ; ccp. BDOS base. Equals _cpm_bdos_head/bdos; same offsets, jumps,
 ; and error bytes as CPM-IDE 3.0. Call. Never directly; page zero
@@ -92,7 +93,13 @@ functns:
         defw wboot, getcon, outcon, getrdr, punch, list, dircio, getiob
         defw setiob, prtstr, go_line, getcsts, getver, disk_go, disk_go, disk_go
         defw disk_go, disk_go, disk_go, disk_go, disk_go, disk_go, disk_go, disk_go
-        defw disk_go, getcrnt, putdma, not_ready, not_ready, not_ready, not_ready, not_ready
+        defw disk_go, getcrnt, putdma
+        IF PRODUCT
+        defw disk_go
+        ELSE
+        defw not_ready
+        ENDIF
+        defw not_ready, not_ready, not_ready, not_ready
         defw getuser, disk_go, disk_go, disk_go, not_ready, not_ready, rtn, rtn
         defw not_ready
 
@@ -166,46 +173,68 @@ reader:
 ; const. BDOS 11, console status. Binds the port and asks FN_CONST.
 ; Call. C holds the BDOS function. Return. A holds the status.
 const:
+        IF PRODUCT
+; The jumps are shorter than the proof sequence. The pad keeps
+; code_bdos ending at 0xF000.
+        jp cpm_bios_const_body
+        defs 5
+        ELSE
         call bind_port
         ld c, FN_CONST
         jp syscall
+        ENDIF
 
 ; conin. BDOS 1, console input. Binds the port and asks FN_CONIN.
 ; Call. C holds the BDOS function. Return. A holds the byte.
 conin:
+        IF PRODUCT
+        jp cpm_bios_conin_body
+        defs 5
+        ELSE
         call bind_port
         ld c, FN_CONIN
         jp syscall
+        ENDIF
 
 ; conout. BDOS 2, console output. Binds the port, moves C to E, and asks
 ; FN_CONOUT. Call. C holds the byte. Return. Sent. Clobber. AF, BC, DE.
 conout:
+        IF PRODUCT
+        jp cpm_bios_conout_body
+        defs 6
+        ELSE
         ld e, c
         call bind_port
         ld c, FN_CONOUT
         jp syscall
+        ENDIF
 
-; bind_port. Port select. Reads BBR: bank 0xA0 is ASCI1; every other
-; bank, including console A, is ASCI0. Call. Any console syscall.
-; Return. B holds the port. Clobber. AF, B.
+; bind_port. Port select. The product asks the shell-bank binding.
+; The proof reads BBR: bank 0xA0 is ASCI1; every other bank is ASCI0.
+; Call. Any console syscall. Return. B holds the port. Clobber. AF, B.
 bind_port:
+        IF PRODUCT
+        jp cpm_bios_port
+        defs 8
+        ELSE
         in0 a, (BBR)
         cp BBR_B
         ld b, 0
         ret nz
         ld b, 1
         ret
+        ENDIF
 
 ; A is the function. C is the original E. DE is the caller's parameter.
 ; Stage into disk_ctx, then let the disk thread run rom_go. Function 18
 ; does not stage DE and does not copy an FCB back. Search 17 and 18
-; leave srch_on alone. Other calls clear it.
+; leave srch_on alone. Other calls clear it. Product function 27 has
+; no FCB: the ROM builds the bitmap and the disk thread ships it.
 disk_go:
-        ; Off from the first staged byte until syscall has entered.
-        ; A tick in that gap runs the disk thread on a torn or
-        ; unpublished disk_ctx. syscall disables again; the kernel
-        ; enables only after in_kernel is set and the request is visible.
-        di
+        ; Interrupts stay enabled. The disk thread is blocked in
+        ; FN_ACCEPT until this syscall queues the caller, so it does
+        ; not read disk_ctx during the copy. A disabled copy of the
+        ; 128-byte record is longer than one ASCI character.
         ld (fn_save), a
         cp 18
         jr z, dg_call
@@ -215,12 +244,21 @@ disk_go:
         xor a
         ld (srch_on), a
         pop af
+        IF PRODUCT
+        cp 15
+        jr c, dg_call
+        ELSE
         cp 13
         jr z, dg_call
         cp 14
         jr z, dg_call
+        ENDIF
         cp 24
         jr z, dg_call
+        IF PRODUCT
+        cp 27
+        jr z, dg_call
+        ENDIF
         cp 21
         jr z, dg_write
         cp 34
@@ -228,7 +266,7 @@ disk_go:
         jr dg_stage
 
 ; dg_write. Stage a 128-byte DMA record in before the call. Covers
-; functions 21 and 34. Call. Interrupts off. Return. Record in bdos_rec.
+; functions 21 and 34. Call. Interrupts stay enabled. Return. Record in bdos_rec.
 ; Clobber. AF, BC, DE, HL.
 dg_write:
         call copy_dma_in

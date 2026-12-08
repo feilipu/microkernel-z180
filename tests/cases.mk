@@ -1,7 +1,6 @@
 # Ordered host-proof case manifest.
 #
 # Each entry maps a case slug to its test directory and expected success line:
-#   boot-smoke           -> tests/boot/smoke            (PASS)
 #   boot-loader          -> tests/boot/loader           (PASS)
 #   kernel-switch        -> tests/kernel/switch         (PASS)
 #   kernel-interrupt     -> tests/kernel/interrupt      (PASS)
@@ -14,7 +13,6 @@
 #   consoles-roam        -> tests/consoles/roam         (ROAM_OK)
 
 CASES := \
-	boot-smoke \
 	boot-loader \
 	kernel-switch \
 	kernel-interrupt \
@@ -26,7 +24,6 @@ CASES := \
 	consoles-bank-switch \
 	consoles-roam
 
-CASE_DIR_boot-smoke           := tests/boot/smoke
 CASE_DIR_boot-loader          := tests/boot/loader
 CASE_DIR_kernel-switch        := tests/kernel/switch
 CASE_DIR_kernel-interrupt     := tests/kernel/interrupt
@@ -38,7 +35,6 @@ CASE_DIR_storage-system       := tests/storage/system
 CASE_DIR_consoles-bank-switch := tests/consoles/bank-switch
 CASE_DIR_consoles-roam        := tests/consoles/roam
 
-CASE_PASS_boot-smoke           := PASS
 CASE_PASS_boot-loader          := PASS
 CASE_PASS_kernel-switch        := PASS
 CASE_PASS_kernel-interrupt     := PASS

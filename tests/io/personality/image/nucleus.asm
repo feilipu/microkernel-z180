@@ -798,7 +798,6 @@ resume_body:
         inc hl
         ld b, (hl)
         push de
-        push bc
         ld de, TCB_SVC - TCB_I
         add hl, de
         ld a, (hl)
@@ -808,7 +807,6 @@ resume_body:
         ld a, (hl)
         ld (resume_a), a
         ld (hl), 0
-        pop bc
         pop hl
         ld a, h
         cp 0xF0
@@ -816,8 +814,7 @@ resume_body:
 
 task_bbr_task:
         ; Scheduler BBR write 2 of 2. Map the task. SP stays in HL.
-        ld a, c
-        out0 (BBR), a
+        out0 (BBR), c
         ld sp, hl
         ld a, (resume_ret)
         or a

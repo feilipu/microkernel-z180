@@ -239,8 +239,7 @@ ctx_push:
         ld hl, (disk_waiter)
         inc hl
         inc hl
-        ld a, (hl)
-        ld c, a
+        ld c, (hl)
         ld a, BBR_SYSTEM
 
 ; A = source BBR, C = destination BBR. Same logical address both ways.

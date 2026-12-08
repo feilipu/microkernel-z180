@@ -35,32 +35,32 @@ The shell image programs this same reload.
 
 ## Product banks
 
-The product map is the design table in `docs/architecture/targets.md`. The kernel has no RAM bank. SRAM holds the shell client and seven CP/M clients.
+The product map is `src/kernel/z180.inc`. The same table is in `docs/architecture/targets.md`. The kernel has no RAM bank. SRAM holds the shell and seven CP/M clients.
 
 | Bank | `BBR` | Role |
 | --- | --- | --- |
-| 0 | `0x80` | Shell client. Boot loads it from flash. |
-| 1 | `0x90` | CP/M client. |
-| 2 | `0xA0` | CP/M client. |
-| 3 | `0xB0` | CP/M client. |
-| 4 | `0xC0` | CP/M client. |
-| 5 | `0xD0` | CP/M client. |
-| 6 | `0xE0` | CP/M client. |
-| 7 | `0xF0` | CP/M client. Window ends at `0xFEFFF`. |
+| shell | `0xF0` | Shell. Physical `0xF0000`–`0xFEFFF`. Boot loads it from flash. |
+| 1 | `0x80` | CP/M client 0. |
+| 2 | `0x90` | CP/M client 1. |
+| 3 | `0xA0` | CP/M client 2. |
+| 4 | `0xB0` | CP/M client 3. |
+| 5 | `0xC0` | CP/M client 4. |
+| 6 | `0xD0` | CP/M client 5. |
+| 7 | `0xE0` | CP/M client 6. |
 
-The microkernel lives in common RAM. It has no RAM bank. The shell is a client. The kernel restarts that task if it fails. The scheduler walk lives in the shell bank. A client cannot fetch it. The scheduler maps that bank before the walk.
+The microkernel lives in common RAM. The shell is a task. The disk thread and idle run in the shell bank and share its page zero. A TRAP kills the task that is current. There is no recovery task when that task is the shell. `JP 0` while the shell is current drops the card hold, reloads the shell stack, and restarts the command loop. `JP 0` in the disk thread or in idle kills that task. The scheduler walk lives in the shell bank. A client cannot fetch it. The scheduler maps that bank before the walk.
 
-The shell bank holds the shell program. It also holds the 512-byte disk buffer and the serial buffers. Those are service buffers. They are not kernel code. Boot copies the disk server into that bank. A client calls the disk through the common syscall.
+The shell bank holds the shell program and the 512-byte disk buffer. The ASCI rings are in common RAM at `0xFB00`–`0xFE7F`. Serve does not switch `BBR` to touch them. Boot copies the disk server into the shell bank. A client calls the disk through the common syscall. The shell's own file commands take `FN_DLOCK` first, so the disk thread does not start a request while the shell touches the card.
 
-Common RAM keeps the switch, the interrupt code, the ready lists, and the TCBs. The proof image still keeps those lists in the system bank. The product image moves them into common.
+Common RAM keeps the switch, the interrupt code, and the tick count. The ready lists and the TCBs stay at `0x0200` in the shell bank. They are not in common RAM.
 
-The product image follows that table. Boot loads the shell client from flash into `BBR` `0x80`. It leaves banks `0x90` through `0xF0` empty. `cpm` copies one client into the asked bank. The kernel stays in common RAM. It has no RAM bank.
+Boot loads the shell into `BBR` `0xF0`. It leaves banks `0x80` through `0xE0` empty. `cpm` copies one client into the asked bank and returns to the shell prompt. The kernel stays in common RAM.
 
-The CCP and the BDOS stub are linked at logical `0xE000`. `cpm` DMA-copies `0x1000` bytes from bank 0 into the asked bank. The task PC is the CCP. The task frame sits in the gap under `0xE91D`. The client bank has no BIOS. Console and disk calls use the common syscalls.
+The CCP and the BDOS stub are linked at logical `0xE000`. `cpm` DMA-copies `0x1000` bytes from the flash window at `BBR` 0, logical `0xE000`, into the asked bank. That window is not CP/M bank 0. `cpm 0` is refused. The task PC is the CCP. The task frame sits under `CCP_ORG`. That symbol is in `build/images/product/system.map`. The word at `0x0001` is the common BIOS warm slot at `0xFF03`. Console programs enter that table. Disk calls use the BDOS.
 
 The product disk thread mounts the card on the first request. Boot copies the ROM window into the shell bank. The disk task and the idle task run in that bank. A frame built in flash returns to address 0.
 
-`disk_clear` zeros the FAT work area in that bank. `reap_tab` is at `0x37BE`. A store with `BBR` 0 hits the ROM copy. That store does not change the RAM copy.
+`disk_clear` zeros the FAT work area in that bank. `reap_tab` is in the shell bank. Its address is the symbol in `build/images/product/system.map`. A store with `BBR` 0 hits the ROM copy. That store does not change the RAM copy.
 
 `nu_decision` walks `READY3` down to `READY0`.
 The first list with a non-zero count runs.
@@ -69,28 +69,7 @@ The index wraps when the next pointer is the end marker.
 That marker value is `0xFFFF`.
 A blocked task leaves its list, and a wake inserts it at the tail.
 
-The product ready lists and TCBs sit in the shell bank at `0x0200`.
-
-| List or TCB | Address | Bank |
-| --- | --- | --- |
-| `READY0` | `0x0200` | `0x80`. |
-| `READY1` | `0x020A` | `0x80`. |
-| `READY2` | `0x0214` | `0x80`. |
-| `READY3` | `0x021E` | `0x80`. The shell is inserted here. |
-| Disk | `0x0228` | `0x80`. Stack at `0xE11D`. |
-| A | `0x023A` | `0x90`. ASCI0 is bound here. |
-| B | `0x024C` | `0xA0`. ASCI1 is bound here. |
-| C | `0x025E` | `0xB0`. |
-| D | `0x0270` | `0xC0`. |
-| E | `0x0282` | `0xD0`. |
-| F | `0x0294` | `0xE0`. |
-| G | `0x02A6` | `0xF0`. |
-| Idle | `0x02B8` | `0x80`. Stack at `0xE51D`. |
-| Shell | `0x02CA` | `0x80`. Stack at `0xE91D`. |
-
-`q_count` is `0x02E3`. `q_head` is `0x02E4`. `q_tail` is `0x02E5`. `q_waiters` is 4 bytes at `0x02E6`.
-
-`disk_waiter` is 2 bytes at `0x02EA`. `CLIENT_HAVE` is 7 bytes at `0x02F6`. `tick_count` is 2 bytes at `0xFA4D`. `common_code_end` is `0xFA4F`. The canary is `0xFF5D`.
+The product ready lists and TCBs sit in the shell bank at `0x0200`. The shell bank is `BBR` `0xF0`. Offsets from `KDATA` are in `src/kernel/z180.inc`. Link addresses are in `build/images/product/system.map`. The canary is `0xFF5D`. Boot binds ASCI0 to the shell and leaves ASCI1 unbound. `con` moves a port. `FN_BIND` readies a blocked task that gains the port, unless that task is the disk waiter or already on a console chain. The result byte is 0. `FN_PWAIT` ignores that byte and looks the port up again. A console call that blocked in the gate returns once with A = 0. A client is not bound until `con`.
 
 The addresses below are the proof image. That image has three client banks. Its shell uses spare `BBR` `0xC0`.
 
@@ -188,28 +167,28 @@ The ranges in this section are the proof image. The product map is under Product
 
 There is no Common Area 0. The bank boundary in `CBAR` is 0, so the whole window below `0xF000` moves when `BBR` changes.
 
-`BANK_0` in the sources is the system bank, `BBR = 0x80` (`src/kernel/z180.inc:75`). User banks are `0x90` (console A), `0xA0` (console B), and `0xB0` (task C). `0xC0` is a spare bank that spawn may write and that the filesystem does not occupy (`src/cpm/spawn.asm:23–34`).
+In the proof, `BANK_0` is the system bank, `BBR = 0x80` (`src/kernel/z180.inc`). User banks are `0x90` (console A), `0xA0` (console B), and `0xB0` (task C). `0xC0` is a spare bank that spawn may write and that the filesystem does not occupy (`src/cpm/spawn.asm:23–34`). On the product `BBR` `0x80` is client 0. `task_bbr_system` writes `BBR_SHELL` there.
 
 Inside one bank window the image is laid out as follows (`src/kernel/system.asm:29–34`):
 
 | Logical range | Resident |
 | --- | --- |
-| `0x0000`–`0x01FF` | Reset stub, then the task DMA buffers. `plant_page0` then writes the CP/M jumps, the BIOS table, and the RST slots into a user bank. The default FCB is zeroed. `retn` is then written at `0x0066`, because the FCB overlaps that address. |
+| `0x0000`–`0x01FF` | Reset stub, then the task DMA buffers. `plant_page0` then writes the CP/M jumps and the RST slots into a user bank. The default FCB is zeroed. Address `0x0066` is inside that block. NMI is not handled. The image does not write there. |
 | `0x0200`–`0x03FF` | Ready lists and TCBs. The scheduler reads and writes these only while `BBR` is the system bank. |
 | `0x0400`–`0xBFFF` | Mini-FAT, the disk ROM, the disk thread, spawn, and the task bodies. `CODE_ORIGIN` is `0x0400` (`src/kernel/z180.inc:84`). |
 | `0xC000`–`0xC37F` | ASCI ring buffers. The live bytes are the system-bank copy. |
 | `CCP_ORG`–`0xEFFF` | The per-bank BDOS stub. `CCP_ORG` is `0xF000` minus the stub length, measured by `src/cpm/size.asm`. |
 | `0xF000`–`0xFFFF` | The four count bytes, the ASCI driver, the nucleus, the kernel stack, and the vector table. |
 
-The shipped system map puts the common section at `0xF000`. That section is 2742 bytes and ends at `0xFAB6`. 1191 bytes remain before the canary at `0xFF5D`. The four count bytes stay in common memory. The ring buffers live in the system bank at `0xC000`.
+The proof common section starts at `0xF000`. Its tail is the symbol in that image's map. The four count bytes stay in common memory. In the proof the ring buffers live in the system bank at `0xC000`. In the product the rings are common RAM at `0xFB00` through `0xFE7F`, and the product common tail is `common_code_end` in `build/images/product/system.map`.
 
 A second link put the four rings at `0xF000` and common code at `0xF380`. Ticks moved the DMA bytes on both links. `MAX_CYCLES` stayed 37473536 and `FLOOD` stayed 241. `DMA_RUNS` stayed 497 and `DMA_BYTES` stayed 436248. The printed tick count stayed 32392. Every host-io field matched.
 
-The common tail moved from `0xFAB6` to `0xFE36`. The common layout leaves 295 bytes before the canary. The system-bank rings leave 1191 bytes. The move does not change serial throughput. The rings stay at `0xC000`. `disk_ctx` was already a per-bank block and did not move.
+An earlier proof link moved the common tail and left the rings in the system bank. That move did not change serial throughput. `disk_ctx` was already a per-bank block and did not move. The product does not use that placement.
 
-Bank 0 code ends at `0x32B7`. The waiter walk runs from `0x2F6B` to that tail. Mini-FAT runs from `0x32B7` to `0x4628`. FAT data ends at `0x48DD`. 30499 bytes sit between that tail and the rings. 9629 bytes sit between the rings and the BDOS stub at `0xE91D`. The stub is 1763 bytes and each client bank holds its own copy.
+The proof tails are the symbols in `build/images/system/system.map`. Those names are `__code_bank0_tail`, `bank_code_end`, `__code_lib_tail`, `__code_common_tail`, and `CCP_ORG`. Do not copy those addresses into this file. The BDOS stub runs from `CCP_ORG` to `0xF000`. Each client bank holds its own copy.
 
-The program area in each client bank runs from `0x0100` to `0xE91D`. That area is 59421 bytes. A client may overwrite the dead ring copy in that area. The live rings are the system-bank copy.
+The program area in each proof client runs from `0x0100` to `CCP_ORG`. In the proof the ring copy in that area is dead. The live proof rings are the system-bank copy at `0xC000`. On the product a store at `0xFB00` hits the live common rings. The product has no second copy.
 
 Interrupt entry stays in common memory. The two `BBR` and SP pairs stay there. The ASCI driver, serve, the decision, and the resume epilogue stay there. Those paths run on every character and every tick. The waiter walk runs in bank 0 after the system bank is mapped. A call from common memory into bank 0 is valid while `BBR` is the system bank.
 
@@ -223,19 +202,19 @@ The kernel stack grows down from `0xFFDE` and is 128 bytes (`src/kernel/z180.inc
 
 A task stack lives in the bank window, so its saved SP is below `0xF000`. The entry path rejects a stack that has climbed into common (`src/kernel/nucleus.asm:132–133`).
 
-Two scheduler writes of `BBR` switch banks. Both are in the nucleus. `task_bbr_system` maps `BANK_0` and the next instruction loads the kernel SP. `task_bbr_task` maps the task and the next instruction is `ld sp, hl`. Kernel-mode entry does neither scheduler write. The product serve path maps the shell bank before an ASCI ring access. It restores the previous bank on return. A product kill maps ROM only for the bank-window call.
+Two scheduler writes of `BBR` switch banks. Both are in the nucleus. `task_bbr_system` maps the bank that holds the ready lists. The proof uses `BBR_SYSTEM`. The product uses `BBR_SHELL`. The next instruction loads the kernel SP. `task_bbr_task` maps the task and the next instruction is `ld sp, hl`. Kernel-mode entry does neither scheduler write. The product serve path does not switch `BBR`. The ASCI rings are in common RAM. A product kill maps the shell bank to drop that task's port binding.
 
 ![The two BBR writes, each followed by a load of SP](../diagrams/bank-switch.svg)
 
 ## 2. Boot
 
-Three images cover boot. They are not linked into one binary. Each one starts at address 0 of its own image.
+The seated boot is sector 0, then the plan payload at physical `0x1000`. The loader in section 2.2 is a host proof. It is not the image in the socket.
 
 ![Flash, the loader, and the first nu_decision](../diagrams/boot-path.svg)
 
-### 2.1 Flash, BBR left at 0
+### 2.1 Sector 0
 
-`src/boot/smoke.asm` is the image that runs from the socketed flash. It writes `CBAR = 0xF0` once and leaves `BBR` at `0x00`, which is the reset value (`src/boot/smoke.asm:27–37`). Writing `0x80` at that point would fetch the next instruction from RAM and leave the flash. The doubler, the 256 Hz PRT reload, and the ASCI0 banner are in this file. The bench sheet is `docs/bench/bench-inventory.md`. The burn steps are `docs/bench/first-burn.md`.
+`src/boot/bootrom.asm` is sector 0 of the SST39SF040. Reset fetches it with `BBR` at 0. The code copies itself into RAM before it writes `BBR`, so the next fetch does not leave the flash. A valid header continues at physical `0x1000` (`src/boot/planload.asm`). The shell `flash` command enters at `0x0003` and programs from `0x1000`. That command does not erase sector 0. The clock gate is `docs/bench/bench-inventory.md`. The seated steps are `docs/bench/board-test.md`.
 
 ### 2.2 Copy into RAM, then commit BBR
 
@@ -244,6 +223,8 @@ Three images cover boot. They are not linked into one binary. Each one starts at
 The boot chain keeps one header: the loader assembles beside `src/boot/z180.inc` in the same directory (`src/boot/Makefile`).
 
 ### 2.3 Install banks and enter the scheduler
+
+The steps below are the proof image. The product boot is the plan payload. It does not write `retn`. It does not create a client until `cpm`.
 
 Once the system image is loaded, its reset stub is the boot of that image (`src/kernel/system.asm:54–96`):
 
@@ -258,26 +239,25 @@ Once the system image is loaded, its reset stub is the boot of that image (`src/
 1. Stores the kernel canary, loads the kernel stack, and sets `in_kernel`. `BBR` stays 0. `install_bank` still lives in the loaded bank.
 2. Starts PRT0 at reload 7199 and enables interrupts. A strike during the copy is kernel mode and does not save a task SP.
 3. `install_bank` copies logical `0x0000`–`0xEFFF` into the system bank. The source bank base is 0.
-4. Maps the system bank and stores `retn` at `0x0066`. It then initialises ASCI0 and ASCI1. `asm_asci1_init` programs 9600 baud. The next write sets `CNTLB1` to `0x01` so the port runs at 115200.
+4. Maps the system bank. It does not store `retn` at `0x0066`. That address stays inside the zeroed FCB. It then initialises ASCI0 and ASCI1. `asm_asci1_init` programs 9600 baud. The next write sets `CNTLB1` to `0x01` so the port runs at 115200.
 5. Copies the same window into `0x90`, `0xA0`, `0xB0`, and `0xC0`.
 6. `spawn_prove` checks the refusal rules. `plant_page0` writes the CP/M page into banks A, B, and C. It does not run for the system bank. A successful `spawn_image` also plants that page in its destination, including the spare.
 7. Four ready lists are initialised. Boot inserts the monitor at priority 3, the disk thread at priority 2, and idle at priority 0. The monitor starts ready. The proof monitor then creates tasks A, B, and C with `FN_CLIENT`. It binds ASCI0 to task A and ASCI1 to task B. The monitor then blocks.
 8. `jp nu_decision` runs the first thread. That decision is the end of boot.
 
-The cycle-steal DMA primitive that a warm boot uses is `tests/io/personality/image/wboot.asm`. That entry starts with `di`, switches to the kernel stack, sets `in_kernel`, and only then enables interrupts for the copy. In the shipped system, `wboot` is `FN_KILL` while `com_mode` is set, and `nu_fail` with `W` otherwise. Page zero still points at it. The copier to read for a real warm boot of a resident CCP is the one in `tests/io/personality/image/wboot.asm`.
+The cycle-steal DMA primitive that a warm boot uses is `tests/io/personality/image/wboot.asm`. That entry starts with `di`, switches to the kernel stack, sets `in_kernel`, and only then enables interrupts for the copy. A COM warm boot is `FN_KILL`. With no COM, the product jumps to the CCP. The other images stop with `W`. Page zero still points at `wboot`. The copier to read for a real warm boot of a resident CCP is the one in `tests/io/personality/image/wboot.asm`.
 
 ## 3. Task life cycle
 
 A thread is a TCB plus a register image on a stack in its bank. The TCB fields are SP, BBR, I, priority, state, a one-byte syscall result flag, the result byte, and a list item (`src/kernel/z180.inc`). State is `READY` (0) or `BLOCKED` (1). In the proof image the TCBs sit in the system bank: disk, A, B, C, idle, and the shell. In the product image they sit in the shell bank at `0x0200`, and the clients are A through G. `pxCurrentTCB` in common memory points at the running one.
 
-Boot inserts the monitor ready, with the disk server and idle. The proof shell creates banks A, B, and C with `FN_CLIENT`, then blocks. The product shell leaves seven client banks empty until `cpm`. A task bound to a serial port may call `FN_SHELL`. That call blocks the caller and readies the monitor. `FN_RELEASE` blocks the monitor, stores `SHELL_RAN`, and readies that caller.
+Boot inserts the monitor ready, with the disk server and idle. The proof shell creates banks A, B, and C with `FN_CLIENT`, then blocks on `FN_RELEASE`. The product shell leaves seven client banks empty until `cpm`. `cpm` creates one client and returns to the prompt. A bank that has never mounted still starts. The product does not print `no drives`. The shell then blocks in `FN_CONIN`, so the disk thread and the clients run. `rmb` clears a client while the shell is at that prompt. `FN_SHELL` and `FN_RELEASE` remain the proof take. A task bound to a serial port may call `FN_SHELL`. That call blocks the caller and readies the monitor. `FN_RELEASE` blocks the monitor, stores `SHELL_RAN`, and readies that caller.
 
 A second `FN_SHELL` while one take is current returns `0xFF`. The first taker stays blocked. `FN_RELEASE` clears `SHELL_FROM`. A kill of the monitor wakes that taker and clears `SHELL_FROM`. A kill of the taker clears `SHELL_FROM` and does not wake it.
 
 `sys_kill` detaches the caller from the disk waiter, the disk queue, and every console chain. It then blocks that caller. A later wake cannot insert the dead task. The storage proof still retries a kill. It does not park two readers on one port.
 
-Shell bank 7 uses `BBR` `0x80` in the monitor image.
-In this nucleus that value is the system bank, and it is not a client.
+The yash file in `build/images/monitor/monitor.bin` keeps its shell in flash and rotates warm banks with Ctrl-[ and Ctrl-]. That file is not the product. The product shell is `BBR` `0xF0`. In the proof nucleus `BBR` `0x80` is the system bank, and it is not a client. The product assigns an ASCI port with `con`. It has no Ctrl-^ lead-in.
 This nucleus has no detach primitive.
 Compute and disk work continue.
 A task blocked on the console stays parked until a byte arrives or that task is killed.
@@ -350,7 +330,7 @@ The frame records interrupts enabled.
 Return from a syscall always enables.
 A program that entered with `DI` resumes with `EI`.
 
-`svc_dispatch` (`src/kernel/nucleus.asm:286`) selects the disk, console, yield, pause, kill, and COM calls. `shell_svc` (`src/cpm/tasks.asm:1248`) selects `FN_CLIENT`, `FN_SHELL`, and `FN_RELEASE`. Any other function stops in `fail_svc`.
+`svc_dispatch` (`src/kernel/nucleus.asm:286`) selects the disk, console, yield, pause, kill, and COM calls. `shell_svc` selects `FN_CLIENT`, `FN_SHELL`, and `FN_RELEASE`. The product image also selects `FN_LOOK`, `FN_CLEAR`, `FN_BIND`, `FN_DLOCK`, `FN_DUNLOCK`, and `FN_PWAIT`. Any other function stops in `fail_svc`.
 
 A caller that is not the disk thread gets `A = 0xFF` from `FN_ACCEPT`, `FN_PAUSE`, and `FN_DONE`.
 `FN_COM` returns `A = 0xFF` unless banks B and C are blocked and off every waiter chain. A zero-filled TCB is not blocked, so that call is refused.
@@ -359,7 +339,7 @@ A result returns through `return_a`, which stores the byte in the TCB and resume
 
 Console output calls `asm_asci0_putc` or `asm_asci1_putc`. Console input calls `asm_asci0_getc` or `asm_asci1_getc`. Those bodies are the z88dk SCZ180 driver, generated into `asci.inc` by `tools/adapt/drives_consoles.py`. The nucleus calls them and does not reimplement the ring.
 
-Transmit is interrupt-driven in normal operation on both channels under the same top/bottom-half discipline as receive: `sys_conout` queues via `putc` (which arms `TIE` when queuing), the `serve` top half drains one byte per `TIE`+`TDRE`, and `wake_tx` in `nu_decision` sends the pending byte and readies that writer when the ring has space. When the ring is full, or a writer is already waiting, the caller blocks on that port's chain and keeps the byte in `TCB_RES`. There is no polling spin. Boot stays polled (smoke, loader, install, and the host-port `putc` use direct `TDR` writes with no `TIE` and no ISR) because the rings, TCBs, vectors, and `in_kernel` are not up yet; enabling `TIE` there hung the smoke test (ISR read uninitialised `TxCount`/`TxIn` and wrote `TDR` while `TDRE` was clear). Handover is after `proof_main` sets `in_kernel`, kernel SP, rings, `IL`/`IM2`, and PRT: tasks use `sys_conout`, which arms `TIE` only when queuing, and the ISR owns the drain. Tick/char budgets stay consistent: `CHAR_T` 3520 T-states per byte, `TICK_T` 144000 per 256 Hz tick.
+Transmit is interrupt-driven in normal operation on both channels under the same top/bottom-half discipline as receive: `sys_conout` queues via `putc` (which arms `TIE` when queuing), the `serve` top half drains one byte per `TIE`+`TDRE`, and `wake_tx` in `nu_decision` sends the pending byte and readies that writer when the ring has space. When the ring is full, or a writer is already waiting, the caller blocks on that port's chain and keeps the byte in `TCB_RES`. There is no polling spin. Boot stays polled (sector 0, the loader, install, and the host-port `putc` use direct `TDR` writes with no `TIE` and no ISR) because the rings, TCBs, vectors, and `in_kernel` are not up yet. Enabling `TIE` before those exist reads an uninitialised `TxCount` and writes `TDR` while `TDRE` is clear. Handover is after `proof_main` sets `in_kernel`, kernel SP, rings, `IL`/`IM2`, and PRT: tasks use `sys_conout`, which arms `TIE` only when queuing, and the ISR owns the drain. Tick/char budgets stay consistent: `CHAR_T` 3520 T-states per byte, `TICK_T` 144000 per 256 Hz tick.
 
 ## 5. Interrupt path
 
@@ -387,13 +367,13 @@ A kernel enable runs only after the kernel stack is the live stack and `in_kerne
 
 ## 6. Disk path
 
-One disk thread owns the filesystem. Its body is `disk_thread` in `src/disk/disk.asm`. It is priority 2. A ready monitor at priority 3 runs first. A ready disk thread runs before a client at priority 1. The comment at the top of that file is the rule: this thread is the only caller of mini-FAT, it runs one request at a time, and it does not take record locks.
+One disk thread owns the BDOS filesystem. Its body is `disk_thread` in `src/disk/disk.asm`. It is priority 2. A ready monitor at priority 3 runs first. A ready disk thread runs before a client at priority 1. This thread is the only caller of the BDOS mini-FAT. It runs one request at a time, and it does not take record locks. The product shell's file commands call `src/monitor/fatfile.asm` and the SD driver directly. They take `FN_DLOCK` first. On the product, open (function 15) and read (function 20) refuse when another bank holds that file. They do not take a claim. The proof still shares those two calls.
 
 A zero FCB drive byte means the current drive. `ow_id` writes that letter back into the FCB. A later close names the same directory. The reap table holds five bank bytes. A full table does not overwrite a recorded bank.
 
 ### 6.1 From the user bank
 
-`disk_go` (`src/cpm/bdos.asm:171–214`) runs in the caller's bank with interrupts disabled while it stages the request:
+`disk_go` in `src/cpm/bdos.asm` runs in the caller's bank. Interrupts stay enabled while it stages the request:
 
 - Functions 13, 14, and 24 pass E and do not copy an FCB.
 - Function 18 does not stage DE.
@@ -450,7 +430,7 @@ Open `src/` for the procedure in sections 3 through 6. Open the directory named 
 
 ## 9. Console switch, drive map, relog
 
-Switching consoles, choosing which directories a bank sees, and restarting one failed bank are proved in `tests/consoles/bank-switch/`. That stage is not the socket image. `rom/sc131.bin` still packs `src/boot` and the system image. The operator answers and the line references are `docs/architecture/console-and-disks.md`.
+Switching consoles, choosing which directories a bank sees, and restarting one failed bank are proved in `tests/consoles/bank-switch/`. That stage is not the socket image. The operator answers and the line references are `docs/architecture/console-and-disks.md`.
 
 ## 10. FreeRTOS and MP/M
 

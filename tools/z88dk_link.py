@@ -213,7 +213,7 @@ def check_layout(sections, ceiling, ccp, common_head, ring_base, bank_origin):
             continue
         if info["size"] == 0:
             continue
-        if name == "rodata_lib" or name == "code_flash":
+        if name == "rodata_lib" or name == "code_flash" or name == "code_bios":
             continue
         if name not in allowed:
             raise SystemExit(
@@ -267,6 +267,15 @@ def check_layout(sections, ceiling, ccp, common_head, ring_base, bank_origin):
     common = sections.get("code_common")
     if common is None or common["head"] != common_head or common["tail"] > 0xFF5D:
         raise SystemExit(f"code_common is {common}")
+    if (
+        ring_base is not None
+        and ring_base >= common["head"]
+        and common["tail"] > ring_base
+    ):
+        raise SystemExit(
+            f"code_common ends at {common['tail']:#x}, "
+            f"rings start at {ring_base:#x}"
+        )
     canary = sections.get("data_canary")
     if canary is None or canary["head"] != 0xFF5D or canary["size"] != 1:
         raise SystemExit(f"data_canary is {canary}")
@@ -277,6 +286,10 @@ def check_layout(sections, ceiling, ccp, common_head, ring_base, bank_origin):
     if flash is not None and flash["size"] != 0:
         if flash["head"] != 0xFB00 or flash["tail"] > 0xFF5D:
             raise SystemExit(f"code_flash is {flash}")
+    bios = sections.get("code_bios")
+    if bios is not None and bios["size"] != 0:
+        if bios["head"] != 0xFF00 or bios["tail"] > 0xFF5D:
+            raise SystemExit(f"code_bios is {bios}")
     if ccp is not None:
         bdos = sections.get("code_bdos")
         if bdos is None or bdos["head"] != ccp or bdos["tail"] != 0xF000:
@@ -355,6 +368,9 @@ def main():
     if rd is not None and rd["size"] != 0:
         ats.append(("rodata_lib", 0xE000))
         tails.append(("rodata_lib", 0xE900))
+    bios = second.get("code_bios")
+    if bios is not None and bios["size"] != 0:
+        ats.append(("code_bios", 0xFF00))
     image, _sections = section_image.build_image(
         args.build, args.stem, 65536, ats, tails, [("code_reset", 0x200)]
     )

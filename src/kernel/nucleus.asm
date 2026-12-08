@@ -32,12 +32,13 @@
 ; interrupts enabled).
 ;
 ; Two scheduler writes of BBR:
-;   task_bbr_system  maps BANK_0. The next instruction loads the kernel SP.
+;   task_bbr_system  maps the bank that holds the ready lists.
+;   The product writes BBR_SHELL. The proof writes BBR_SYSTEM.
+;   The next instruction loads the kernel SP.
 ;   task_bbr_task    maps the task. The next instruction is ld sp, hl.
 ; Kernel-mode has neither scheduler write. The ASCI top half does not
 ; touch a TCB. Product shell_svc and reap_add map the shell bank.
-; Product serve maps the shell bank for the ASCI rings, then restores
-; the prior bank.
+; The ASCI rings are in common RAM. serve does not switch BBR.
 
 ; entry_start. Start of the nucleus code region. The map spans
 ; entry_start through entry_code_end; nothing jumps here.
@@ -148,14 +149,19 @@ task_entry:
         ld c, a
 
 ; task_bbr_system. Scheduler BBR write 1 of 2. Maps the shell bank
-; so a ring store hits the shell serial buffers. Then loads the
-; kernel SP. HL already holds the task SP for the TCB store.
-; Product kernel data is in the shell bank. This write maps it.
+; so the ready lists and TCBs are visible. The serial rings are in
+; common RAM and do not need this map. Then loads the kernel SP.
+; HL already holds the task SP for the TCB store.
 ; Call. HL holds the task SP, C holds BBR, DE holds pxCurrentTCB.
 ; Return. SP is STACK_TOP, in_kernel set. Clobber. AF, DE, HL.
 task_bbr_system:
-        ; Scheduler BBR write 1 of 2. Map BANK_0. SP value stays in HL.
+        ; Scheduler BBR write 1 of 2. Map the bank that holds the
+        ; ready lists. SP value stays in HL.
+        IF PRODUCT
+        ld a, BBR_SHELL
+        ELSE
         ld a, BBR_SYSTEM
+        ENDIF
         out0 (BBR), a
         ld sp, STACK_TOP
         ld de, (pxCurrentTCB)
@@ -269,43 +275,47 @@ serve:
         ret nz
         in0 a, (TCR)
         in0 a, (TMDR0L)
+        IF PRODUCT
+        call rx_keep
+        ENDIF
         ret
 
 ; serve0. ASCI0 top half. Runs the generated asm_asci0_interrupt body.
-; Product maps the shell bank for the ring bytes, then restores BBR.
-; A kill path maps ROM before this interrupt, and the ring is not in ROM.
+; The ring bytes are in common RAM. BBR stays on the interrupted bank.
 ; Call. C holds SRC_ASCI0, IFF clear. Return. Byte stored, wake set.
 ; Clobber. Whatever the driver body touches (AF, BC, DE, HL).
 serve0:
-        IF PRODUCT
-        in0 a, (BBR)
-        push af
-        ld a, BBR_SYSTEM
-        out0 (BBR), a
-        ENDIF
         call asm_asci0_interrupt
-        IF PRODUCT
-        pop af
-        out0 (BBR), a
-        ENDIF
         ret
 
 ; serve1. ASCI1 top half. Runs the generated asm_asci1_interrupt body.
-; Product maps the shell bank for the ring bytes, then restores BBR.
+; The ring bytes are in common RAM. BBR stays on the interrupted bank.
 ; Call. C holds SRC_ASCI1, IFF clear. Return. Byte stored, wake set.
 serve1:
-        IF PRODUCT
-        in0 a, (BBR)
-        push af
-        ld a, BBR_SYSTEM
-        out0 (BBR), a
-        ENDIF
         call asm_asci1_interrupt
-        IF PRODUCT
-        pop af
-        out0 (BBR), a
-        ENDIF
         ret
+
+        IF PRODUCT
+; rx_keep. The tick writes RIE back. A STAT read can drop that bit,
+; and the receive interrupt then stays off after the banner.
+; A byte already in RDR is taken before that write.
+; The rings are in common RAM, so BBR is left alone.
+; Call. IFF clear. Return. RIE set on both ports. Clobber. AF, BC, DE, HL.
+rx_keep:
+        in0 a, (STAT0)
+        and STAT0_RDRF
+        call nz, asm_asci0_interrupt
+        in0 a, (STAT0)
+        or STAT0_RIE
+        out0 (STAT0), a
+        in0 a, (STAT1)
+        and STAT1_RDRF
+        call nz, asm_asci1_interrupt
+        in0 a, (STAT1)
+        or STAT1_RIE
+        out0 (STAT1), a
+        ret
+        ENDIF
 
 ; entry_syscall. Syscall transfer. Restores IL, enables, and falls into
 ; svc_dispatch. Dispatch runs enabled. Call. in_kernel set, kernel stack
@@ -330,9 +340,17 @@ svc_dispatch:
         cp FN_CONST
         jp z, sys_const
         cp FN_CONIN
+        IF PRODUCT
+        jp z, conin_gate
+        ELSE
         jp z, sys_conin
+        ENDIF
         cp FN_CONOUT
+        IF PRODUCT
+        jp z, conout_gate
+        ELSE
         jp z, sys_conout
+        ENDIF
         cp FN_DISK
         jp z, sys_disk
         cp FN_YIELD
@@ -367,6 +385,12 @@ only_disk:
 ; that is not the disk thread resumes with A = 0xFF.
 sys_accept:
         call only_disk
+        IF PRODUCT
+; A shell hold owns the card. acc_hold grants a waiting shell, or
+; asks for sleep, before any queued client is taken.
+        call acc_hold
+        jr nz, accept_sleep
+        ENDIF
         ld a, (q_count)
         or a
         jr z, accept_sleep
@@ -416,6 +440,8 @@ sys_kill:
         call reap_add
         IF PRODUCT
         call kill_clear_have
+        ld hl, (pxCurrentTCB)
+        call port_clear_hl
         ENDIF
         ld hl, (pxCurrentTCB)
         push hl
@@ -436,7 +462,9 @@ sys_kill:
         ld (SHELL_FROM), hl
         jr kill_counted
 
-; kill_shell. The monitor itself is leaving. Wake the taker it still holds.
+; kill_shell. The monitor itself is leaving. Wake the taker it still
+; holds. The product never stores SHELL_FROM, so a killed shell has
+; no task to resume.
 kill_shell:
         ld hl, (SHELL_FROM)
         ld a, h
@@ -599,11 +627,11 @@ const_yield:
 ; blocks on the Tx waiter instead of spinning. The Tx ISR (top half)
 ; drains one byte per TIE+TDRE in serve; the decision wakes the waiter
 ; when space appears, queues the pending byte, and returns success.
-; Boot stays polled: smoke, loader, install, and the host-port putc use
-; direct TDR writes with no TIE and no ISR, because the rings, TCBs,
-; vectors, and in_kernel are not up yet (enabling TIE there hung the
-; smoke test: the ISR read an uninitialised TxCount/TxIn and wrote TDR
-; while TDRE was clear). Handover is after proof_main sets in_kernel,
+; Boot stays polled: sector 0, the loader, install, and the host-port
+; putc use direct TDR writes with no TIE and no ISR, because the rings, TCBs,
+; vectors, and in_kernel are not up yet. Enabling TIE before those exist
+; reads an uninitialised TxCount and writes TDR while TDRE is clear.
+; Handover is after proof_main sets in_kernel,
 ; kernel SP, rings, IL/IM2, and PRT: tasks use this path, which arms TIE
 ; only when queuing, and the ISR owns the drain. Call. svc_port holds
 ; the port, svc_arg the byte. Return. A = 0. Blocked tasks resume via
@@ -823,7 +851,7 @@ return_switch:
 ; mark_blocked. Block the current thread. Sets STATE_BLOCKED and unlinks
 ; its ready-list item. A thread already off that list has ITEM_LIST zero.
 ; list_remove would then write through address 0, so that case returns.
-; Call. pxCurrentTCB holds the thread, BANK_0 mapped.
+; Call. pxCurrentTCB holds the thread. The TCB bank is mapped.
 ; Return. Thread unlinked, or already off the list. Clobber. AF, BC, DE, HL, IX, IY.
 mark_blocked:
         call load_current
@@ -868,7 +896,7 @@ set_result:
         ret
 
 ; wake_ready. Ready a thread. Sets STATE_READY and inserts its item at the
-; tail of its priority list. Call. HL holds the TCB, BANK_0 mapped.
+; tail of its priority list. Call. HL holds the TCB. The TCB bank is mapped.
 ; Return. Thread linked. Clobber. AF, BC, DE, HL, IX, IY.
 wake_ready:
         push hl
@@ -1444,8 +1472,7 @@ wt0_loop:
         push de
         ld hl, TCB_RES
         add hl, de
-        ld a, (hl)
-        ld l, a
+        ld l, (hl)
         call asm_asci0_putc
         pop de
         ld a, l
@@ -1479,8 +1506,7 @@ wt1_loop:
         push de
         ld hl, TCB_RES
         add hl, de
-        ld a, (hl)
-        ld l, a
+        ld l, (hl)
         call asm_asci1_putc
         pop de
         ld a, l
@@ -1654,9 +1680,7 @@ task_resume:
         ld e, (hl+)
         ld d, (hl+)
         ld c, (hl+)
-        ld b, (hl)
         push de
-        push bc
         ld de, TCB_SVC - TCB_I
         add hl, de
         ld a, (hl)
@@ -1666,7 +1690,6 @@ task_resume:
         ld a, (hl)
         ld (resume_a), a
         ld (hl), 0
-        pop bc
         pop hl
         ld a, h
         cp 0xF0
@@ -1674,8 +1697,7 @@ task_resume:
 
 task_bbr_task:
         ; Scheduler BBR write 2 of 2. Map the task. SP stays in HL.
-        ld a, c
-        out0 (BBR), a
+        out0 (BBR), c
         ld sp, hl
         ld a, (resume_ret)
         or a

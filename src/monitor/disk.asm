@@ -613,10 +613,9 @@ vbr_fat32:
         dec b
         and b
         jr nz, vf_no
-        ld a, (secbuf+14)
-        ld b, a
-        ld a, (secbuf+15)
-        or b
+        ld hl, (secbuf+14)
+        ld a, h
+        or l
         jr z, vf_no
         ld a, (secbuf+16)
         cp 1

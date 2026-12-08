@@ -28,18 +28,17 @@
 
 ; A = BBR, HL = logical address for fl_addr. Clobber. AF, C, HL.
 fl_bbr:
-        ld a, (fl_addr+1)
-        and 0x0F
-        ld h, a
-        ld a, (fl_addr)
-        ld l, a
-        ld a, (fl_addr+1)
+        ld hl, (fl_addr)
+        ld a, h
         and 0xF0
         rrca
         rrca
         rrca
         rrca
         ld c, a
+        ld a, h
+        and 0x0F
+        ld h, a
         ld a, (fl_addr+2)
         and 0x0F
         rlca
@@ -155,8 +154,7 @@ fl_poll:
         ld a, 0x04
         ld (fl_timo+2), a
         ld hl, (fl_log)
-        ld a, (hl)
-        ld c, a
+        ld c, (hl)
 fpl_lp:
         ld hl, (fl_log)
         ld a, (hl)

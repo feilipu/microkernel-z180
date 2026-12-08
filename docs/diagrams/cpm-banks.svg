@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 620" width="1100" height="620" role="img" aria-labelledby="title desc">
-  <title id="title">CP/M bank commands</title>
+  <title id="title">Yash CP/M bank commands</title>
   <desc id="desc">cpm mounts the working directory on the next free bank. cpm n enters saved drives. cpm path n mounts only when the warm lock is clear. A warm bank prints warm bank N and does not enter. rmb clears the warm lock and leaves the saved drives.</desc>
   <rect width="1100" height="620" fill="#f6f3ee"/>
-  <text x="28" y="36" font-family="sans-serif" font-size="22" font-weight="700" fill="#1c2833">Cold mount, warm entry, and rmb</text>
+  <text x="28" y="36" font-family="sans-serif" font-size="22" font-weight="700" fill="#1c2833">Yash file — cold mount, warm entry, and rmb</text>
   <text x="28" y="62" font-family="sans-serif" font-size="15" fill="#34495e">Banks are 1 to 7. Bank 0 prints Bank 0 refused. Any other bad token prints Bank 1-7.</text>
 
   <rect x="28" y="88" width="330" height="110" rx="10" fill="#f6f3ee" stroke="#7f8c8d" stroke-width="2"/>

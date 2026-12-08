@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 860" width="1320" height="860" role="img" aria-labelledby="title desc">
   <title id="title">Microkernel Z180 code placement</title>
-  <desc id="desc">The reset stub at 0x0000 jumps to the shell at 0x1000. Shell code ends at 0x6060. Bytes from there to 0xE000 are 0x00. Both stay in flash. Reset copies the 4 KB common block from flash 0x0F000 to SRAM 0xFF000. cpm copies 0xE000 up to 0xEF7E into the chosen bank and writes page zero. The transient program area at 0x0100 is not part of that copy.</desc>
+  <desc id="desc">The reset stub at 0x0000 jumps to the shell at 0x1000. Shell code ends at 0x604D. Bytes from there to 0xE000 are 0x00. Both stay in flash. Reset copies the 4 KB common block from flash 0x0F000 to SRAM 0xFF000. cpm copies 0xE000 up to 0xEF7E into the chosen bank and writes page zero. The transient program area at 0x0100 is not part of that copy.</desc>
   <rect width="1320" height="860" fill="#f6f3ee"/>
   <text x="28" y="36" font-family="sans-serif" font-size="22" font-weight="700" fill="#1c2833">Microkernel Z180 — where the code sits</text>
   <text x="28" y="62" font-family="sans-serif" font-size="15" fill="#34495e">Flash is physical 0x00000–0x7FFFF. SRAM is physical 0x80000–0xFFFFF. CBAR is 0xF0.</text>
 
   <rect x="24" y="88" width="410" height="640" rx="12" fill="#e7f0f8" stroke="#1f4e79" stroke-width="2"/>
   <text x="40" y="118" font-family="sans-serif" font-size="16" font-weight="700" fill="#1f4e79">1. Stored in the SST39SF040</text>
-  <text x="40" y="148" font-family="sans-serif" font-size="14" fill="#1c2833">Stub 0x00000–0x00084. Shell 0x01000–0x05142.</text>
+  <text x="40" y="148" font-family="sans-serif" font-size="14" fill="#1c2833">Stub ends at 0x0084. Shell ends at 0x604D.</text>
   <text x="40" y="170" font-family="sans-serif" font-size="14" fill="#1c2833">Gap to 0x0E000 is 0x00. Both stay in flash.</text>
   <text x="40" y="204" font-family="sans-serif" font-size="14" fill="#1c2833">0x0E000–0x0EFFF</text>
   <text x="40" y="226" font-family="sans-serif" font-size="14" fill="#1c2833">CCP at 0xE000. BDOS at 0xE900. BIOS at 0xEF00.</text>
@@ -19,7 +19,7 @@
   <text x="40" y="360" font-family="sans-serif" font-size="14" fill="#1c2833">0x10000, 0x20000, 0x30000, 0x40000</text>
   <text x="40" y="382" font-family="sans-serif" font-size="14" fill="#1c2833">Reserved 64 KB slots, filled 0xFF.</text>
   <text x="40" y="416" font-family="sans-serif" font-size="14" fill="#1c2833">The rest of the chip is the</text>
-  <text x="40" y="438" font-family="sans-serif" font-size="14" fill="#1c2833">packed rom/sc131.bin tail.</text>
+  <text x="40" y="438" font-family="sans-serif" font-size="14" fill="#1c2833">plan image in socket.bin.</text>
 
   <rect x="454" y="88" width="410" height="640" rx="12" fill="#fff6e8" stroke="#b9770e" stroke-width="2"/>
   <text x="470" y="118" font-family="sans-serif" font-size="16" font-weight="700" fill="#9a6408">2. After reset</text>
@@ -46,8 +46,8 @@
   <text x="900" y="226" font-family="sans-serif" font-size="14" fill="#1c2833">JP bios_wboot at 0x0000.</text>
   <text x="900" y="248" font-family="sans-serif" font-size="14" fill="#1c2833">JP bdos at 0x0005.</text>
   <text x="900" y="270" font-family="sans-serif" font-size="14" fill="#1c2833">Word 0xF000 at 0x0035.</text>
-  <text x="900" y="292" font-family="sans-serif" font-size="14" fill="#1c2833">retn at 0x0066.</text>
-  <text x="900" y="326" font-family="sans-serif" font-size="14" fill="#1c2833">0x0100 to 0xEAB3 is the TPA.</text>
+  <text x="900" y="292" font-family="sans-serif" font-size="14" fill="#1c2833">0x0066 stays zero. NMI is not handled.</text>
+  <text x="900" y="326" font-family="sans-serif" font-size="14" fill="#1c2833">0x0100 to 0xE900 is the TPA.</text>
   <text x="900" y="348" font-family="sans-serif" font-size="14" fill="#1c2833">cpm does not copy a program.</text>
   <text x="900" y="382" font-family="sans-serif" font-size="14" fill="#1c2833">0xE000 up to 0xEF7E is copied</text>
   <text x="900" y="404" font-family="sans-serif" font-size="14" fill="#1c2833">into this bank. The path stays.</text>

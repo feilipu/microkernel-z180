@@ -70,15 +70,12 @@ Non-critical, left enabled once the flag and the stack match:
 - The scheduling decision and ready-list walk. Lists are edited only on this kernel stack. Kmode does not touch a list or a TCB.
 - Syscall dispatch after `in_kernel` is set. `getc` and `putc` have their own atomic updates. Kmode serves the device and does not enter the syscall.
 - Install and warm-boot DMA copy, after `in_kernel` is set on the kernel stack. The ISR does not use the DMA registers. Ticks moves each byte from the states of the poll loop. The enable stays so a strike can preempt the copy.
-- Measurement in `src/boot/smoke.asm` after the devices are programmed. `prt0_isr` counts, toggles the LED, and `ei` / `reti`.
 - The IFF sample's surroundings, once `ld a,i` has copied IEF1 into P/V and `di` has closed it. Nothing is armed.
 
 ## Every enable
 
 | Site | Shape | Following strike | Window |
 | --- | --- | --- | --- |
-| `src/boot/smoke.asm` after device init | End of boot. Next instruction is `ld hl, tick_count`, which is not critical. | `prt0_isr`, then `ei` / `reti`. | Shorter. The filler `jp sync_arm` is gone. |
-| `src/boot/smoke.asm` `prt0_isr`, `asci0_isr`, `spur_isr` | Return-unwind `ei` / `reti`. | The interrupted instruction. The service finished. | Unchanged. |
 | `src/boot/loader.asm` `l_ei_reti` | Return-unwind `ei` / `reti`. | The interrupted instruction. | Unchanged. |
 | `tests/kernel/switch/image/switch.asm` `yield_tail_ei` | End of the switch. `in_kernel` is still 1, task stack and registers are restored, `tail_arm` is stored. Next instruction is `ld a,(tail_arm)`. | The stub. It pushes AF and HL, clears `tail_arm`, does not store a TCB or write BBR, `ei` / `reti`. The wait reads the flag again. | Shorter. The filler `jr` is gone. On the host the first load may already see 0. The loop allows that. |
 | `tests/kernel/switch/image/switch.asm` `kernel_mode_isr`, `spur_isr` | Return-unwind `ei` / `reti`. | The interrupted instruction. The stub stored nothing the task depends on. | Unchanged. |
@@ -162,7 +159,6 @@ or `task_to_wake` fails. The `nop` is that window. `nest_max` stays 2.
 These jumped to the next instruction so a sample would fall on a label.
 They did not change which state a strike observed. They are gone.
 
-- `src/boot/smoke.asm` `jp sync_arm`
 - `tests/kernel/switch/image/switch.asm` `jr yield_tail_wait`
 - `tests/kernel/switch/image/proof.asm` `jr iff_snap` and `yield_from_task` / `jp yield`
 - `tests/kernel/interrupt/image/entry.asm` `jr kmode_di`, `jp kmode_ret`, `jp task_resume_ret`
@@ -186,7 +182,6 @@ each line `make -C <component> check`.
 
 | Component | Baseline | After |
 | --- | --- | --- |
-| startup `ITER` | 00030547 | 00030547 |
 | bank-loader `CYCLES` | 941160 | 941160 |
 | kernel-switch `TICKS` | 2352936491 | 2345116458 |
 | interrupt-entry `TICKS` | 5658839 | 5642843 |

@@ -20,12 +20,9 @@
 ; OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 ; SOFTWARE.
 ;
-; Product flash programmer. The shell reads the file 512 bytes at a time
-; into its disk buffer and calls fl_prog_buf. Each 4 KB sector is erased
-; first. This code lives in common RAM because a BBR write unmaps the
-; shell bank, including the shell stack. The private stack below is the
-; one those calls use. Sector 0 and every address at or above 0x80000
-; are refused. DCNTL is internal port 0x32, relocated by ICR 0xC0.
+; Not linked. The kernel flash path is flash_enter, a jump to ROM 0x0003.
+; The boot ROM burner builds its own RAM image and cold-boots when done.
+; This file is the old in-kernel programmer. Do not put it back in common.
 
 defc FL_DCNTL           = 0xF2
 
@@ -67,18 +64,17 @@ fl_back:
 
 ; A = BBR, HL = logical address. Clobber. AF, C, HL.
 fl_bbr:
-        ld a, (fl_addr+1)
-        and 0x0F
-        ld h, a
-        ld a, (fl_addr)
-        ld l, a
-        ld a, (fl_addr+1)
+        ld hl, (fl_addr)
+        ld a, h
         and 0xF0
         rrca
         rrca
         rrca
         rrca
         ld c, a
+        ld a, h
+        and 0x0F
+        ld h, a
         ld a, (fl_addr+2)
         and 0x0F
         rlca
@@ -169,8 +165,7 @@ fl_poll:
         ld a, 0x04
         ld (fl_timo+2), a
         ld hl, (fl_log)
-        ld a, (hl)
-        ld c, a
+        ld c, (hl)
 fpl_lp:
         ld hl, (fl_log)
         ld a, (hl)

@@ -162,7 +162,7 @@ for name in ("install_ei", "kmode_ei", "task_resume_ei", "resume_iret_ei",
 
 for name, pat in (
     ("task_bbr_system", bytes([0x3E, 0x80, 0xED, 0x39, 0xF9, 0x31, 0xDE, 0xFF])),
-    ("task_bbr_task", bytes([0x79, 0xED, 0x39, 0xF9, 0xF9])),
+    ("task_bbr_task", bytes([0xED, 0x09, 0xF9, 0xF9])),
 ):
     addr = at(name)
     if addr is not None:

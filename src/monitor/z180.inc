@@ -20,7 +20,7 @@
 ; OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 ; SOFTWARE.
 ;
-; Monitor extras. The smoke register block is src/boot/z180.inc.
+; Monitor extras. The halt-image register block is src/boot/z180.inc.
 ; CSI/O and the SC131 SD select are the z88dk SC131 ports.
 ; CNTR and TRDR sit in the relocated I/O block. Port 0x0C does not.
 

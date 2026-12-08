@@ -2,9 +2,7 @@
 
 The operating image is the preemptive kernel. `make check` runs its proofs in order. The shell is a task in that kernel. `make -C src/monitor` still builds the yash command loop. That loop is not the linked shell task yet.
 
-`make rom-check` rebuilds the smoke file `rom/sc131.bin`. That file halts. Do not burn it over the kernel.
-
-Each nucleus case builds one image and runs it under `z88dk-ticks`. Every `check.sh` assembles that image from the sources its `Makefile` names. `make check` follows `tests/cases.mk` and stops at the first failure. `make verify` runs the nucleus suite, the smoke rebuild, and the shell check.
+Each nucleus case builds one image and runs it under `z88dk-ticks`. Every `check.sh` assembles that image from the sources its `Makefile` names. `make check` follows `tests/cases.mk` and stops at the first failure. `make verify` runs the nucleus suite and the shell check.
 
 ## How to add a case
 
@@ -17,7 +15,7 @@ Each nucleus case builds one image and runs it under `z88dk-ticks`. Every `check
 
 These lines belong to the nucleus cases. They are not the shell. A nucleus `check.sh` has passed when it exits 0.
 
-The script prints `FAIL` and exits 1 when any check misses. `z88dk-ticks` appends a cycle count as the last stdout line unless the command passes `-no-cycles`. The boot cases pass `-no-cycles`. The later cases treat that last line as an integer and check the program lines above it.
+The script prints `FAIL` and exits 1 when any check misses. `z88dk-ticks` appends a cycle count as the last stdout line unless the command passes `-no-cycles`. The boot-loader case passes `-no-cycles`. The later cases treat that last line as an integer and check the program lines above it.
 
 Transcript artifacts, per case, under `build/proofs/<case>/`:
 
@@ -26,25 +24,11 @@ Transcript artifacts, per case, under `build/proofs/<case>/`:
 - `io-console`, `io-personality`: `host-io.txt`, `echo.bin`;
 - `storage-disk`, `storage-system`, `consoles-bank-switch`, `consoles-roam`: `host-io.txt`, `fat16.bin`; the system cases also write `tx0.bin`, `tx1.bin`;
 - `kernel-tick` and every later case: `progress.txt` (a live side-channel; the checker does not read it);
-- `shell-monitor`: `banner.txt`, `ticks.err`, `card.bin`;
-- `rom`: `sc131-a.bin`, `sc131-b.bin` (the two clean rebuilds) under `build/rom/`.
+- `shell-monitor`: `banner.txt`, `ticks.err`, `card.bin`.
 
 ## The banners
 
 The banners below are the text each checker requires. Hex fields the checker parses are shown as they must match.
-
-### boot-smoke
-
-The program prints two LF-terminated lines. The checker requires these substrings (`tests/boot/smoke/check.sh`):
-
-```
-CBAR=F0 CBR=F0 BBR=00 I=FF IL=E0 HZ=256 FREE=3911 LED=1 ITER=<8 hex digits>
-OVRN=0 RX=64 SUM=2016
-```
-
-`FREE` is `0xFFDE - 128 - ca1_data_end`. With `ca1_data_end` at `0xF017` that is 3911 (`src/boot/z180.inc`, `src/boot/smoke.asm`). The checker also requires the host log `ICR=C0`, `DCNTL=60`, `CMR=80`, `CCR=80`, `RLDR=7199`, `CNTLB=01`, `HOST_OVRN=0`, `FLOOD_SENT=64`, `LED0=04`.
-
-The checker's own last line is `PASS`.
 
 ### boot-loader
 
@@ -133,4 +117,4 @@ EVTS=2,1,4,5 SHELL=1 STARTED=5 G_COUNT=32 A_COUNT=64 B_COUNT=16
 
 ## Bench
 
-The clock gate before a socket erase is `docs/bench/bench-inventory.md`. The smoke file and its socket steps are `docs/bench/first-burn.md`. Do not burn that file over the shell. The shell update is `flash` of `build/images/monitor/monitor.bin`. Host checks do not program a device.
+The clock gate before a socket erase is `docs/bench/bench-inventory.md`. The seated update is `flash` of `build/images/plan/socket.bin` from offset `0x1000`. Sector 0 stays in the chip. Host checks do not program a device.

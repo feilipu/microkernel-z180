@@ -81,8 +81,7 @@ defc PROG_PG            = 0xFC31
 ; The stack is not used while the target page is mapped.
 sst_op:
         ld e, a
-        ld a, b
-        out0 (BBR), a
+        out0 (BBR), b
         ld a, c
         or a
 
@@ -92,8 +91,7 @@ sst_wr:
         jr sst_fix
 
 sst_rd:
-        ld a, (hl)
-        ld e, a
+        ld e, (hl)
 
 sst_fix:
         ld a, 0x80
@@ -824,18 +822,17 @@ idx_prog:
 
 ; split_index. A is prog_i >> 12. HL is the low 12 bits.
 split_index:
-        ld a, (prog_i)
-        ld l, a
-        ld a, (prog_i+1)
-        and 0x0F
-        ld h, a
-        ld a, (prog_i+1)
+        ld hl, (prog_i)
+        ld a, h
         and 0xF0
         rrca
         rrca
         rrca
         rrca
         ld c, a
+        ld a, h
+        and 0x0F
+        ld h, a
         ld a, (prog_i+2)
         add a, a
         add a, a

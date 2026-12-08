@@ -23,8 +23,8 @@
 #
 """Build a 512 KiB image: the shell at address 0, then reserved client slots.
 
-rom/sc131.bin fills the chip after the shell. Four 64 KB slots are then
-erased to 0xFF. Those slots are reserved. They are not client images.
+The bytes after the shell are 0xFF. Four 64 KB slots stay erased.
+Those slots are reserved. They are not client images.
 """
 
 import argparse
@@ -54,11 +54,8 @@ def main():
     monitor = args.monitor.read_bytes()
     if len(monitor) != 65536:
         raise SystemExit(f"monitor image is {len(monitor)} bytes")
-    repo = pathlib.Path(__file__).resolve().parents[2]
-    base = (repo / "rom" / "sc131.bin").read_bytes()
-    if len(base) != 524288:
-        raise SystemExit(f"rom/sc131.bin is {len(base)} bytes")
-    image = bytearray(monitor + base[65536:])
+    image = bytearray(b"\xFF" * 524288)
+    image[:65536] = monitor
     # Physical slots. BBR is the slot base >> 12. Usable bank body is
     # 0x0000-0xEFFF because CBAR 0xF0 hides the top 4 KB.
     # 0x10000 CP/M 3 BDOS (resident 1536 bytes, banked 11K).

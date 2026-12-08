@@ -21,8 +21,10 @@
 ; SOFTWARE.
 ;
 ; SC131 shell.
-; Bank 0 is this shell. Banks 1..6 are BBR 0x90..0xE0.
-; Bank 7 is BBR 0x80. BBR 0xF0 aliases common RAM and is not a bank.
+; The product shell is BBR 0xF0, physical 0xF0000-0xFEFFF.
+; Product clients 1..7 are BBR 0x80..0xE0.
+; The standalone shell stays in flash at BBR 0.
+; Standalone banks 1..6 are BBR 0x90..0xE0. Bank 7 is BBR 0x80.
 ; Sector 0 is the reset stub. It jumps to shell_main at 0x1000.
 ; Reset and a jump to 0 land on the stub.
 ; Ctrl-[ (0x1B) steps to the lower warm bank.
@@ -42,7 +44,6 @@
         ENDIF
 
         IF PRODUCT
-        INCLUDE "cpm_path.inc"
 defc STAT0_ERR          = STAT0_OVRN | STAT0_PE | STAT0_FE
 defc LED_PORT           = 0x0E
 defc LED_BIT            = 0x04
@@ -97,8 +98,7 @@ start:
         ld bc, 0x1000
 ; copy_ca1. Common Area 1 copy loop. Bounce-copies 4 KB through CBR.
 copy_ca1:
-        ld a, (hl)
-        ld e, a
+        ld e, (hl)
         ld a, 0xF0
         out0 (CBR), a
         ld a, e
@@ -142,7 +142,7 @@ copy_ca1:
 
 ; shell_task. Product monitor. The kernel framed this entry.
 ; Console bytes go through the syscall so this task blocks.
-; Call. Bank 0x80 is mapped. Return. Never returns.
+; Call. The shell bank is mapped. Return. Never returns.
 shell_task:
         call led_hold
         ELSE
@@ -184,6 +184,9 @@ mon_prompt:
         ENDIF
         ld hl, s_prompt
         call put_str
+        IF PRODUCT
+        call sh_dunlock
+        ENDIF
         call getline
         call dispatch
         jr mon_prompt
@@ -206,7 +209,11 @@ s_help_head:
         defm "Commands:", 10
         defm 10, "System:", 10
         defm "  disk - show card sectors and bytes", 10
+        IF PRODUCT
+        defm "  flash - reset into the ROM burner", 10
+        ELSE
         defm "  flash name [hhhhh] - program a working directory file into the chip", 10
+        ENDIF
         IF !PRODUCT
         defm "  md n hhhh - dump 16 bytes from bank n", 10
         ENDIF
@@ -225,7 +232,13 @@ s_help_head:
         defm 10, "Client:", 10
         defm "  cpm - mount A-P on the next free bank and start that task", 10
         defm "  cpm path [n] - mount that directory, . is here and .. is the parent", 10
+        IF PRODUCT
+        defm "  cpm n - start bank n. The shell stays at this prompt", 10
+        defm "  con p s - attach ASCI p to this shell", 10
+        defm "  con p n - attach ASCI p to bank n", 10
+        ELSE
         defm "  cpm n - enter bank n with its saved drives", 10
+        ENDIF
         defm "  banks - list each bank as cold, warm, stopped, or running", 10
         IF !PRODUCT
         defm "  Ctrl-[ - lower warm bank, shell included", 10
@@ -316,17 +329,99 @@ s_fmtno:
 ; Call. A holds the byte. Return. Sent or dropped. Preserves BC, DE, HL.
 ; The product path blocks in FN_CONOUT. The kernel sh_putc stays the fail path.
         IF PRODUCT
+; shell_trap. Page zero of the shell bank. The disk thread and idle
+; share it. ITC bit 7 kills the current task. There is no recovery
+; task when that task is the shell. JP 0 while the shell is current
+; drops the card hold, reloads the shell stack, and restarts the
+; command loop. JP 0 in the disk thread or idle kills that task.
+; Call. JP 0 or TRAP with this bank mapped. Return. Never.
+shell_trap:
+        di
+        in0 a, (ITC)
+        bit 7, a
+        jr z, st_user
+        and 0x7F
+        out0 (ITC), a
+        ld c, FN_KILL
+        jp syscall
+
+st_user:
+        ld hl, (pxCurrentTCB)
+        ld de, TCB_SHELL
+        or a
+        sbc hl, de
+        jr z, st_shell
+        ld c, FN_KILL
+        jp syscall
+
+st_shell:
+        ld a, (disk_hold)
+        ld b, a
+        xor a
+        ld (disk_hold), a
+        ld (disk_want), a
+        ld a, b
+        or a
+        jr z, st_sp
+        ld a, (TCB_DISK + TCB_STATE)
+        cp STATE_BLOCKED
+        jr nz, st_sp
+        xor a
+        ld hl, TCB_DISK
+        call set_result
+        ld hl, TCB_DISK
+        call wake_ready
+
+st_sp:
+        ld sp, CCP_ORG
+        ei
+        jp shell_task
+
+; sh_port. ASCI port bound to the shell. Call. Shell bank mapped.
+; Return. B is 0 or 1. Clobber. AF, DE, HL.
+sh_port:
+        ld hl, (PORT_TASK0)
+        ld de, TCB_SHELL
+        or a
+        sbc hl, de
+        ld b, 0
+        ret z
+        ld b, 1
+        ret
+
 sh_putc:
         push bc
         push de
         push hl
+        push af
+        call sh_port
+        pop af
         ld e, a
-        ld b, 0
         ld c, FN_CONOUT
         call syscall
         pop hl
         pop de
         pop bc
+        ret
+
+; acc_hold. Disk accept sees the shell card hold. The shell bank is
+; mapped. Z means the queue can be taken. NZ means sleep.
+; Call. Disk thread. Return. Z or NZ. Clobber. AF, DE, HL.
+acc_hold:
+        ld a, (disk_hold)
+        or a
+        ret nz
+        ld a, (disk_want)
+        or a
+        ret z
+        ld (disk_hold), a
+        xor a
+        ld (disk_want), a
+        ld hl, TCB_SHELL
+        call set_result
+        ld hl, TCB_SHELL
+        call wake_ready
+        or 1
         ret
         ELSE
 defc PUT_SPIN           = 0x8000
@@ -574,9 +669,8 @@ gl_lp:
         call sh_putc
         jr gl_lp
 
-; gl_key. Bank step. Ctrl-[ or Ctrl-] at the prompt.
-; A stay returns here. A move does not.
-; The product shell is a client. Those keys stay in the line.
+; gl_key. Ctrl-[ or Ctrl-]. The yash file steps one bank.
+; The product drops the byte. It is not stored in the line.
 gl_key:
         IF !PRODUCT
         call bank_key
@@ -615,14 +709,19 @@ gl_end:
 ; so one stream cannot hold the other off. Spins until a byte arrives.
 ; Call. Console idle. Return. A holds the byte. Clobber. AF.
 ; The product path blocks in FN_CONIN so the disk task can run.
+; sh_port clobbers HL and DE. getline keeps the line pointer in HL.
 getc:
         IF PRODUCT
         ; B is the line count in getline. The port lives in B only for the call.
+        push hl
+        push de
         push bc
-        ld b, 0
+        call sh_port
         ld c, FN_CONIN
         call syscall
         pop bc
+        pop de
+        pop hl
         ret
         ELSE
         call rx_poll
@@ -713,15 +812,27 @@ dispatch:
         ld de, cmd_rm
         ld bc, s_rmn
         call cmd_is
+        IF PRODUCT
+        jp z, go_rm
+        ELSE
         jp z, do_rm
+        ENDIF
         ld de, cmd_cp
         ld bc, s_cpn
         call cmd_is
+        IF PRODUCT
+        jp z, go_cp
+        ELSE
         jp z, do_cp
+        ENDIF
         ld de, cmd_mv
         ld bc, s_mvn
         call cmd_is
+        IF PRODUCT
+        jp z, go_mv
+        ELSE
         jp z, do_mv
+        ENDIF
         IF !PRODUCT
         ld de, cmd_md
         ld bc, s_mdn
@@ -731,31 +842,59 @@ dispatch:
         ld de, cmd_disk
         ld bc, s_diskn
         call cmd_is
+        IF PRODUCT
+        jp z, go_disk
+        ELSE
         jp z, do_disk
+        ENDIF
         ld de, cmd_cd
         ld bc, s_cdn
         call cmd_is
+        IF PRODUCT
+        jp z, go_cd
+        ELSE
         jp z, do_cd
+        ENDIF
         ld de, cmd_pwd
         ld bc, s_pwdn
         call cmd_is
+        IF PRODUCT
+        jp z, go_pwd
+        ELSE
         jp z, do_pwd
+        ENDIF
         ld de, cmd_ls
         ld bc, s_lsn
         call cmd_is
+        IF PRODUCT
+        jp z, go_ls
+        ELSE
         jp z, do_ls
+        ENDIF
         ld de, cmd_cpm
         ld bc, s_cpmn
         call cmd_is
+        IF PRODUCT
+        jp z, go_cpm
+        ELSE
         jp z, do_cpm
+        ENDIF
         ld de, cmd_format
         ld bc, s_formn
         call cmd_is
+        IF PRODUCT
+        jp z, go_format
+        ELSE
         jp z, do_format
+        ENDIF
         ld de, cmd_mkcpm
         ld bc, s_mkcpn
         call cmd_is
+        IF PRODUCT
+        jp z, go_mkcpm
+        ELSE
         jp z, do_mkcpm
+        ENDIF
         ld de, cmd_flash
         ld bc, s_fln
         call cmd_is
@@ -763,7 +902,17 @@ dispatch:
         ld de, cmd_xget
         ld bc, s_xgetn
         call cmd_is
+        IF PRODUCT
+        jp z, go_xget
+        ELSE
         jp z, do_xget
+        ENDIF
+        IF PRODUCT
+        ld de, cmd_con
+        ld bc, s_conn
+        call cmd_is
+        jp z, do_con
+        ENDIF
         ld de, cmd_banks
         ld bc, s_banksn
         call cmd_is
@@ -789,6 +938,9 @@ cmd_cd:     defm "cd", 0
 cmd_pwd:    defm "pwd", 0
 cmd_ls:     defm "ls", 0
 cmd_cpm:    defm "cpm", 0
+        IF PRODUCT
+cmd_con:    defm "con", 0
+        ENDIF
 cmd_format: defm "format", 0
 cmd_mkcpm: defm "mkcpm", 0
 cmd_flash:  defm "flash", 0
@@ -806,6 +958,9 @@ s_cdn:      defb 0
 s_pwdn:     defb 0
 s_lsn:      defb 0
 s_cpmn:     defb 0
+        IF PRODUCT
+s_conn:     defb 0
+        ENDIF
 s_formn:    defb 0
 s_mkcpn:    defb 0
 s_fln:      defb 0
@@ -887,8 +1042,10 @@ nt_no:
         ret
 
 ; A = bank 1..7 and C = BBR. NC on a bad token.
-; parse_bank. Bank argument. Parses one ASCII digit; 1-6 map to
-; BBR 0x90-0xE0, 7 is system RAM. Exact token 0 returns carry clear
+; parse_bank. Bank argument. Parses one ASCII digit.
+; Product banks 1-7 map to BBR 0x80-0xE0.
+; Standalone banks 1-6 map to BBR 0x90-0xE0. Bank 7 is 0x80.
+; Exact token 0 returns carry clear
 ; and A = 0 (Bank 0 refused, no write). Any other bad token returns
 ; carry clear and A = 1 (Bank 1-7). Call. Token staged. Return. Carry
 ; set with A the bank and C the BBR. The add that builds BBR would
@@ -913,11 +1070,17 @@ parse_bank:
 ; pb_ok. Bank parsed. Returns the bank and BBR.
 pb_ok:
         pop af
+        IF !PRODUCT
         cp 7
         jr z, pb_7
+        ENDIF
         push af
         ld b, a
+        IF PRODUCT
+        ld a, 0x70
+        ELSE
         ld a, 0x80
+        ENDIF
 ; pb_add. BBR build. Adds the stride to the base.
 pb_add:
         add a, 0x10
@@ -927,17 +1090,14 @@ pb_add:
         scf
         ret
 
-; pb_7. Bank 7. The standalone map uses BBR 0x80.
-; The product shell occupies 0x80, so bank 7 is BBR 0xF0.
+; pb_7. Standalone bank 7. BBR 0x80. The product path does not use this.
+        IF !PRODUCT
 pb_7:
-        IF PRODUCT
-        ld c, 0xF0
-        ELSE
         ld c, 0x80
-        ENDIF
         ld a, 7
         scf
         ret
+        ENDIF
 
 ; pb_pop. Multi-character token. Drops the digit and refuses.
 pb_pop:
@@ -1003,7 +1163,6 @@ ph_dig:
 ; ph_got. Digit kept. Stores the nibble and continues.
 ph_got:
         push af
-        ld a, e
         sla e
         rl d
         sla e
@@ -1083,13 +1242,54 @@ dbk_l:
         ld hl, s_stop
 dbk_p:
         call put_str
+        push bc
+        ld a, b
+        dec a
+        ld e, a
+        ld d, 0
+        ld hl, cl_tcb_tab
+        add hl, de
+        add hl, de
+        ld e, (hl)
+        inc hl
+        ld d, (hl)
+        ld hl, (PORT_TASK0)
+        or a
+        sbc hl, de
+        jr z, dbk_a0
+        ld hl, (PORT_TASK1)
+        or a
+        sbc hl, de
+        jr nz, dbk_ae
+        ld a, '1'
+        jr dbk_ch
+
+dbk_a0:
+        ld a, '0'
+
+dbk_ch:
+        push af
+        ld a, ' '
+        call sh_putc
+        pop af
+        call sh_putc
+
+dbk_ae:
+        pop bc
         ld a, 0x0A
         call sh_putc
         inc b
         ld a, b
         cp 8
         jr c, dbk_l
-        ret
+        ld hl, s_shellp
+        call put_str
+        call sh_port
+        ld a, b
+        add a, '0'
+        call sh_putc
+        ld a, 0x0A
+        jp sh_putc
         ENDIF
         IF !PRODUCT
         ld b, 1
@@ -1126,11 +1326,7 @@ db_add:
         jr db_rd
 
 db_b7:
-        IF PRODUCT
-        ld a, 0xF0
-        ELSE
         ld a, 0x80
-        ENDIF
 db_rd:
         call bank_held
         pop bc
@@ -2479,13 +2675,10 @@ cpm_commit:
         ld hl, xm_pkt
         ld bc, 64
         ldir
-        IF PRODUCT
-        call drive_publish
-        ENDIF
         ret
 
 ; cpm_mark. Remember that this bank has a drive set.
-; Also stores the snapped directory at CPM_PATH in the bank.
+; The standalone image also stores the directory at CPM_PATH.
 cpm_mark:
         call cpm_store
         ld a, (cpm_bank)
@@ -2509,9 +2702,14 @@ cpm_snap:
         ret
 
 ; cpm_store. Write bd_rec to CPM_PATH in the selected bank.
+; The product client image occupies that address. client_load
+; replaces the page, so the product keeps the snapshot in bd_rec.
 ; Call. cpm_bbr set. cpm_snap has run. Return. Stored.
 ; Clobber. AF, BC, DE, HL.
 cpm_store:
+        IF PRODUCT
+        ret
+        ELSE
         ld hl, CPM_PATH_N
         ld (copy_n), hl
         xor a
@@ -2522,6 +2720,7 @@ cpm_store:
         ld a, (cpm_bbr)
         ld c, a
         jp copy_to_bank
+        ENDIF
 
 ; cpm_none. This bank has never mounted a tree.
 ; The product client is the kernel slot. The host proof has no card,
@@ -2574,30 +2773,35 @@ ca_got:
         scf
         ret
 
-; A = bank 1..7. Same BBR as parse_bank. Bank 7 is 0x80.
-; Banks 1-6 add 0x10 once per bank, from 0x80.
+; A = bank 1..7. Same BBR as parse_bank.
+; Product banks 1..7 are 0x80..0xE0. The shell is 0xF0.
+; Standalone bank 7 is 0x80. Banks 1-6 add 0x10 from 0x80.
 ; Call. A holds the bank. Return. cpm_bank and cpm_bbr stored.
 ; Clobber. AF, BC.
 cpm_setbn:
         ld (cpm_bank), a
+        IF !PRODUCT
         cp 7
         jr z, cs_7
+        ENDIF
         ld b, a
+        IF PRODUCT
+        ld a, 0x70
+        ELSE
         ld a, 0x80
+        ENDIF
 cs_add:
         add a, 0x10
         djnz cs_add
         ld (cpm_bbr), a
         ret
 
+        IF !PRODUCT
 cs_7:
-        IF PRODUCT
-        ld a, 0xF0
-        ELSE
         ld a, 0x80
-        ENDIF
         ld (cpm_bbr), a
         ret
+        ENDIF
 
 ; bank_walk. Step the warm ring. The shell is slot 0.
 ; The product shell is a kernel client. The nucleus owns BBR.
@@ -2877,18 +3081,17 @@ s_mkuse:  defm "mkcpm name (drive tree name/A-P)", 10, 0
 s_mkcp:   defm "Initialised CP/M: ", 0
 s_mktaken: defm "exists", 10, 0
 
-; do_flash. flash command. Programs a working-directory file into the
-; SST39SF040. The offset is optional hex, at most five digits, aligned
-; to 4096, and the file must end at or before 0x80000. Sector 0 is never
-; erased. A differing sector 0 prints sector 0 kept and the program
-; continues from the next sector. The standalone command copies at most
-; 65536 bytes into bank 7 SRAM and fl_commit programs that copy.
-; The product command erases each 4 KB sector and programs it from
-; 512-byte reads of the file. Those reads use the disk buffer. The
-; running shell bank is not a copy of the file. A finished program
-; resets through address 0.
-; Call. line holds the text. Return. On refusal only.
+; do_flash. Flash command. The product path jumps to flash_enter.
+; That entry resets the machine and jumps to ROM 0x0003.
+; The burner builds its own RAM image and cold-boots when it finishes.
+; The standalone path programs a working-directory file into the chip.
+; The offset is optional hex of at most five digits, aligned to 4096.
+; Sector 0 is never erased. Call. line holds the text. Return. On refusal only.
 do_flash:
+        IF PRODUCT
+        jp flash_enter
+        ENDIF
+        IF !PRODUCT
         xor a
         ld (fl_wrote), a
         ld (fl_wrote+1), a
@@ -3379,6 +3582,7 @@ s_flrng:  defm "flash range", 10, 0
 s_flprog: defm "Programmed ", 0
 s_flto:   defm "flash timeout ", 0
 s_flvf:   defm "verify failed ", 0
+        ENDIF
 
 ; do_xget. Receive one file by XMODEM-128 CRC-16.
 ; The poll character is C. No byte before the first block sends C again.
@@ -3723,11 +3927,56 @@ xm_wipe:
         jp sh_putc
 
 ; xm_getc. Timed byte in. One-second watchdog per byte.
-; A sticky OVRN used to discard every byte until the watchdog fired.
-; Call. Receivers polled. RIE is off. Return. Carry set and A holds
-; the byte. Carry clear on timeout.
+; The product ring is filled by the receive interrupt. RIE stays on,
+; and a read of RDR sees an empty register. FN_CONST reports a waiting
+; byte. FN_CONIN takes it. The standalone path polls RDR with RIE off.
+; Call. Return. Carry set and A holds the byte. Carry clear on timeout.
 ; Clobber. AF. BC, DE, and HL stay.
 xm_getc:
+        IF PRODUCT
+        push hl
+        push de
+        push bc
+        ld de, SD_TICKS_1S
+        call arm_ticks
+
+xmg_p:
+        call armed_up
+        jr c, xmg_pto
+        ld b, 0
+        ld c, FN_CONST
+        call syscall
+        or a
+        jr z, xmg_p1
+        ld b, 0
+        ld c, FN_CONIN
+        call syscall
+        jr xmg_pgot
+
+xmg_p1:
+        ld b, 1
+        ld c, FN_CONST
+        call syscall
+        or a
+        jr z, xmg_p
+        ld b, 1
+        ld c, FN_CONIN
+        call syscall
+
+xmg_pgot:
+        pop bc
+        pop de
+        pop hl
+        scf
+        ret
+
+xmg_pto:
+        pop bc
+        pop de
+        pop hl
+        or a
+        ret
+        ELSE
         push hl
         push de
         ld de, SD_TICKS_1S
@@ -3749,6 +3998,7 @@ xmg_to:
         pop hl
         or a
         ret
+        ENDIF
 
         IF PRODUCT
         INCLUDE "monitor/disk.asm"
@@ -3768,7 +4018,7 @@ xmg_to:
 ; 0x0000 is JP mon_break. 0x0005 is JP bdos_unready. The word at
 ; 0x0035 is 0xF000. bank_go loads SP from that word. The JPs after
 ; 0x0005 are packed. They are not on the RST boundaries.
-; 0x0066 is retn. RETN copies IFF2 to IFF1 (UM0050).
+; 0x0066 stays zero. NMI is not handled.
 page0_template:
         jp mon_break
         nop
@@ -3791,8 +4041,7 @@ page0_template:
         jp mon_break
         defw 0xF000
         defs 0x66-0x37
-        retn
-        defs 256-0x68
+        defs 256-0x66
 page0_pad_end:
 
 IF page0_pad_end - page0_template != 256
@@ -5094,8 +5343,7 @@ ldir_window:
 bank_go:
         di
         call led_bank
-        ld a, c
-        out0 (BBR), a
+        out0 (BBR), c
         ld sp, (0x0035)
         ld a, STAT0_RIE
         out0 (STAT0), a
@@ -5119,8 +5367,10 @@ ccp_warm:
         ENDIF
         IF PRODUCT
 ; ccp_client. Start one kernel client. cpm_bank is 1 through 7.
-; Client 0 is bank 1. A second start prints busy.
-; Call. cpm_bank set. Return. After the client stops, or after busy.
+; Client 0 is bank 1. A second start prints busy. The shell stays
+; in the command loop. The client runs while this task is blocked
+; on its own port.
+; Call. cpm_bank set. Return. Started, or after busy.
 ccp_client:
         ld a, (cpm_bank)
         or a
@@ -5137,14 +5387,157 @@ ccp_client:
         call syscall
         cp 0xFF
         jr nz, ccp_busy
-        ld c, FN_RELEASE
-        call syscall
         ret
 ccp_busy:
         ld hl, s_clbusy
         jp put_str
 s_clbusy:
         defm "busy", 10, 0
+
+; sh_dlock. Hold the card across one shell command.
+; Call. Shell. Return. Held. Clobber. AF, BC.
+sh_dlock:
+        ld c, FN_DLOCK
+        call syscall
+        ret
+
+; sh_dunlock. Drop one card hold. A hold of 0 returns at once.
+; Call. Shell. Return. Dropped. Clobber. AF, BC.
+sh_dunlock:
+        ld c, FN_DUNLOCK
+        call syscall
+        ret
+
+go_rm:
+        call sh_dlock
+        call do_rm
+        jp sh_dunlock
+
+go_cp:
+        call sh_dlock
+        call do_cp
+        jp sh_dunlock
+
+go_mv:
+        call sh_dlock
+        call do_mv
+        jp sh_dunlock
+
+go_disk:
+        call sh_dlock
+        call do_disk
+        jp sh_dunlock
+
+go_cd:
+        call sh_dlock
+        call do_cd
+        jp sh_dunlock
+
+go_pwd:
+        call sh_dlock
+        call do_pwd
+        jp sh_dunlock
+
+go_ls:
+        call sh_dlock
+        call do_ls
+        jp sh_dunlock
+
+go_cpm:
+        call sh_dlock
+        call do_cpm
+        jp sh_dunlock
+
+go_format:
+        call sh_dlock
+        call do_format
+        jp sh_dunlock
+
+go_mkcpm:
+        call sh_dlock
+        call do_mkcpm
+        jp sh_dunlock
+
+go_xget:
+        call sh_dlock
+        call do_xget
+        jp sh_dunlock
+
+; do_con. Attach ASCI p to the shell or to bank n.
+; Call. line holds 'con P S' or 'con P N'. Return. Printed.
+do_con:
+        ld hl, line
+        call next_tok
+        jp nc, do_need
+        ld a, (hl)
+        cp '0'
+        jr z, con_p
+        cp '1'
+        jr nz, con_bad
+con_p:
+        sub '0'
+        ld b, a
+        inc hl
+        ld a, (hl)
+        or a
+        jr z, con_tok
+        cp ' '
+        jr nz, con_bad
+con_tok:
+        call next_tok
+        jp nc, do_need
+        ld a, (hl)
+        cp 's'
+        jr z, con_sh
+        cp 'S'
+        jr z, con_sh
+        push bc
+        call parse_bank
+        jr nc, con_pop
+        dec a
+        ld e, a
+        pop bc
+        jr con_go
+
+con_pop:
+        pop bc
+        jp do_b0
+
+con_sh:
+        ld e, 0xFF
+        inc hl
+        ld a, (hl)
+        or a
+        jr z, con_go
+        cp ' '
+        jr nz, con_bad
+con_go:
+        ld c, FN_BIND
+        call syscall
+        or a
+        jr z, con_ok
+        cp 1
+        ld hl, s_shport
+        jp z, put_str
+        ld hl, s_conbad
+        jp put_str
+
+con_ok:
+        ld hl, s_conok
+        jp put_str
+
+con_bad:
+        ld hl, s_conbad
+        jp put_str
+
+s_conok:
+        defm "attached", 10, 0
+s_shport:
+        defm "shell port", 10, 0
+s_shellp:
+        defm "shell ", 0
+s_conbad:
+        defm "con p s, or con p n", 10, 0
         ELSE
         di
         ld sp, STACK_TOP
@@ -5409,7 +5802,7 @@ cp_dn:
 
 ; cpm_page0. Plant the CCP page zero in the selected bank.
 ; 0x0000 is JP bios_wboot. 0x0003 is the I/O byte. 0x0005 is JP bdos.
-; The word at 0x0035 is 0xF000. 0x0066 is RETN.
+; The word at 0x0035 is 0xF000. NMI is not handled.
 ; Call. cpm_bbr set. Return. Page zero planted.
 ; Clobber. AF, BC, DE, HL.
 cpm_page0:
@@ -5432,10 +5825,6 @@ cpm_page0:
         ld (hl), d
         ld hl, 0xF000
         ld (secbuf+0x35), hl
-        ld hl, secbuf+0x66
-        ld (hl), 0xED
-        inc hl
-        ld (hl), 0x45
         ld a, (cw_io)
         ld (secbuf+3), a
         ld hl, 0
@@ -5640,11 +6029,10 @@ bank_key:
         jp bank_walk
         ENDIF
 
+        IF !PRODUCT
 ; Stage bank 7 is BBR 0x80. This shell runs from flash, so home is 0.
         defc STAGE_BBR = 0x80
         defc FL_HOME_BBR = 0x00
-
-        IF !PRODUCT
         INCLUDE "flash.asm"
 tick_count:     defw 0
         ENDIF

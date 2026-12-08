@@ -6,11 +6,11 @@ Three images are easy to mix up.
 
 | What | Where | Reset does |
 | --- | --- | --- |
-| Shell file | `build/images/monitor/monitor.bin`, 65536 bytes. `flash` writes this file into U1. | `SC131 yash`, then `>`. |
+| Shell file | `build/images/monitor/monitor.bin`, 65536 bytes. | `SC131 yash`, then `>`. |
 | Socket pack | `build/images/monitor/sc131-yash.bin`, 524288 bytes. `src/monitor/pack.py` builds it. | Do not burn this pack unless a socket burn was asked for. |
-| Smoke file | `rom/sc131.bin`. The layout is `docs/rom/rom-layout.md`. | It halts. It is not this shell. |
+| Plan image | `build/images/plan/socket.bin`. `make plan` builds it. | The operating image. `flash` writes the payload. |
 
-The proof image `system.bin` frames three fixed clients and a placeholder shell in the spare bank (`BBR` `0xC0`). The product image does not. Its shell client uses `BBR` `0x80`.
+The proof image `system.bin` frames three fixed clients and a placeholder shell in the spare bank (`BBR` `0xC0`). The product image does not. Its shell client uses `BBR` `0xF0`, physical `0xF0000` to `0xFEFFF`. CP/M clients use `BBR` `0x80` through `0xE0`.
 The yash loop, banks 1 to 7, the Ctrl keys, `cpm`, `rmb`, and console detach live in the monitor image and in the bank-switch proof.
 Compute and disk work continue while a task is not blocked.
 This nucleus has no detach primitive.
@@ -18,7 +18,7 @@ A ready monitor at priority 3 runs before the disk thread.
 
 The shell image is the 64 KB file at address 0.
 `flash` writes that file. It does not erase sector 0 when the sector matches, and it does not write at or above `0x80000`.
-`src/monitor/pack.py` copies `rom/sc131.bin` after the shell, then fills four reserved slots with `0xFF`.
+`src/monitor/pack.py` fills the bytes after the shell with `0xFF`, including four reserved slots.
 A socket burn of the pack replaces the whole chip.
 The named rollback image is `rom-backups/known-good-romwbw.bin`.
 
@@ -32,17 +32,17 @@ Use the existing `rc-screen` session. Do not open a second screen on the FTDI. D
 
 The script in this tree is `tools/rc-screen`. The screen config beside it is `tools/screenrc-rc`.
 
-The part name for minipro 0.7.4 is `SST39SF040`. `SST39SF040@DIP32` is not in that database. Read the identifier before a socket erase. `0xBFB7` is this flash. A socket file must be 524288 bytes. In-situ `flash` uses the 64 KB shell and does not erase sector 0.
+The part name for minipro 0.7.4 is `SST39SF040`. `SST39SF040@DIP32` is not in that database. Read the identifier before a socket erase. `0xBFB7` is this flash. A socket file must be 524288 bytes. The yash file's `flash` writes the 64 KB shell and does not erase sector 0. The product `flash` jumps to ROM `0x0003` and programs the plan payload from chip `0x1000`. It does not erase sector 0.
 
 ## Product placement
 
-The product map is in `docs/architecture/targets.md`. The kernel has no RAM bank. The shell client uses `BBR` `0x80`. Seven CP/M clients use `BBR` `0x90` through `0xF0`. Bank 7 is `BBR` `0xF0`.
+The product map is in `docs/architecture/targets.md` and in `src/kernel/z180.inc`. The kernel has no RAM bank. The shell uses `BBR` `0xF0`. Seven CP/M clients use `BBR` `0x80` through `0xE0`. Bank 7 is `BBR` `0xE0`.
 
-The product shell does not write `BBR`. `md`, the warm-bank ring, and the guest disk gate stay in the standalone shell. `cpm` and `rmb` use the client syscalls. A bank copy from this shell goes through `dma_span` in the shell bank.
+The product shell does not write `BBR` from the command loop. `md`, the warm-bank ring, and the guest disk gate stay in the standalone shell. `cpm` starts a client and returns to the prompt. `rmb` clears one. `con p s` attaches ASCI `p` to the shell. `con p n` attaches ASCI `p` to bank `n`. The shell keeps one port. A bank copy goes through `dma_span`. An address at or above `0xF000` is common. A zero length copies nothing.
 
-The microkernel lives in common RAM. The shell bank holds the shell, the disk task, the disk buffer, and the serial buffers. Boot copies the ROM window into that bank. The kernel restarts the shell if that task fails.
+The microkernel lives in common RAM. The shell bank holds the shell, the disk task, and the disk buffer. The ASCI rings are in common RAM at `0xFB00`–`0xFE7F`. Boot copies the ROM window into the shell bank. A TRAP in the shell kills that task. `JP 0` in the shell restarts the command loop.
 
-The linked product common tail is `0xFA4F`. The shell client runs from `0x4E0B` to `0xA39A`. `cpm` starts the CCP in the asked bank. `xget` is in the shell client. The host check does not call it.
+Link addresses are symbols in `build/images/product/system.map`. `cpm` starts the CCP in the asked bank. `xget` is in the shell client. The host check does not call it.
 
 `flash` jumps to `0x0003` in the boot ROM. Cold boot does not enter that address. The product disk thread mounts the card on the first request.
 
@@ -52,7 +52,7 @@ The table below is the yash file. It is not the product map.
 
 `CBAR` is `0xF0`. Logical `0x0000`–`0xEFFF` is the `BBR` bank. Logical `0xF000`–`0xFFFF` is common (`CBR` `0xF0`).
 
-In this file, `BBR` `0xF0` is not a client bank. The product map assigns that value to CP/M bank 7.
+In this file, `BBR` `0xF0` is not a client bank. The product map assigns that value to the shell.
 
 | Number | `BBR` | Use |
 | --- | --- | --- |
@@ -78,18 +78,18 @@ A byte with no section stays `0x00`.
 
 | Section | Head | Tail | Contents |
 | --- | --- | --- | --- |
-| `code_boot` | `0x0000` | `0x0085` | Reset stub. `mon_done` and `fl_reset` stay in this sector. |
-| `code_shell` | `0x1000` | `0x6060` | Shell, FAT, and the disk path. |
+| `code_boot` | `0x0000` | `0x0084` | Reset stub. `mon_done` and `fl_reset` stay in this sector. |
+| `code_shell` | `0x1000` | `0x604D` | Shell, FAT, and the disk path. |
 | `rodata_lib` | `0xE000` | `0xEF7E` | CCP at `0xE000`. BDOS at `0xE900`. BIOS at `0xEF00`. |
-| `code_common` | `0xF000` | `0xFF5B` | Bank gate, console, and the flash program. |
+| `code_common` | `0xF000` | `0xFF4C` | Bank gate, console, and the flash program. |
 | `code_vectors` | `0xFFE0` | `0xFFF2` | Nine interrupt words. Same sector as common. |
 
 These tails are the shell file in the first table.
-Shell code ends at `0x6060`.
-Bytes from `0x6060` to `0xDFFF` are `0x00`.
+Shell code ends at `0x604D`.
+Bytes from `0x604D` to `0xDFFF` are `0x00`.
 The CCP image ends at `0xEF7E`.
 
-Common RAM ends at `0xFF5B`.
+Common RAM ends at `0xFF4C`.
 The lock table is eight slots.
 Do not add lock slots without a new measurement of that tail.
 
@@ -114,7 +114,7 @@ That entry is at `0xEF03` and jumps to `ccp_warm`.
 Offset `0x0005` is `JP bdos`.
 The word at `0x0035` is `0xF000`.
 `bank_go` loads `SP` from `0x0035`.
-Offset `0x0066` is `retn`.
+Offset `0x0066` is left zero. NMI is not handled.
 `rmb` clears the task.
 The drive clusters for that bank stay.
 
@@ -148,9 +148,13 @@ It tests the lock again before it enters the bank.
 
 ![Cold mount, warm entry, and rmb](../diagrams/cpm-banks.svg)
 
-## Commands
+## Product commands
 
-The prompt is LF, `>`, space. The names are the commands in the table below.
+The product dispatch is `rmb`, `rm`, `cp`, `mv`, `disk`, `cd`, `pwd`, `ls`, `cpm`, `format`, `mkcpm`, `flash`, `xget`, `con`, `banks`, `halt`, and `help`. There is no `md`. `flash` takes no filename and jumps to ROM `0x0003`. `con p s` attaches ASCI `p` to the shell. `con p n` attaches ASCI `p` to bank `n`. `cpm` starts the client and returns to this prompt. `cpm n` on a bank that has never mounted starts the client and does not print `no drives`. A cold mount with no `A` still prints `A: not mounted`.
+
+## Yash commands
+
+The table below is the yash file. The prompt is LF, `>`, space. The names are the commands in the table below.
 
 | Command | What it does |
 | --- | --- |
@@ -531,13 +535,13 @@ That byte still belongs to the counted sector.
 With no offset, the command compares sector 0 before `yes` and leaves it out of `N`.
 
 This image holds code in eight sectors above sector 0.
-The shell uses `0x1000` through `0x6060`.
+The shell uses `0x1000` through `0x604D`.
 That span occupies six sectors.
 The CCP uses `0xE000`.
 Common code and the vectors share `0xF000`.
-Bytes from `0x6060` to `0xDFFF` are `0x00`.
+Bytes from `0x604D` to `0xDFFF` are `0x00`.
 
-`bd_gate` at `0xF0B5` calls `bd_rom` at `0x47C8`.
+`bd_gate` at `0xF0B4` calls `bd_rom` at `0x47C0`.
 The CCP sector stores common-RAM addresses.
 The common sector stores shell addresses.
 A differing sector adds 4096 to the programmed count.
@@ -575,8 +579,9 @@ The disk thread does not mount the card.
 This image has no `xget` command and no `flash` command.
 `cpm` does not load CP/M into banks 1 to 7.
 
-The product streamer is linked at `0xFB00`.
-`common_code_end` stays `0xFA4F`.
+That seated image linked the product streamer at `0xFB00`.
+Its `common_code_end` was `0xFA4F`.
+The current tail is the symbol in `build/images/product/system.map`.
 The streamer ends at `0xFD9E`.
 447 bytes remain under the canary at `0xFF5D`.
 The product command erases each 4 KB sector and programs it from 512-byte reads of the file.
@@ -646,7 +651,7 @@ This shell has 4096 bytes of common RAM.
 Do not start MP/M II until a later common size is chosen.
 Slot `0x30000`, BBR `0x30`, holds the MP/M II BDOS images.
 Slot `0x40000`, BBR `0x40`, holds the MP/M II CLI.
-The yash pack fills these four slots with `0xFF`. It does not leave the smoke file there.
+The yash pack fills these four slots with `0xFF`.
 
 MP/M II places the resident system in common memory of about 13 KB to 16 KB.
 A 16 KB common region on a 64 KB machine starts at `0xC000`.

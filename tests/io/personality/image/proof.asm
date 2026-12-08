@@ -69,8 +69,7 @@ start:
         ld hl, CA1_ORIGIN
         ld bc, 0x1000
 copy_ca1:
-        ld a, (hl)
-        ld e, a
+        ld e, (hl)
         ld a, 0xF0
         out0 (CBR), a
         ld a, e

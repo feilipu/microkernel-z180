@@ -107,15 +107,18 @@ IFNDEF PRODUCT
         defc PRODUCT    = 0
 ENDIF
         IF PRODUCT
-; Shell client bank. The disk image is copied here. A stack
-; frame in the ROM window does not stick, and resume returns to 0.
-defc BBR_SHELL          = 0x80
+; Shell client bank. Physical 0xF0000-0xFEFFF. Common RAM stays
+; at 0xFF000. A stack frame in the ROM window does not stick.
+defc BBR_SHELL          = 0xF0
 defc BBR_ROM            = 0x00
-; Seven CP/M banks. 0x90 through 0xF0. The shell is not one of them.
-defc BBR_D              = 0xC0
-defc BBR_E              = 0xD0
-defc BBR_F              = 0xE0
-defc BBR_G              = 0xF0
+; Seven CP/M banks. Physical 0x80000-0xEEFFF. The shell is not one.
+defc BBR_CL0            = 0x80
+defc BBR_CL1            = 0x90
+defc BBR_CL2            = 0xA0
+defc BBR_CL3            = 0xB0
+defc BBR_CL4            = 0xC0
+defc BBR_CL5            = 0xD0
+defc BBR_CL6            = 0xE0
 defc CLIENT_N           = 7
 ; CP/M image in the socket file. Page 0x20 is physical 0x20000.
 defc CPM_SRC_BBR        = 0x20
@@ -197,8 +200,13 @@ defc FN_SHELL           = 12
 ; A release with no taker only blocks the monitor.
 defc FN_RELEASE         = 13
 ; Monitor only. Create one client task. The proof accepts 0, 1, or 2.
-; The product accepts 0 through 6 for banks 0x90 through 0xF0.
-; Bank A binds ASCI0. Bank B binds ASCI1.
+; The product accepts 0 through 6 for banks 0x80 through 0xE0.
+; The proof binds bank A to ASCI0 and bank B to ASCI1.
+; The product binds ASCI0 to the shell in shell_bind and leaves
+; ASCI1 clear. cpm does not bind a port. con does, through FN_BIND.
+; port_wake_new readies a blocked task that gains the port, unless
+; it is the disk waiter or already on a console chain. FN_PWAIT
+; ignores that result and looks the port up again.
 defc FN_CLIENT          = 14
 ; Monitor only. E selects disk, A, B, C, idle, or the monitor.
 ; A returns that task's state. A client that has not been created
@@ -207,6 +215,18 @@ defc FN_LOOK            = 15
 ; Monitor only. E is 0, 1, or 2. Clear that client. A is 0, or
 ; 0xFF when that client has not been created.
 defc FN_CLEAR           = 16
+; Monitor only. B is the ASCI port, 0 or 1. E is the client 0 through
+; 6, or 0xFF for the shell. A is 0 when the port is bound, 1 when the
+; shell would be left with no port, 0xFF on a bad argument.
+defc FN_BIND            = 17
+; Monitor only. Hold the card until FN_DUNLOCK. The disk thread does
+; not start a request while the hold is set. A nested call counts.
+defc FN_DLOCK           = 18
+; Monitor only. Drop one disk hold. The last drop wakes the disk thread.
+defc FN_DUNLOCK         = 19
+; Block until this task owns a serial port. A waiting console call
+; uses this instead of reading another bank's port.
+defc FN_PWAIT           = 20
 
 defc FRAME_BYTES        = 22
 defc FRAME_A            = 21
@@ -244,7 +264,8 @@ defc Q_SLOTS            = 2
 ; Disk queue and serial waiter lists.
 ; Proof: system-bank RAM. The tick maps that bank before the walk.
 ; Product: the same names are labels in the shell bank at KDATA.
-; Ring bytes stay in the shell bank. Serve maps that bank for the store.
+; The rings are common RAM at 0xFB00. serve does not switch BBR
+; and does not write the shell bank to store a byte.
         IF !PRODUCT
 defc q_count            = SHELL_RAN + 1
 defc q_head             = q_count + 1

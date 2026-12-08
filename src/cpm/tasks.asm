@@ -1151,10 +1151,9 @@ mp_lp:
         ret
 
 ; page_prove. Prove page zero. Fires all seven RST slots, reads back the
-; wboot vector, calls the BIOS CONST/CONIN/CONOUT entries, and checks
-; the NMI epilogue at 0x0066 (retn). The epilogue does not count.
-; This proof records the byte check in nmi_hits, then calls 0x0066.
-; RST, BIOS, and NMI are proved here. TRAP is task C because ticks
+; wboot vector, and calls the BIOS CONST/CONIN/CONOUT entries.
+; NMI is not handled. Address 0x0066 stays inside the default FCB.
+; RST and BIOS are proved here. TRAP is task C because ticks
 ; cannot raise the pin.
 ; Call. Page planted. Return. page_ok set. Clobber. AF, BC, DE, HL.
 page_prove:
@@ -1188,18 +1187,6 @@ page_prove:
         call call_hl
         cp 1
         jp nz, fail_z
-        ld a, (0x0066)
-        cp 0xED
-        jp nz, fail_z
-        ld a, (0x0067)
-        cp 0x45
-        jp nz, fail_z
-        ld hl, nmi_hits
-        inc (hl)
-        call 0x0066
-        ld a, (nmi_hits)
-        or a
-        jp z, fail_z
         ld a, 1
         ld (page_ok), a
         ret
@@ -1215,8 +1202,9 @@ bdos_call:
         call 0x0005
         ret
 
-; shell_bind. Frame the monitor and insert it ready. Ports stay
-; unbound until the monitor creates the client tasks.
+; shell_bind. Frame the monitor and insert it ready. The product
+; binds ASCI0 to the shell and leaves ASCI1 clear. The proof leaves
+; both ports clear until client_new. cpm does not bind a port.
 ; Call. System bank mapped, IFF off, frame helpers live. Return. Inserted.
 ; Clobber. AF, BC, DE, HL, IX, IY.
 shell_bind:
@@ -1238,6 +1226,10 @@ shell_bind:
         ld (PORT_TASK0), hl
         ld (PORT_TASK1), hl
         ld (SHELL_FROM), hl
+        IF PRODUCT
+        ld hl, TCB_SHELL
+        ld (PORT_TASK0), hl
+        ENDIF
         xor a
         ld (SHELL_RAN), a
         ld iy, READY3
@@ -1262,6 +1254,14 @@ shell_svc:
         jp z, sys_look
         cp FN_CLEAR
         jp z, sys_clear
+        cp FN_BIND
+        jp z, sys_bind
+        cp FN_DLOCK
+        jp z, sys_dlock
+        cp FN_DUNLOCK
+        jp z, sys_dunlock
+        cp FN_PWAIT
+        jp z, sys_pwait
         ENDIF
         jp fail_svc
 
@@ -1357,6 +1357,7 @@ client_new:
         ld (hl), PRIO_USER
         inc hl
         ld (hl), STATE_READY
+        IF !PRODUCT
         ld a, (frame_bbr)
         cp BBR_A
         jr nz, client_port_b
@@ -1369,6 +1370,7 @@ client_port_b:
         jr nz, client_link
         ld hl, (frame_tcb)
         ld (PORT_TASK1), hl
+        ENDIF
 client_link:
         ld iy, READY1
         ld hl, (frame_tcb)
@@ -1449,15 +1451,15 @@ sys_release:
 
 ; shell_task. Monitor task in the spare bank. Highest task priority.
 ; Hardware interrupts stay above it. Boot inserts this task ready.
-; The product body reads the console through FN_CONIN, so a blocked
-; monitor lets the disk server and a client run. cpm creates one
-; client and FN_RELEASE blocks this task until that client stops.
-; rmb clears the client. The proof body creates the three proof
-; clients and then blocks on FN_RELEASE.
+; The product body reads the console through FN_CONIN on the port
+; FN_BIND gave this task. A blocked monitor lets the disk server and
+; the client banks run. cpm returns to the prompt. rmb clears a client.
+; The proof body creates the three proof clients and then blocks on
+; FN_RELEASE.
 ; Call. Framed at boot and inserted. Return. Never returns.
         IF PRODUCT
 
-; shell_load. Copy the shell into bank 0x80. Call. BBR is 0.
+; shell_load. Copy the shell into the shell bank. Call. BBR is 0.
 ; Return. Copied. Clobber. AF, HL.
 shell_load:
         xor a
@@ -1474,75 +1476,17 @@ shell_load:
 ; shell_task. The product monitor is the yash command loop.
 ; That entry is shell_task in src/monitor/monitor.asm.
 
-; sh_client_a. Clients 0 through 6. Each prints one line and stops.
-; The bytes from sh_client_a to sh_client_end are copied into the bank.
+; sh_client_a. Packer range. The task PC is _cpm_ccp_head.
+; Nothing starts the bytes between these two labels.
 sh_client_a:
-        ld hl, cl_m0
-        jp cl_run
-
-sh_client_b:
-        ld hl, cl_m1
-        jp cl_run
-
-sh_client_c:
-        ld hl, cl_m2
-        jp cl_run
-
-sh_client_d:
-        ld hl, cl_m3
-        jp cl_run
-
-sh_client_e:
-        ld hl, cl_m4
-        jp cl_run
-
-sh_client_f:
-        ld hl, cl_m5
-        jp cl_run
-
-sh_client_g:
-        ld hl, cl_m6
-
-cl_run:
-        call cl_puts
-        ld c, FN_KILL
-        call syscall
-        jr cl_run
-
-cl_puts:
-        ld a, (hl)
-        or a
-        ret z
-        push hl
-        ld e, a
-        ld b, 0
-        ld c, FN_CONOUT
-        call syscall
-        pop hl
-        inc hl
-        jr cl_puts
-
-cl_m0:
-        defm "client 0", 10, 0
-cl_m1:
-        defm "client 1", 10, 0
-cl_m2:
-        defm "client 2", 10, 0
-cl_m3:
-        defm "client 3", 10, 0
-cl_m4:
-        defm "client 4", 10, 0
-cl_m5:
-        defm "client 5", 10, 0
-cl_m6:
-        defm "client 6", 10, 0
+        ret
 
 sh_client_end:
 
 
 ; client_load. Copy the CCP and the BDOS stub into bank C.
-; The linked image holds both from 0xE000 through 0xEFFF. The stub
-; occupies 0xE91D through 0xEFFF. Page zero is planted after the copy.
+; The linked image holds both from the CCP head through the byte
+; below common. Page zero is planted after the copy.
 ; The task PC is the CCP warm entry, not the print client.
 ; The page-zero stores run in plant_page0, which is common. This
 ; routine stays in the bank window, so it must not map bank C and
@@ -1555,10 +1499,10 @@ client_load:
         ld (dma_dst_bbr), a
         xor a
         ld (dma_src_bbr), a
-        ld hl, 0xE000
+        ld hl, _cpm_ccp_head
         ld (dma_src), hl
         ld (dma_dst), hl
-        ld hl, 0x1000
+        ld hl, CA1_ORIGIN - _cpm_ccp_head
         ld (dma_len), hl
         call dma_span
         push de
@@ -1585,6 +1529,8 @@ client_exit:
         call reap_add
         call kill_clear_have
         ld hl, (pxCurrentTCB)
+        call port_clear_hl
+        ld hl, (pxCurrentTCB)
         push hl
         pop ix
         call detach_chains
@@ -1609,14 +1555,16 @@ cl_pc_tab:
         defw _cpm_ccp_head
         defw _cpm_ccp_head
 
+        IF PRODUCT
 cl_bbr_tab:
-        defb BBR_A
-        defb BBR_B
-        defb BBR_C
-        defb BBR_D
-        defb BBR_E
-        defb BBR_F
-        defb BBR_G
+        defb BBR_CL0
+        defb BBR_CL1
+        defb BBR_CL2
+        defb BBR_CL3
+        defb BBR_CL4
+        defb BBR_CL5
+        defb BBR_CL6
+        ENDIF
 
 cl_tcb_tab:
         defw TCB_A
@@ -1786,24 +1734,7 @@ sys_clear:
         add hl, de
         ld (hl), 0
         call client_tcb
-        push hl
-        ld de, (PORT_TASK0)
-        or a
-        sbc hl, de
-        jr nz, clear_not0
-        ld hl, 0
-        ld (PORT_TASK0), hl
-clear_not0:
-        pop hl
-        push hl
-        ld de, (PORT_TASK1)
-        or a
-        sbc hl, de
-        jr nz, clear_not1
-        ld hl, 0
-        ld (PORT_TASK1), hl
-clear_not1:
-        pop hl
+        call port_clear_hl
         push hl
         pop ix
         push hl
@@ -1827,6 +1758,435 @@ clear_done:
         jp return_a
 clear_none:
         ld a, 0xFF
+        jp return_a
+
+; sys_only_shell. Continue only when the caller is the monitor.
+; Call. None. Return. To the caller, or not at all. Clobber. AF, DE, HL.
+sys_only_shell:
+        ld hl, (pxCurrentTCB)
+        ld de, TCB_SHELL
+        or a
+        sbc hl, de
+        ret z
+        jp fail_svc
+
+; port_clear_hl. Remove HL from either port binding.
+; Call. HL holds the TCB. Shell bank mapped. Return. HL kept.
+; Clobber. AF, DE.
+port_clear_hl:
+        push hl
+        ld de, (PORT_TASK0)
+        or a
+        sbc hl, de
+        pop hl
+        jr nz, pch_1
+        push hl
+        ld de, 0
+        ld (PORT_TASK0), de
+        pop hl
+
+pch_1:
+        push hl
+        ld de, (PORT_TASK1)
+        or a
+        sbc hl, de
+        pop hl
+        ret nz
+        ld de, 0
+        ld (PORT_TASK1), de
+        ret
+
+; conin_gate. Product FN_CONIN. A caller that does not own svc_port
+; blocks off the receive chain. It does not take a ring byte.
+; FN_BIND readies that task. Call. Shell bank mapped. Return. Never.
+conin_gate:
+        call port_owned
+        jp z, sys_conin
+        jr gate_block
+
+; conout_gate. Product FN_CONOUT. Same ownership rule as conin_gate.
+; A refused caller does not queue the byte. Call. Shell bank mapped.
+; Return. Never.
+conout_gate:
+        call port_owned
+        jp z, sys_conout
+
+gate_block:
+        call mark_blocked
+        jp nu_decision
+
+; port_owned. Z when the current task owns svc_port.
+; A non-zero port is ASCI1, the same test sys_conin uses.
+; Call. Shell bank mapped. Return. Z when owned. Clobber. AF, DE, HL.
+port_owned:
+        ld a, (svc_port)
+        or a
+        jr nz, po_1
+        ld hl, (PORT_TASK0)
+        jr po_cmp
+
+po_1:
+        ld hl, (PORT_TASK1)
+
+po_cmp:
+        ld de, (pxCurrentTCB)
+        or a
+        sbc hl, de
+        ret
+
+; sys_bind. Attach one ASCI port to the shell or to a live client.
+; The shell keeps one port. A task keeps one port: the other word is
+; cleared when it names the same TCB. A blocked task that gains the
+; port and is not already on a console chain is made ready.
+; Call. Shell bank mapped. Return. A is 0, 1, or 0xFF.
+sys_bind:
+        call sys_only_shell
+        ld a, (svc_port)
+        cp 2
+        jp nc, bind_bad
+        ld a, (svc_arg)
+        cp 0xFF
+        jr z, bind_shell
+        cp CLIENT_N
+        jp nc, bind_bad
+        call client_held
+        jp z, bind_bad
+        call client_tcb
+        jr bind_set
+
+bind_shell:
+        ld hl, TCB_SHELL
+
+bind_set:
+        push hl
+        call bind_shell_ok
+        pop hl
+        jp nz, bind_keep
+        ld a, (svc_port)
+        or a
+        jr nz, bind_old1
+        ld de, (PORT_TASK0)
+        jr bind_old
+
+bind_old1:
+        ld de, (PORT_TASK1)
+
+bind_old:
+        ld a, d
+        or e
+        jr z, bind_store
+        push hl
+        or a
+        sbc hl, de
+        pop hl
+        jr z, bind_store
+        push hl
+        push de
+        pop hl
+        call port_wake_old
+        pop hl
+
+bind_store:
+        ld a, (svc_port)
+        or a
+        jr nz, bind_st1
+        ld (PORT_TASK0), hl
+        jr bind_one
+
+bind_st1:
+        ld (PORT_TASK1), hl
+
+bind_one:
+        push hl
+        ld a, (svc_port)
+        or a
+        jr z, bind_clr1
+        ld de, (PORT_TASK0)
+        or a
+        sbc hl, de
+        jr nz, bind_ok
+        ld hl, 0
+        ld (PORT_TASK0), hl
+        jr bind_lost
+
+bind_clr1:
+        ld de, (PORT_TASK1)
+        or a
+        sbc hl, de
+        jr nz, bind_ok
+        ld hl, 0
+        ld (PORT_TASK1), hl
+
+bind_lost:
+        pop hl
+        push hl
+        call port_wake_old
+        pop hl
+        jr bind_woke
+
+bind_ok:
+        pop hl
+
+bind_woke:
+        call port_wake_new
+        xor a
+        jp return_a
+
+bind_keep:
+        ld a, 1
+        jp return_a
+
+bind_bad:
+        ld a, 0xFF
+        jp return_a
+
+; bind_shell_ok. Z when this bind leaves the shell a port.
+; Call. HL is the new owner. svc_port is 0 or 1. Return. Z allow,
+; NZ refuse. HL kept. Clobber. AF, DE.
+bind_shell_ok:
+        push hl
+        ld de, TCB_SHELL
+        or a
+        sbc hl, de
+        pop hl
+        ret z
+        ld a, (svc_port)
+        or a
+        jr nz, bso_1
+        ld de, (PORT_TASK0)
+        push hl
+        ld hl, (PORT_TASK1)
+        jr bso_cmp
+
+bso_1:
+        ld de, (PORT_TASK1)
+        push hl
+        ld hl, (PORT_TASK0)
+
+bso_cmp:
+        push de
+        ld de, TCB_SHELL
+        or a
+        sbc hl, de
+        pop de
+        pop hl
+        ret z
+        push hl
+        ld hl, de
+        ld de, TCB_SHELL
+        or a
+        sbc hl, de
+        pop hl
+        ret nz
+        or 1
+        ret
+
+; port_wake_old. Wake a console waiter that lost its port.
+; A disk waiter is left blocked. Call. HL holds the old owner.
+; Return. Woken, or left as it was. Clobber. AF, BC, DE, HL, IX.
+port_wake_old:
+        call port_is_disk
+        ret z
+        push hl
+        ld de, TCB_STATE
+        add hl, de
+        ld a, (hl)
+        pop hl
+        cp STATE_BLOCKED
+        ret nz
+        push hl
+        pop ix
+        di
+        ld hl, cq0_head
+        call dc_chain
+        ld hl, cq1_head
+        call dc_chain
+        ld hl, wait_tx0
+        call dc_chain
+        ld hl, wait_tx1
+        call dc_chain
+        ei
+        push ix
+        pop hl
+        xor a
+        call set_result
+        push ix
+        pop hl
+        jp wake_ready
+
+; port_is_disk. Z when HL is the disk waiter or a queued disk caller.
+; Call. HL holds the TCB. Return. Z if so. HL kept. Clobber. AF, BC, DE.
+port_is_disk:
+        push hl
+        ld de, (disk_waiter)
+        or a
+        sbc hl, de
+        pop hl
+        ret z
+        push hl
+        ld de, q_waiters
+        ld b, Q_SLOTS
+
+pid_lp:
+        ld a, (de)
+        cp l
+        jr nz, pid_next
+        inc de
+        ld a, (de)
+        dec de
+        cp h
+        jr z, pid_yes
+
+pid_next:
+        inc de
+        inc de
+        djnz pid_lp
+        pop hl
+        or 1
+        ret
+
+pid_yes:
+        pop hl
+        xor a
+        ret
+
+; port_wake_new. Ready a task that just gained a port.
+; A disk waiter stays blocked. A task already on a console chain
+; stays there for wake_consoles or wake_tx. Any other blocked task
+; resumes with A = 0. FN_PWAIT ignores that byte and looks up the
+; port again. A raw FN_CONIN that blocked in conin_gate returns
+; that 0 once. Call. HL holds the new owner. Shell bank mapped.
+; Return. Woken, or left as it was. Clobber. AF, BC, DE, HL, IX.
+port_wake_new:
+        call port_is_disk
+        ret z
+        push hl
+        ld de, TCB_STATE
+        add hl, de
+        ld a, (hl)
+        pop hl
+        cp STATE_BLOCKED
+        ret nz
+        push hl
+        pop ix
+        di
+        ld hl, cq0_head
+        call wq_find_ix
+        jr nz, pwn_stay
+        ld hl, cq1_head
+        call wq_find_ix
+        jr nz, pwn_stay
+        ld hl, wait_tx0
+        call wq_find_ix
+        jr nz, pwn_stay
+        ld hl, wait_tx1
+        call wq_find_ix
+        jr nz, pwn_stay
+        push ix
+        pop hl
+        xor a
+        call set_result
+        push ix
+        pop hl
+        call wake_ready
+        ei
+        ret
+
+pwn_stay:
+        ei
+        ret
+
+; sys_dlock. Take the card for the shell. A nested call only counts.
+; Call. Shell bank mapped. Return. A is 0, or the shell stays blocked
+; until the disk thread grants the hold.
+sys_dlock:
+        call sys_only_shell
+        ld a, (disk_hold)
+        or a
+        jr z, dl_first
+        inc a
+        ld (disk_hold), a
+        xor a
+        jp return_a
+
+dl_first:
+        ld hl, (disk_waiter)
+        ld a, h
+        or l
+        jr nz, dl_wait
+        ld a, (q_count)
+        or a
+        jr nz, dl_wait
+        ld a, (TCB_DISK + TCB_STATE)
+        cp STATE_BLOCKED
+        jr nz, dl_wait
+        ld a, 1
+        ld (disk_hold), a
+        xor a
+        jp return_a
+
+dl_wait:
+        ld a, 1
+        ld (disk_want), a
+        ld a, (TCB_DISK + TCB_STATE)
+        cp STATE_BLOCKED
+        jr nz, dl_block
+        xor a
+        ld hl, TCB_DISK
+        call set_result
+        ld hl, TCB_DISK
+        call wake_ready
+
+dl_block:
+        call mark_blocked
+        jp nu_decision
+
+; sys_dunlock. Drop one shell card hold. The last drop wakes the disk
+; thread. Call. Shell bank mapped. Return. A is 0.
+sys_dunlock:
+        call sys_only_shell
+        ld a, (disk_hold)
+        or a
+        jp z, return_a
+        dec a
+        ld (disk_hold), a
+        or a
+        jr z, du_wake
+        xor a
+        jp return_a
+
+du_wake:
+        ld a, (TCB_DISK + TCB_STATE)
+        cp STATE_BLOCKED
+        jr nz, du_done
+        xor a
+        ld hl, TCB_DISK
+        call set_result
+        ld hl, TCB_DISK
+        call wake_ready
+
+du_done:
+        xor a
+        jp return_a
+
+; sys_pwait. Block until the caller owns a port. A task that already
+; owns one returns at once. Call. Shell bank mapped. Return. A is 0.
+sys_pwait:
+        ld hl, (pxCurrentTCB)
+        ld de, (PORT_TASK0)
+        or a
+        sbc hl, de
+        jr z, pw_have
+        ld hl, (pxCurrentTCB)
+        ld de, (PORT_TASK1)
+        or a
+        sbc hl, de
+        jr z, pw_have
+        call mark_blocked
+        jp nu_decision
+
+pw_have:
+        xor a
         jp return_a
 
         ELSE

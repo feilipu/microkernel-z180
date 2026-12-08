@@ -133,17 +133,16 @@ rc=$?
 set -e
 echo "ticks_exit=$rc" >>"$PROOF/model-ticks.err"
 
-python3 - "$BIN" "$MAP" "$REPO/src/boot/smoke.asm" \
+python3 - "$BIN" "$MAP" \
     "$PROOF/model-banner.txt" "$PROOF/native-banner.txt" \
     "$PROOF/model-proof.txt" "$PROOF/native-proof.txt" \
     "$PROOF/model-ticks.err" "$PROOF/native-ticks.err" << 'PY'
 import pathlib, re, sys
 
-(bin_path, map_path, smoke_path, model_banner_path, native_banner_path,
+(bin_path, map_path, model_banner_path, native_banner_path,
  model_proof_path, native_proof_path, model_err_path, native_err_path) = map(pathlib.Path, sys.argv[1:])
 
 blob = bin_path.read_bytes()
-smoke = smoke_path.read_text()
 model_banner = model_banner_path.read_text(errors="replace")
 native_banner = native_banner_path.read_text(errors="replace")
 model_err = model_err_path.read_text(errors="replace")
@@ -307,11 +306,6 @@ need(blob.count(bytes([0x3E, 0xF0, 0xED, 0x39, 0xFA])) == 1, "CBAR write is not 
 need(bytes([0x3E, 0xE0, 0xED, 0x39, 0xFA]) not in blob, "CBAR 0xE0 is present")
 need(blob[0:3] == bytes([0x3E, 0xC0, 0xC3]), "page-zero entry is not ld a,0xC0 / jp")
 need(b"Z88DK" in blob[:0x30], "page-zero signature missing")
-
-# The smoke image keeps the reset BBR. It never loads the system-bank value.
-need("out0 (BBR), a" in smoke, "smoke image has no BBR write")
-need("ld a, 0x80" not in smoke, "smoke image loads BBR 0x80")
-need("BBR stays 0x00" in smoke, "smoke image dropped the N2 comment")
 
 model = parse_proof(model_proof)
 native = parse_proof(native_proof)

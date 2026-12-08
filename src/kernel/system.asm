@@ -30,8 +30,10 @@
 ;   0x0200-0x03FF   ready lists, TCBs, and queue lists, system bank only
 ;   0x0400-CCP      mini-FAT, the disk ROM, the disk thread, tasks
 ;   CCP-0xF000      per-bank BDOS stub
-;   0xC000-0xC37F   ASCI ring bytes in the system bank
+;   0xC000-0xEFFF   shell and client RAM. Product rings are not here.
 ;   0xF000-0xFFFF   nucleus, kernel stack, vectors. Counts stay here.
+;   0xFB00-0xFE7F   product ASCI rings. Common, so a client bank stays mapped.
+;   0xFF00-0xFF32   product BIOS jump table. WBOOT is 0xFF03.
 
         INCLUDE "host.inc"
         INCLUDE "z180.inc"
@@ -78,8 +80,7 @@ start:
 ; remaining count, HL the address, CBR select in A. Return. Copied.
 ; Clobber. AF, BC, DE, HL.
 copy_ca1:
-        ld a, (hl)
-        ld e, a
+        ld e, (hl)
         ld a, 0xF0
         out0 (CBR), a
         ld a, e
@@ -190,6 +191,12 @@ SHELL_WAIT:
         defs 1
 CLIENT_HAVE:
         defs 7
+; disk_hold counts shell card owners. disk_want is 1 while the shell
+; is blocked until the disk thread grants that hold.
+disk_hold:
+        defs 1
+disk_want:
+        defs 1
 ; $ here is the offset from KDATA, not the absolute address.
         defs (CODE_ORIGIN - KDATA) - $
         ELSE
@@ -252,27 +259,48 @@ bank_code_end:
 
         INCLUDE "bdos.asm"
 
-        ; Ring bytes live in the system bank. Each buffer stays aligned
-        ; to its size: the driver rebuilds the low address with
-        ; (ptr & (size-1)) | base. The four count bytes stay in common,
-        ; inside the generated driver, so a client can read them.
+        ; Each buffer stays aligned to its size. The driver rebuilds the
+        ; low address with (ptr & (size-1)) | base. The count bytes stay
+        ; in the generated driver. Product rings sit in common RAM, so
+        ; an ASCI interrupt does not switch BBR and does not write a
+        ; client bank. The proof image keeps the rings at 0xC000.
+        IF PRODUCT
+        SECTION data_asci0_rx
+        ORG 0xFB00
+        ELSE
         SECTION data_asci0_rx
         ORG 0xC000
+        ENDIF
 
 asci0RxBuffer:  defs 0x100, 0
 
+        IF PRODUCT
+        SECTION data_asci0_tx
+        ORG 0xFC00
+        ELSE
         SECTION data_asci0_tx
         ORG 0xC100
+        ENDIF
 
 asci0TxBuffer:  defs 0x080, 0
 
+        IF PRODUCT
+        SECTION data_asci1_rx
+        ORG 0xFD00
+        ELSE
         SECTION data_asci1_rx
         ORG 0xC200
+        ENDIF
 
 asci1RxBuffer:  defs 0x100, 0
 
+        IF PRODUCT
+        SECTION data_asci1_tx
+        ORG 0xFE00
+        ELSE
         SECTION data_asci1_tx
         ORG 0xC300
+        ENDIF
 
 asci1TxBuffer:  defs 0x080, 0
 
@@ -316,10 +344,7 @@ install_ei:
         call install_bank
         ld a, BBR_SYSTEM
         out0 (BBR), a
-        ; plant_page0 does not run for this bank. The reset stub left
-        ; 0x0066 as zero. retn is ED 45, stored little-endian.
-        ld hl, 0x45ED
-        ld (0x0066), hl
+        ; NMI is not handled. 0x0066 stays inside the zeroed FCB.
         call asm_asci0_init
         call asm_asci1_init
         ; Shipped asm_asci1_init programs 9600. The board rate is 115200.
@@ -336,21 +361,26 @@ install_ei:
         call spawn_prove
         ELSE
         ; Copy the bank window into the shell bank, then start the
-        ; ports. The copy includes the disk code. ASCI init follows
-        ; so the ring bytes are not overwritten.
+        ; ports. The copy stops at 0xF000. The rings are above that.
         ei
         ld a, BBR_SHELL
         call install_bank
+        di
         ld a, BBR_SHELL
         out0 (BBR), a
+        ; install_bank has copied sector 0 onto this bank. KDATA is
+        ; those ROM bytes. wait_tx0 is then a waiter. wake_tx would
+        ; send that byte before the banner. Clear the block before
+        ; the transmitter starts.
+        ld hl, KDATA
+        ld de, KDATA+1
+        ld bc, CODE_ORIGIN - KDATA - 1
+        ld (hl), 0
+        ldir
         call asm_asci0_init
         call asm_asci1_init
         ld a, 0x01
         out0 (CNTLB1), a
-        di
-        xor a
-        out0 (BBR), a
-        call shell_nmi
         ENDIF
         di
 
@@ -367,6 +397,14 @@ install_ei:
         IF PRODUCT
         ld a, BBR_SHELL
         out0 (BBR), a
+; Shell page zero. The disk thread and idle share this bank.
+; ITC bit 7 kills the current task. JP 0 while the shell is current
+; drops the card hold, reloads the shell stack, and restarts the
+; command loop. JP 0 in the disk thread or idle kills that task.
+        ld a, 0xC3
+        ld (0x0000), a
+        ld hl, shell_trap
+        ld (0x0001), hl
         ENDIF
         ld sp, STACK_TOP
 
@@ -447,33 +485,31 @@ install_bank:
         SECTION code_common
 
 ; A = bank. RST slots return through rst_land. The default FCB is
-; 36 bytes at 0x005C, which overlaps the Z180 NMI vector at 0x0066,
-; so the NMI epilogue is written after the FCB is zeroed. The bytes
-; are retn (ED 45). RETN copies IFF2 to IFF1 (UM0050).
+; 36 bytes at 0x005C. Address 0x0066 is inside that block.
+; NMI is not handled. The image does not write there.
 ; The default DMA buffer begins at 0x0080.
 ; plant_page0. Plant a CP/M page zero. Writes the warm jump and the BDOS
-; jump, the RST slots, the zeroed default FCB, the NMI epilogue after
-; the FCB, and the default DMA byte into the mapped bank. The product
-; warm jump is the CCP head and 0x0035 holds the CCP stack. Other
-; images warm-boot through bios_wboot. The caller's BBR is restored
-; before the return.
+; jump, the RST slots, the zeroed default FCB, and the default DMA byte
+; into the mapped bank. The product warm jump is the common BIOS entry
+; at base+3, so a caller can replace the low byte and land on a slot.
+; Address 0x0035 holds the CCP stack. Other images warm-boot through
+; bios_wboot. The caller's BBR is restored before the return.
 ; Call. A holds the bank BBR. Return. Planted. Clobber. AF, BC, DE, HL.
 plant_page0:
         ld b, a
         in0 a, (BBR)
         push af
-        ld a, b
-        out0 (BBR), a
+        out0 (BBR), b
         ld a, 0xC3
         ld (0x0000), a
         IF PRODUCT
-        ld hl, _cpm_ccp_head
+        ld hl, cpm_bios_wboot
         ELSE
         ld hl, bios_wboot
         ENDIF
         ld (0x0001), hl
         IF PRODUCT
-        ld hl, 0xE900
+        ld hl, _cpm_ccp_data_tail
         ld (0x0035), hl
         ENDIF
         xor a
@@ -503,8 +539,6 @@ plant_rst:
 plant_fcb:
         ld (hl+), a
         djnz plant_fcb
-        ld hl, 0x45ED
-        ld (0x0066), hl
         xor a
         ld (0x0080), a
         pop af
@@ -598,41 +632,39 @@ idle_ei:
         jr idle_task
 
 ; Programmed from dma_src_bbr, dma_dst_bbr, dma_src, dma_dst, dma_len.
-; Bank nibble is BBR >> 4. DMODE is 0, cycle-steal.
+; A logical address at or above 0xF000 is common: CBR is 0xF0, so the
+; bank byte is 0x0F. A lower address uses BBR >> 4. Product BBR values
+; have a zero low nibble, so that shift is the physical page.
+; A count of 0 would be a Z180 transfer of 65536 bytes. It copies nothing.
+; DMODE is 0, cycle-steal.
 ; dma_span. Cycle-steal DMA copy. Programs channel 0 from the dma_*
-; variables and polls DSTAT to completion. Bank nibble is BBR >> 4;
-; DMODE is 0, cycle-steal. Call. dma_src/dst/len programmed. Return.
-; Copied. Clobber. AF, HL.
+; variables and polls DSTAT to completion. Call. dma_src/dst/len
+; programmed. Return. Copied, or nothing when the count is 0.
+; Clobber. AF, BC, HL.
 dma_span:
-        ld a, (dma_src_bbr)
-        rrca
-        rrca
-        rrca
-        rrca
-        and 0x0F
-        out0 (SAR0B), a
-        ld hl, (dma_src)
-        ld a, h
-        out0 (SAR0H), a
-        ld a, l
-        out0 (SAR0L), a
-        ld a, (dma_dst_bbr)
-        rrca
-        rrca
-        rrca
-        rrca
-        and 0x0F
-        out0 (DAR0B), a
-        ld hl, (dma_dst)
-        ld a, h
-        out0 (DAR0H), a
-        ld a, l
-        out0 (DAR0L), a
         ld hl, (dma_len)
         ld a, h
-        out0 (BCR0H), a
-        ld a, l
-        out0 (BCR0L), a
+        or l
+        ret z
+        ld a, (dma_src_bbr)
+        ld c, a
+        ld hl, (dma_src)
+        call dma_nibble
+        out0 (SAR0B), a
+        ld hl, (dma_src)
+        out0 (SAR0H), h
+        out0 (SAR0L), l
+        ld a, (dma_dst_bbr)
+        ld c, a
+        ld hl, (dma_dst)
+        call dma_nibble
+        out0 (DAR0B), a
+        ld hl, (dma_dst)
+        out0 (DAR0H), h
+        out0 (DAR0L), l
+        ld hl, (dma_len)
+        out0 (BCR0H), h
+        out0 (BCR0L), l
         xor a
         out0 (DMODE), a
         ld a, DSTAT_DE0
@@ -644,24 +676,32 @@ dma_wait:
         jr nz, dma_wait
         ret
 
+; dma_nibble. Physical bank byte for one logical pointer. C is the BBR.
+; HL is the logical address. An address at or above 0xF000 is common.
+; Call. C and HL set. Return. A holds the DMA bank byte. Clobber. AF.
+dma_nibble:
+        ld a, h
+        cp 0xF0
+        jr c, dn_bbr
+        ld a, 0x0F
+        ret
+
+dn_bbr:
+        ld a, c
+        rrca
+        rrca
+        rrca
+        rrca
+        and 0x0F
+        ret
+
         SECTION code_common
 
         IF PRODUCT
 
-; shell_nmi. Plant retn at 0x0066 in the shell bank. Call. BBR is 0.
-; Return. BBR is 0. Clobber. AF, HL.
-shell_nmi:
-        ld a, BBR_SHELL
-        out0 (BBR), a
-        ld hl, 0x45ED
-        ld (0x0066), hl
-        xor a
-        out0 (BBR), a
-        ret
-
 ; __Exit. CCP exit command. EXIT has cleared CBR, so this entry
 ; runs from the ROM copy of common until CBR is restored. The shell
-; is blocked in FN_RELEASE. Call. JP from the CCP. Return. Never.
+; stays in its command loop. Call. JP from the CCP. Return. Never.
 PUBLIC __Exit
 __Exit:
         di
@@ -672,12 +712,16 @@ __Exit:
         ld sp, STACK_TOP
         jp client_exit
 
-; flash_enter. Enter the boot ROM burner. Call. From common.
-; Return. Never.
+; flash_enter. Leave the kernel for the ROM burner at 0x0003.
+; Interrupts off. BBR is 0. CBR stays the common window so this
+; jump still fetches from RAM. burn_enter builds its own RAM image.
+; A finished program cold-boots through fl_reset. Call. Return. Never.
 flash_enter:
         di
         xor a
         out0 (BBR), a
+        ld a, 0xF0
+        out0 (CBR), a
         jp 0x0003
         ENDIF
 
@@ -745,12 +789,235 @@ tick_count:
         defw 0
         ENDIF
 
+        IF PRODUCT
+; cpm_bios_wboot_body. Product warm boot. Rebuilds C as (user << 4) | drive
+; from the client disk context, then enters the CCP. COMMAND applies that
+; C after it resets the drive. Call. JP 0 or BIOS WBOOT. Return. Never.
+; Clobber. AF, BC.
+cpm_bios_wboot_body:
+        in0 a, (ITC)
+        bit 7, a
+        jr nz, cpm_trap_kill
+        ld a, (bdos_user)
+        and 0x0F
+        add a, a
+        add a, a
+        add a, a
+        add a, a
+        ld c, a
+        ld a, (bdos_drive)
+        and 0x0F
+        or c
+        ld c, a
+        jp _cpm_ccp_head
+
+; cpm_trap_kill. Illegal opcode. ITC bit 7 is set. Clear it and stop
+; only this task. A warm boot leaves the bit clear and does not come here.
+; Call. TRAP through page zero. Return. Never.
+cpm_trap_kill:
+        di
+        in0 a, (ITC)
+        and 0x7F
+        out0 (ITC), a
+        ld c, FN_KILL
+        jp syscall
+
+; cpm_bios_const_body. BIOS CONST. No port returns 00. A port asks
+; FN_CONST. An empty ring yields and then returns 00. A waiting byte
+; returns FF. Call. BIOS CONST. Return. A holds the status.
+; Clobber. AF, BC, HL.
+cpm_bios_const_body:
+        call cpm_bios_port
+        ld a, b
+        inc a
+        jr z, cpm_bios_none
+        ld c, FN_CONST
+        jp syscall
+
+cpm_bios_none:
+        xor a
+        ret
+
+; cpm_bios_conin_body. BIOS CONIN. Waits until this task owns a port,
+; then reads that port. A port change means the returned byte was
+; not taken from the ring. The wait runs again on the new port.
+; D holds the function across that wait. Call. BIOS CONIN.
+; Return. A holds the byte. Clobber. AF, BC, D, HL.
+cpm_bios_conin_body:
+        ld c, FN_CONIN
+        ld d, c
+
+; cpm_io_loop. One console syscall. NZ retries after a port change.
+; Call. C and D hold FN_CONIN or FN_CONOUT. E holds the output byte.
+; Return. A holds the byte. E is kept. Clobber. AF, BC, HL.
+cpm_io_loop:
+        call cpm_io_wait
+        call cpm_io_call
+        jr nz, cpm_io_loop
+        ret
+
+; cpm_bios_conout_body. BIOS CONOUT. The character arrives in C.
+; D holds the function across the wait. Call. C holds the byte.
+; Return. Sent. Clobber. AF, BC, D, HL.
+cpm_bios_conout_body:
+        ld e, c
+        ld c, FN_CONOUT
+        ld d, c
+        jr cpm_io_loop
+
+; cpm_io_wait. Block until this task owns a port. The wait syscall
+; overwrites C. D still holds the function. Call. D holds the function.
+; Return. B holds 0 or 1. DE is kept. Clobber. AF, BC, HL.
+cpm_io_wait:
+        call cpm_bios_port
+        ld a, b
+        inc a
+        ret nz
+        ld c, FN_PWAIT
+        call syscall
+        jr cpm_io_wait
+
+; cpm_io_call. One console syscall, then compare the port. E is kept.
+; D holds the function: the wait path overwrites C, and the port
+; lookup uses C for the caller's bank. A completed CONIN has already
+; taken the byte. A completed CONOUT has already queued it. Those
+; returns keep the same port, because the shell cannot bind until
+; this task blocks. A return after the task lost the port has A = 0:
+; the byte was not taken and the CONOUT was not queued. NZ makes the
+; caller use the port it owns now. Call. B holds the port, D the
+; function, E the byte. Return. Z when the task still owns that port.
+; A holds the syscall byte. E is kept. Clobber. AF, BC, HL.
+cpm_io_call:
+        ld c, d
+        call syscall
+        ld l, a
+        ld h, b
+        push hl
+        call cpm_bios_port
+        pop hl
+        ld a, h
+        cp b
+        ld a, l
+        ret
+
+; cpm_bios_port. Port bound to the current task. PORT_TASK0 and
+; PORT_TASK1 are adjacent words in the shell bank. B is 0, 1, or
+; 0xFF when neither word names this task. The caller's BBR is held
+; in C across that map. A stack slot would be read back from the
+; shell bank. Call. Any console call. Return. B holds the port.
+; DE is kept. Clobber. AF, C, HL.
+cpm_bios_port:
+        push de
+; The binding words are in the shell bank. An interrupt must not
+; save that temporary BBR into the caller's TCB.
+        ld a, i
+        push af
+        di
+        in0 c, (BBR)
+        ld a, BBR_SHELL
+        out0 (BBR), a
+        ld b, 0
+        ld hl, PORT_TASK0
+
+cbp_lp:
+        ld e, (hl)
+        inc hl
+        ld d, (hl)
+        inc hl
+        push hl
+        ld hl, (pxCurrentTCB)
+        or a
+        sbc hl, de
+        pop hl
+        jr z, cbp_out
+        inc b
+        bit 0, b
+        jr nz, cbp_lp
+        ld b, 0xFF
+
+cbp_out:
+        out0 (BBR), c
+        pop af
+        pop de
+        jp po, cbp_iff
+        ei
+
+cbp_iff:
+        ret
+
+; cpm_bios_err. Unimplemented BIOS entry. Disk I/O stays on BDOS.
+; Call. Any other BIOS slot. Return. A holds 1. Clobber. AF.
+cpm_bios_err:
+        ld a, 1
+        ret
+        ENDIF
+
 common_code_end:
         IF PRODUCT
-        SECTION code_flash
-        ORG 0xFB00
-        INCLUDE "flashstream.asm"
+        IF common_code_end > 0xFB00
+        ERROR "common code overlaps the serial rings"
         ENDIF
+        ENDIF
+
+        IF PRODUCT
+; The second slot is WBOOT. (0001) points here, so the low byte is 0x03.
+; A BIOS caller replaces that low byte and jumps. Do not insert bytes
+; above cpm_bios_wboot.
+        SECTION code_bios
+        ORG 0xFF00
+
+cpm_bios_base:
+        jp cpm_bios_wboot_body
+
+cpm_bios_wboot:
+        jp cpm_bios_wboot_body
+
+cpm_bios_const:
+        jp cpm_bios_const_body
+
+cpm_bios_conin:
+        jp cpm_bios_conin_body
+
+cpm_bios_conout:
+        jp cpm_bios_conout_body
+
+cpm_bios_list:
+        jp cpm_bios_err
+
+cpm_bios_punch:
+        jp cpm_bios_err
+
+cpm_bios_reader:
+        jp cpm_bios_err
+
+cpm_bios_home:
+        jp cpm_bios_err
+
+cpm_bios_seldsk:
+        jp cpm_bios_err
+
+cpm_bios_settrk:
+        jp cpm_bios_err
+
+cpm_bios_setsec:
+        jp cpm_bios_err
+
+cpm_bios_setdma:
+        jp cpm_bios_err
+
+cpm_bios_read:
+        jp cpm_bios_err
+
+cpm_bios_write:
+        jp cpm_bios_err
+
+cpm_bios_listst:
+        jp cpm_bios_err
+
+cpm_bios_sectran:
+        jp cpm_bios_err
+        ENDIF
+
         SECTION data_canary
         ORG KERNEL_CANARY
 

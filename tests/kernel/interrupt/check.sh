@@ -180,14 +180,14 @@ k_hi = at("require_k_enable")
 if k_lo is not None and k_hi is not None and k_hi > k_lo:
     body = blob[k_lo:k_hi]
     sites = []
-    start = 0
-    pat = bytes([0xED, 0x39, 0xF9])
-    while True:
-        i = body.find(pat, start)
-        if i < 0:
-            break
-        sites.append(k_lo + i)
-        start = i + 1
+    for pat in (bytes([0xED, 0x39, 0xF9]), bytes([0xED, 0x09, 0xF9])):
+        start = 0
+        while True:
+            i = body.find(pat, start)
+            if i < 0:
+                break
+            sites.append(k_lo + i)
+            start = i + 1
     need(len(sites) == 0, "kernel-mode BBR writes " + " ".join(f"{s:#06x}" for s in sites))
 
 e_lo = at("entry_start")
@@ -195,20 +195,21 @@ e_hi = at("entry_end")
 if e_lo is not None and e_hi is not None and e_hi > e_lo:
     body = blob[e_lo:e_hi]
     sites = []
-    start = 0
-    pat = bytes([0xED, 0x39, 0xF9])
-    while True:
-        i = body.find(pat, start)
-        if i < 0:
-            break
-        sites.append(e_lo + i)
-        start = i + 1
+    for pat in (bytes([0xED, 0x39, 0xF9]), bytes([0xED, 0x09, 0xF9])):
+        start = 0
+        while True:
+            i = body.find(pat, start)
+            if i < 0:
+                break
+            sites.append(e_lo + i)
+            start = i + 1
+    sites.sort()
     need(len(sites) == 2, f"entry BBR writes {len(sites)}: " +
          " ".join(f"{s:#06x}" for s in sites))
 
 for name, pat in (
     ("task_bbr_system", bytes([0x3E, 0x80, 0xED, 0x39, 0xF9])),
-    ("task_bbr_task", bytes([0x79, 0xED, 0x39, 0xF9, 0xF9])),
+    ("task_bbr_task", bytes([0xED, 0x09, 0xF9, 0xF9])),
 ):
     addr = at(name)
     if addr is not None:

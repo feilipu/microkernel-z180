@@ -20,7 +20,9 @@
 ; OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 ; SOFTWARE.
 ;
-; BANK_0 disk thread. The only caller of mini-FAT.
+; BANK_0 disk thread. The only CP/M caller of mini-FAT.
+; The shell calls its own FAT code only while disk_hold is set.
+; This thread does not start a request during that hold.
 ;
 ; A CP/M instance is launched with any set of A: through P: drive
 ; directories, sourced from any host subdirectory, into any bank. Each
@@ -34,12 +36,13 @@
 ;
 ; The operational rule is one writer per file until an MP/M lock layer exists.
 ; This thread runs one request at a time and does not take record locks.
-; The cross-bank open-file record below keeps that rule: function 15
-; open and function 20 read do not claim, so a second bank may read a
-; file another bank is writing, while functions 21, 22, and 34 take a
-; write claim and a second writer is refused. Function 23 moves the
-; claim from the old name to the new one. Function 30 mutates a
-; directory entry, so it is refused while another bank holds the name.
+; The proof still lets function 15 open and function 20 read while another
+; bank holds the write claim. The product refuses those two when another
+; bank holds the name. Functions 21, 22, and 34 take a write claim and a
+; second writer is refused. A read does not take a claim, so a write can
+; still start during a read. Function 23 moves the claim from the old name
+; to the new one. Function 30 mutates a directory entry, so it is refused
+; while another bank holds the name.
 ;
 ; disk_ctx is the per-task DMA, user, drive, search, and open file.
 ; The copy uses DMA. It does not include the BDOS stack.
@@ -73,7 +76,8 @@ rom_go:
 ; disk_thread. Disk server thread. Mounts the volume, records the drive
 ; letters, then loops: accept one caller, pull its context, install its
 ; bank's drive row, run the ROM, push the context back, and report
-; FN_DONE. Priority 2, the only caller of mini-FAT. Call. Framed once
+; FN_DONE. Priority 2. The only caller of the BDOS mini-FAT.
+; The product shell uses fatfile.asm under FN_DLOCK. Call. Framed once
 ; at boot. Return. Never returns.
 disk_thread:
         call disk_clear
@@ -132,10 +136,24 @@ disk_ready:
         jr z, ow_attr
         cp 34
         jr z, ow_claim
+        IF PRODUCT
+        cp 15
+        jr z, ow_read
+        cp 20
+        jr z, ow_read
+        ENDIF
 ; Every other staged function here is read-only or register-only:
-; 13, 14, 15, 17, 18, 20, 24, 33, 35, 36. A new mutating function must
-; join the guard list above, not fall through to disk_dispatch.
+; 13, 14, 17, 18, 24, 27, 33, 35, 36. The proof also falls through
+; for 15 and 20. A new mutating function must join the guard list
+; above, not fall through to disk_dispatch.
         jr disk_dispatch
+
+        IF PRODUCT
+ow_read:
+        call ow_other
+        jr nz, ow_deny
+        jr disk_dispatch
+        ENDIF
 
 ow_close:
         call ow_release
@@ -231,12 +249,48 @@ disk_reg_bad:
         ret
 
 ; disk_rom. ROM call. Runs rom_go for the staged function and stores HL
-; in status. Call. C holds the function. Return. Status stored.
+; in status. Product function 27 returns the client bitmap address,
+; not the shell window. Call. C holds the function. Return. Status stored.
 ; Clobber. AF, BC, DE, HL.
 disk_rom:
         call rom_go
+        IF PRODUCT
+        ld a, (fn_save)
+        cp 27
+        jr nz, disk_rom_store
+        call vec_ship
+        ENDIF
+
+disk_rom_store:
         ld (status), hl
         ret
+
+        IF PRODUCT
+; 512 bytes under the CCP. DSM 4095 needs that many allocation bits.
+; A COM that stores its own data here loses it on function 27.
+defc CPM_ALV            = 0xDE00
+
+; vec_ship. Copy the shell allocation bitmap into the client bank.
+; Call. fn_save is 27. HL holds the shell window. Return. HL holds
+; CPM_ALV. Clobber. AF, HL.
+vec_ship:
+        ld hl, (disk_waiter)
+        inc hl
+        inc hl
+        ld a, (hl)
+        ld (dma_dst_bbr), a
+        ld a, BBR_SHELL
+        ld (dma_src_bbr), a
+        ld hl, fatwin
+        ld (dma_src), hl
+        ld hl, CPM_ALV
+        ld (dma_dst), hl
+        ld hl, 512
+        ld (dma_len), hl
+        call dma_span
+        ld hl, CPM_ALV
+        ret
+        ENDIF
 
 ; disk_mount_bad. Mount failed. Stash the minifat code from L (1 sector
 ; error, 3 not ready, 13 no filesystem per the mini-fat.md error contract;
@@ -369,25 +423,32 @@ disk_letter_bad:
         jp nu_fail
 
 ; ctx_pull. Pull the waiter context. DMA-copies disk_ctx from the user
-; bank into the system bank at the same logical address.
+; bank into the shell bank at the same logical address.
 ; Call. disk_waiter holds the TCB. Return. Pulled. Clobber. AF, BC, HL.
 ctx_pull:
         ld hl, (disk_waiter)
         inc hl
         inc hl
         ld a, (hl)
+        IF PRODUCT
+        ld c, BBR_SHELL
+        ELSE
         ld c, BBR_SYSTEM
+        ENDIF
         jr ctx_dma
 
 ; ctx_push. Push the waiter context back. DMA-copies disk_ctx from the
-; system bank to the user bank. Return. Pushed. Clobber. AF, BC, HL.
+; shell bank to the user bank. Return. Pushed. Clobber. AF, BC, HL.
 ctx_push:
         ld hl, (disk_waiter)
         inc hl
         inc hl
-        ld a, (hl)
-        ld c, a
+        ld c, (hl)
+        IF PRODUCT
+        ld a, BBR_SHELL
+        ELSE
         ld a, BBR_SYSTEM
+        ENDIF
 
 ; ctx_dma. Context DMA. Copies disk_ctx between banks at the same logical
 ; address. Call. A holds the source BBR, C the destination BBR.
@@ -410,16 +471,32 @@ ctx_dma:
 ; A zero cluster is an unmounted letter. Sharing is two banks naming
 ; the same cluster. Isolation is two banks naming different ones.
 ; The operational rule is one writer per file until an MP/M lock layer exists.
-; drives_install. Install the caller's drive row. Copies the 16
-; letter-clusters of the calling bank's drive_map row into
-; _cpm_dir_sclust. A bank with no row is refused so it cannot inherit
-; the previous caller's map. Call. disk_waiter holds the TCB.
-; Return. Z installed, NZ no row. Clobber. AF, BC, DE, HL.
+; drives_install. Install the caller's drive row.
+; The product copies the 16 shell clusters for that client bank.
+; The proof widens the 8-bit drive_map row. A bank with no row is
+; refused, so it cannot inherit the previous caller's map.
+; Call. disk_waiter holds the TCB. Return. Z installed, NZ no row.
+; Clobber. AF, BC, DE, HL.
 drives_install:
         ld hl, (disk_waiter)
         inc hl
         inc hl
         ld a, (hl)
+        IF PRODUCT
+        call bank_client
+        jr nc, di_no_row
+        inc a
+        ld h, a
+        ld l, 64
+        mlt hl
+        ld de, drv_tab
+        add hl, de
+        ld de, _cpm_dir_sclust
+        ld bc, 64
+        ldir
+        xor a
+        ret
+        ELSE
         call bank_index
         jr nc, di_no_row
         add a, a
@@ -443,10 +520,36 @@ di_lp:
         djnz di_lp
         xor a
         ret
+        ENDIF
 
 di_no_row:
         or 1
         ret
+
+        IF PRODUCT
+; bank_client. Client index. BBR_CL0 is 0. The shell bank is refused.
+; Call. A holds the BBR. Return. Carry and A = 0..6, or carry clear.
+; Clobber. AF, BC.
+bank_client:
+        ld b, a
+        and 0x0F
+        jr nz, bk_no
+        ld a, b
+        sub BBR_CL0
+        jr c, bk_no
+        srl a
+        srl a
+        srl a
+        srl a
+        cp CLIENT_N
+        jr nc, bk_no
+        scf
+        ret
+
+bk_no:
+        or a
+        ret
+        ENDIF
 
 ; A = BBR. Carry set and A = 0..3 when it is a launched bank.
 ; bank_index. Map a bank BBR to its drive_map row. Bank A is row 0,
@@ -476,8 +579,8 @@ bi_no:
 
         IF PRODUCT
 ; disk_ensure. Mount on the first request. A missing card records the
-; failure and returns NZ. A letter fixture that does not match still
-; stops with 'L'. Call. Disk thread. Return. Z mounted, NZ failed.
+; failure and returns NZ. Letter clusters come from the shell drive
+; row. Call. Disk thread. Return. Z mounted, NZ failed.
 ; Clobber. AF, BC, DE, HL.
 disk_ensure:
         ld a, (disk_mounted)
@@ -490,7 +593,6 @@ disk_ensure:
         ld a, (_cpm_fat_vol)
         or a
         jr z, de_bad
-        call disk_letters
         ld a, 1
         ld (disk_mounted), a
         xor a
@@ -502,51 +604,11 @@ de_nz:
         or 1
         ret
 
-; drive_publish. Copy a committed shell drive row into this map.
-; An all-zero row is the host proof, which has no card, so the fixture
-; stays. Banks 1 through 4 are rows 0 through 3. Call. cpm_bank set.
-; Return. Published, or left alone. Clobber. AF, BC, DE, HL.
+; drive_publish. Retired. cpm_commit stores the drv_tab row.
+; drives_install copies that row. Packing drive_map over it would
+; replace the card clusters for banks 1 through 4.
+; Call. Unused. Return. Immediate. Clobber. None.
 drive_publish:
-        ld a, (cpm_bank)
-        or a
-        ret z
-        cp 5
-        ret nc
-        dec a
-        add a, a
-        add a, a
-        add a, a
-        add a, a
-        ld e, a
-        ld d, 0
-        ld hl, drive_map
-        add hl, de
-        push hl
-        call dvp_row
-        ld b, 64
-        push hl
-dp_scan:
-        ld a, (hl)
-        or a
-        jr nz, dp_live
-        inc hl
-        djnz dp_scan
-        pop hl
-        pop hl
-        ret
-dp_live:
-        pop hl
-        pop de
-        ld b, 16
-dp_pack:
-        ld a, (hl)
-        ld (de), a
-        inc de
-        inc hl
-        inc hl
-        inc hl
-        inc hl
-        djnz dp_pack
         ret
 
 disk_mounted:   defb 0

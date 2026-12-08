@@ -16,7 +16,7 @@ The first disk service is CPM-IDE mini-FAT (`common/fatfs.asm`). That code alrea
 
 Libraries stay in the language they are already written in. The hot path stays assembly.
 
-Common Area 1 stays the top 4KB (`CBAR = 0xF0`, logical `0xF000`–`0xFFFF`). Each application bank is a 64KB physical stride whose top 4KB is covered by that common area, so the program sees 60KB. `BANK_0` is the system bank. The startup that programs `CBAR`, `CBR`, and `BBR` is a custom block. The stock `+scz180` preamble programs a different `CBAR`.
+Common Area 1 stays the top 4KB (`CBAR = 0xF0`, logical `0xF000`–`0xFFFF`). Each application bank is a 64KB physical stride whose top 4KB is covered by that common area, so the program sees 60KB. The built product puts the shell at `BBR` `0xF0` and the seven CP/M clients at `BBR` `0x80` through `0xE0`. The ASCI rings are in common RAM at `0xFB00`–`0xFE7F`. The product does not write `retn` at `0x0066`. NMI stays unhandled. That map is `src/kernel/z180.inc`. The session-0 name `BANK_0` is the proof system bank. The startup that programs `CBAR`, `CBR`, and `BBR` is a custom block. The stock `+scz180` preamble programs a different `CBAR`.
 
 MP/M, if it is built, is a client personality on the same nucleus. It is not a second dispatcher. The path diagrams and the comparison are in `docs/architecture/method-of-operation.md`.
 
@@ -191,11 +191,11 @@ The review’s verdict is that the plan is sound. The corrections are paper and 
 2. **No watchdog is named.** Adopted. The Z180 has no on-chip watchdog. A stuck machine also stops the timer a software watchdog would need. Until a supervisor chip is confirmed on the bench, a stuck machine needs the reset button. The earlier “watchdog covers a stuck `DI`” lines are withdrawn.
 3. **The numbered bank map was missing.** Adopted for every Small Computer Workshop target. The map is under Memory and in `docs/architecture/targets.md`.
 4. **The shared BDOS was asserted.** Adopted. The smaller step is a per-bank copy. The 611-byte block is drawn above. The 60KB user-bank map is drawn under Memory, with the two addresses that must wait for the link map.
-5. **Interrupt-table invariant and the lost wakeup.** Adopted. `I` is `0xFF` and `IL` is `0xE0`, so the table sits at `0xFFE0`. Increment 1 reads both back. The wake flags are `asci0_rx_wake` and `asci1_rx_wake`. The block path rechecks the flag after it has marked the task blocked, so a byte that arrives in that window is consumed.
+5. **Interrupt-table invariant and the lost wakeup.** Adopted. `I` is `0xFF` and `IL` is `0xE0`, so the table sits at `0xFFE0`. The kernel sets both. The wake flags are `asci0_rx_wake` and `asci1_rx_wake`. The block path rechecks the flag after it has marked the task blocked, so a byte that arrives in that window is consumed.
 6. **`RET` versus `RETI`.** Adopted, and the earlier rule is withdrawn. Zilog’s Z180 Questions & Answers says that with no Z80 peripheral on the daisy chain, either instruction ends an on-chip service. The existing `ei; ret` serial and APU endings stay. Either ending works. The framed “chain stuck” check is deleted.
 7. **Stock startup contradicts the memory model.** Adopted. This is the highest-value catch. `+scz180` `crt_preamble.asm` writes `CBAR = $E0` (common from `$E000`, an 8KB common area and a 56KB bank), `CBR = $F0`, `BBR = $00`. The comment in that file calls this the monitor map and describes the application map, common from `$F000`, as later. Burning that block makes every bank number in this plan wrong. The kernel links a custom block. `z88dk-ticks` even special-cases the stock pair: `memory_z180_seal_common1` copies the loaded 64KB to physical `0xF0000` because `CBAR $E0` / `CBR $F0` places common at physical `0xFE000`.
 8. **Nested interrupts have an entry path.** Adopted. This is the highest correctness risk. The design enables interrupts before the decision, so a serial interrupt can land on the kernel stack. The switch assumes it interrupted a task. Saving that SP into the TCB would replace the task stack with the kernel stack. The kernel-mode entry is required, and so is a test that fires the interrupt inside the decision. “Nesting is out of scope” is withdrawn. The L4 note recorded beside it: one kernel stack means kernel code is not preempted as a task. The seL4 note beside it: do not touch the current thread if this entry is no longer a task.
-9. **Nothing copies the system bank from flash into RAM.** Adopted. Increment 1 can run from flash. The scheduler needs `BANK_0` in RAM. Flash and that RAM are 512KB apart on the SC131, so one 60KB window cannot see both. The copy uses DMA physical addresses or a bounce buffer in Common Area 1, with a checksum. It is its own increment, before any scheduler work.
+9. **Nothing copies the system bank from flash into RAM.** Adopted. Sector 0 fetches from flash until it has copied itself into RAM. The scheduler needs `BANK_0` in RAM. Flash and that RAM are 512KB apart on the SC131, so one 60KB window cannot see both. The copy uses DMA physical addresses or a bounce buffer in Common Area 1, with a checksum. It is its own increment, before any scheduler work.
 10. **The disk-half swap is a rewrite.** Adopted. Mini-FAT is the first disk server. FatFs waits.
 11. **36.864 MHz is above the catalogue rating.** The clock is a prerequisite. The image always writes the doubler. Increment 0 reads the CPU marking. A 20 MHz part is not burned. A 70 ns flash that mis-fetches keeps the doubler and takes two memory waits.
 12. **Drive count.** The interface is 16. An older single-user BIOS uses 4. That BIOS is not a product target.
@@ -296,6 +296,8 @@ Physical address = `(register << 12) + logical`, masked to 20 bits. RAM is `0x80
 
 Common Area 1 is physical `0xFF000`–`0xFFFFF` in every row. Bank 7’s window ends at `0xFEFFF`, so it abuts the common area and does not overlap it. Eight strides fill `0x80000`–`0xFFFFF`. Banks 0–6 each leave physical `base + 0xF000` for 4KB outside the logical map. **Seven CP/M banks, about 60KB logical each, before the CCP and the per-bank stub take their share of that 60KB.**
 
+The table above is the eight-stride drawing. The built product assigns the shell to `BBR` `0xF0` and the seven CP/M clients to `BBR` `0x80` through `0xE0`. That map is `src/kernel/z180.inc`.
+
 The stock preamble’s `CBR = $F0` with `CBAR = $E0` places common at physical `$FE000`. That comment in `crt_preamble.asm` (“Common 1 Base Physical `$FE000`”) is the monitor map. The kernel values are the table above.
 
 ### User-bank logical map
@@ -304,7 +306,7 @@ One drawing, for every CP/M bank. Addresses inside the TPA wait for the link map
 
 | Logical | Use |
 | --- | --- |
-| `0x0000`–`0x00FF` | Page zero. `jp` at `0x0000` into the common TRAP and warm-boot handler. `retn` at `0x0066`. IOBYTE at `0x0003`, BDOS jump at `0x0005`, BIOS word at `0x0001`, default FCB at `0x005C`, default DMA at `0x0080`. |
+| `0x0000`–`0x00FF` | Page zero. `jp` at `0x0000` into the common TRAP and warm-boot handler. Address `0x0066` stays inside the default FCB. The built image does not write `retn`. IOBYTE at `0x0003`, BDOS jump at `0x0005`, BIOS word at `0x0001`, default FCB at `0x005C`, default DMA at `0x0080`. |
 | `0x0100` up to the TPA top | The COM file. The test program sets SP to the top of this region, below the CCP. |
 | Below the stub | The CCP, reloaded on warm boot. |
 | Top of the 60KB window | Per-bank copy of the BDOS stub and the 611-byte block (`bdos_fcb` through `open_drv`). |
@@ -322,9 +324,9 @@ Fixed priority, highest maskable first: INT0, INT1, INT2, PRT0, PRT1, DMA0, DMA1
 
 ASCI0 and ASCI1 are the lowest sources in the chip. A long INT0, PRT0, PRT1, or DMA service holds off serial until it returns or until it executes `EI`. The ASCI receive side is a one-byte holding register. At 115200 baud, 8N2, a character is about 95 µs. The byte has to be taken from `RDR` inside that window or `OVRN` sets.
 
-Internal vectors are synthesized from `I` and `IL`, on a 32-byte alignment. The running table is the one at logical `0xFFE0`. The invariant is `I = 0xFF`, `IL = 0xE0`. Increment 1 reads both back after the custom startup. PRT0’s vector is `0xFFE4`. A task that executes `ld i,a`, or that writes the `IL` port, points the next interrupt into its own bank. The switch path restores `I` every time. `IL` is kernel-owned and is not saved per task. A task that writes `IL` is a fault, and the tick path rewrites `IL` before it returns to a task.
+Internal vectors are synthesized from `I` and `IL`, on a 32-byte alignment. The running table is the one at logical `0xFFE0`. The invariant is `I = 0xFF`, `IL = 0xE0`. Sector 0 and the kernel set both. PRT0’s vector is `0xFFE4`. A task that executes `ld i,a`, or that writes the `IL` port, points the next interrupt into its own bank. The switch path restores `I` every time. `IL` is kernel-owned and is not saved per task. A task that writes `IL` is a fault, and the tick path rewrites `IL` before it returns to a task.
 
-TRAP always enters at logical `0x0000`. NMI always enters at logical `0x0066`. Both addresses are in the bank, not in the common area. Address `0x0000` is a jump into common code. The handler reads the TRAP bit in `ITC` to separate an illegal opcode from a CP/M warm boot. Address `0x0066` is `retn`. `RETN` copies IFF2 to IFF1 (UM0050). A program that overwrites address 0 (DDT and SID do this) removes the TRAP jump. A program that fills the default FCB overwrites the NMI epilogue. The backstop is the reset button.
+TRAP always enters at logical `0x0000`. NMI always enters at logical `0x0066`. Both addresses are in the bank, not in the common area. Address `0x0000` is a jump into common code. The handler reads the TRAP bit in `ITC` to separate an illegal opcode from a CP/M warm boot. The built product does that read at the client warm-boot entry and at `shell_trap`. Address `0x0066` was drawn as `retn`. `RETN` copies IFF2 to IFF1 (UM0050). The built product does not write that instruction. A program that overwrites address 0 (DDT and SID do this) removes the TRAP jump. A program that fills the default FCB overwrites the NMI epilogue. The backstop is the reset button.
 
 Zilog’s Z180 Questions & Answers: if no Z80 peripheral uses the interrupt daisy chain, `RET` or `RETI` may end a service routine for an on-chip source. The two instructions are the same from the CPU’s point of view. Z80 peripherals watch the bus for the `RETI` opcode so they can repair the daisy chain. This board’s on-chip sources have no such peripheral. The existing `ei; ret` endings in the ASCI driver and in `am9511a_isr.asm` stay. A new ISR may use either ending. The nucleus tick uses `RETI`. That choice is consistency with the FreeRTOS ISR restore, not a requirement of the chain.
 
@@ -395,7 +397,7 @@ DDT, SID, and any tool that rebuilds page zero or parks itself on top of the BIO
 
 Undocumented Z80 IX/IY half-register opcodes and `SLL` trap on the Z180. The TRAP path kills that task and leaves the other banks running. A CP/M program built only from documented Z80 opcodes is the supported binary. z88dk output for `+scz180` and `+cpm -mz180` meets that bar. Hand-written code that used the undocumented set does not.
 
-The shipped system plants that page zero, including the BIOS jump table, and runs one COM on each console under the host proof. The proof calls the TRAP handler. It checks `retn` at `0x0066` and then calls it. z88dk-ticks does not raise an illegal opcode and does not assert the NMI pin, so those two events stay on the board.
+The personality host proof plants page zero, including the BIOS jump table, and runs one COM on each console. That proof calls the TRAP handler. It checks `retn` at `0x0066` and then calls it. The product image and the system image do not plant that instruction. z88dk-ticks does not raise an illegal opcode and does not assert the NMI pin, so those two events stay on the board.
 
 `DI` inside a COM file stops preemption and stops ASCI service for as long as the flag stays clear. The shared BDOS disk path does not use `DI`. It enqueues a request and blocks, with interrupts left on. A directory on one console then leaves the other console’s serial ISR running. A COM file that disables interrupts and spins is a stuck machine. The reset button is that case.
 
@@ -459,13 +461,13 @@ Common Area 1 (`0xF000`–`0xFFFF`), one physical copy, mapped in every bank:
 
 Shell handlers stay in the system bank. The kernel, the queues, and the queue lists come before those handlers. The disk waiter ring and the serial waiter words sit in the system bank with the ready lists. A client bank does not map that RAM. Common memory holds the switch, the four count bytes, the wake flags, `pxCurrentTCB`, and `in_kernel`. The ring buffers live in the system bank. This CPU has no memory protection. A store in common memory can stop every task, so the common region stays small.
 
-The minimum common set is the switch, the ISR stubs, the two wake bytes, `in_kernel`, and `pxCurrentTCB`. The shipped image also keeps the ASCI driver, serve, the decision, and the resume epilogue in common memory. Those paths run on every character and every tick. The waiter walk is the nucleus code in bank 0. It runs after the system bank is mapped. The common section ends at `0xFAB6`. 1191 bytes remain before the canary.
+The minimum common set is the switch, the ISR stubs, the two wake bytes, `in_kernel`, and `pxCurrentTCB`. The shipped image also keeps the ASCI driver, serve, the decision, and the resume epilogue in common memory. Those paths run on every character and every tick. The waiter walk is the nucleus code in the shell bank. It runs after that bank is mapped. An early proof link ended the common section at `0xFAB6`. The product tail is `common_code_end` in `build/images/product/system.map`. The canary stays at `0xFF5D`.
 
 A common-memory ring link matched these cycle counts. The rings stay at `0xC000`.
 
 Each user bank, SC131 `BBR` from the table:
 
-- the page-zero template, including `jp` at `0x0000` and `retn` at `0x0066`
+- the page-zero template, including `jp` at `0x0000`. Address `0x0066` stays inside the zeroed FCB. The built image does not write `retn`
 - TPA from `0x0100`, stack at the top of the TPA
 - the CCP, reloaded on warm boot
 - the per-bank stub and the 611-byte block
@@ -541,8 +543,8 @@ One structure, filled in per machine. The numbered map is `docs/architecture/tar
 6. **Lost wakeup.** A byte that arrives after the task has decided the ring is empty, and before the decision looks, has to set `asci0_rx_wake` or `asci1_rx_wake`. The block path rechecks that flag before it switches away.
 7. **`DI` in a COM file.** Preemption and serial service both stop. The BDOS disk path blocks on the disk thread instead of holding `DI`. A program that disables interrupts and never enables them needs the reset button.
 8. **One filesystem owner.** Mini-FAT’s window is global. FatFs, later, has `FF_FS_REENTRANT` at 0 and a global `fs->win`. A second caller corrupts the volume. Native file access goes through the same disk thread.
-9. **TRAP and NMI live in the bank.** TRAP at `0x0000` is a jump. NMI at `0x0066` is `retn`. A client that overwrites either address is unprotected.
-10. **`I` is not saved by the current FreeRTOS macro.** A task that writes `I` steals every later interrupt. Restore `I` in the switch. Rewrite `IL` to `0xE0` on the way back. Increment 1 reads both after boot.
+9. **TRAP and NMI live in the bank.** TRAP at `0x0000` is a jump. NMI at `0x0066` is not handled. The built image does not write `retn`. A client that fills the default FCB overwrites that address.
+10. **`I` is not saved by the current FreeRTOS macro.** A task that writes `I` steals every later interrupt. Restore `I` in the switch. Rewrite `IL` to `0xE0` on the way back. Boot sets both.
 11. **No protection.** `ICR` is `0xC0`, so a COM `in` or `out` of `0x38` does not hit `CBAR`. The kernel uses `in0` and `out0`. A program can still write `BBR` with `out0`.
 12. **Common-area budget.** The 4KB carries serial buffers, vectors, drivers, and the system stack. APU buffers are not reserved. Ready lists and the filesystem live in `BANK_0`. Only the switch, the ISR stubs, the two wake bytes, `in_kernel`, and `pxCurrentTCB` have to be in common memory. Growing Common Area 1 means a new `CBAR` and a shorter TPA. Avoid that. If the count is short, shrink the ASCI0 receive ring and rely on `/RTS`. Leave ASCI1 at 256/128. Do the shrink only after the count, not before.
 13. **`diskio_sd.c` timeouts.** `+200` and `+50` are 20 ms ticks. On the 256 Hz PRT they become `+1024` and `+256`. `wait_ready` needs a deadline. The `asm_sd_*` calls stay.
@@ -558,7 +560,7 @@ One structure, filled in per machine. The numbered map is `docs/architecture/tar
 23. **Bank loader.** The system image starts in flash. The scheduler runs in RAM. One bank window cannot see both. A copy without a checksum can pass a banner and fail the first switch.
 24. **FatFs as the first disk.** Directory search, wildcards, extents, the allocation vector, and rename and delete are the BDOS disk half. They exist in mini-FAT. They do not exist as FatFs calls. The port is a later increment.
 
-Caveat 12 names the minimum common set. The shipped image also keeps the driver, serve, the decision, and the resume epilogue in common memory. The waiter walk lives in `BANK_0`. The ring buffers live in the system bank at `0xC000`. The common section ends at `0xFAB6`. 1191 bytes remain before the canary. The ASCI0 receive ring stays at 256 bytes.
+Caveat 12 names the minimum common set. The shipped image also keeps the driver, serve, the decision, and the resume epilogue in common memory. The waiter walk lives in the shell bank. The product ring buffers live in common RAM at `0xFB00`. An early proof link kept them in the system bank at `0xC000` and ended the common section at `0xFAB6`. The ASCI0 receive ring stays at 256 bytes.
 
 A common-memory ring link matched these cycle counts. The rings stay at `0xC000`.
 
@@ -578,13 +580,9 @@ Host commands already green, cited so a later run can see a regression:
 
 Record the CPU part marking and speed grade, the flash part and its speed, the oscillator, the serial-cable wiring, and which card is on the bench. The doubled clock is a go only on a confirmed 33 MHz or faster part. An unread grade or a 20 MHz part is NO-GO. Every image writes the doubler. A 20 MHz part is not a target. `/RTS0` on the console connector is a yes or a no in the bench record. This increment is the one that cannot move to the host.
 
-**Increment 1. Clock, memory, serial smoke.**
+**Increment 1. Removed.**
 
-Assemble the custom startup: `ICR` `0xC0`, one memory wait, three I/O waits, the doubler only if increment 0 allowed it, `CBAR = 0xF0`, `CBR = 0xF0`, `BBR = 0x80`, `I = 0xFF`, `IL = 0xE0`, PRT0 reload 7199, ASCI0 at 115200 8N2. The stock `+scz180` preamble is not linked.
-
-Host: `z88dk-ticks -mz180` executes the `out0` sequence and the program reads `CBAR`, `CBR`, `BBR`, `I`, and `IL` back. The pass line prints those five values. The map file shows the common area at `0xF000` and no `CBAR` write other than `0xF0`.
-
-Silicon: a 115200 8N2 banner, a 1 Hz blink on port `0x0E`, a short flood with zero `OVRN`, and the free-byte count in Common Area 1. If the banner is garbage, burn again with two memory waits before any other change. This flood is the serial baseline, and it exists before the tick’s ready-list walk exists.
+The image that halted after a banner is not in this tree. Sector 0 is `src/boot/bootrom.asm`. It copies itself into RAM before it writes `BBR`. A valid header continues at physical `0x1000`.
 
 **Increment 2. Bank loader.**
 
@@ -592,7 +590,7 @@ Copy the system image and one application image from flash into the RAM banks in
 
 Host: a ticks program bounce-copies a known block through a buffer and prints the checksum. Ticks has the 1MB image and the MMU registers. It does not model DMA or a power cycle.
 
-Silicon: DMA or the bounce, cycle-steal if the banner from increment 1 is still up, then execute from RAM twice across a power cycle. The two checksums match. Scheduler work waits for this.
+Silicon: DMA or the bounce, then execute from RAM twice across a power cycle. The two checksums match. Scheduler work waits for this.
 
 **Increment 3. Register switch, cooperative.**
 
@@ -608,7 +606,7 @@ Silicon, when the host pass is green: the same loop on the board for a minute, n
 
 Host: ticks calls the ISR from inside the decision and from inside the block window. The pass line says the task SP still points at the task, and that all one thousand bytes were delivered.
 
-Silicon: the same ISR from the real ASCI, after this host pass. A green flood from increment 1 is not this proof.
+Silicon: the same ISR from the real ASCI, after this host pass. An earlier serial flood is not this proof.
 
 **Increment 5. Preemptive tick and the two-port flood.**
 

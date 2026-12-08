@@ -70,8 +70,7 @@ start:
         ld hl, CA1_ORIGIN
         ld bc, 0x1000
 copy_ca1:
-        ld a, (hl)
-        ld e, a
+        ld e, (hl)
         ld a, 0xF0
         out0 (CBR), a
         ld a, e
@@ -305,10 +304,8 @@ dma_copy:
         xor a
         out0 (SAR0B), a
         ld hl, (dma_ptr)
-        ld a, h
-        out0 (SAR0H), a
-        ld a, l
-        out0 (SAR0L), a
+        out0 (SAR0H), h
+        out0 (SAR0L), l
         ld a, b
         rrca
         rrca
@@ -316,15 +313,11 @@ dma_copy:
         rrca
         and 0x0F
         out0 (DAR0B), a
-        ld a, h
-        out0 (DAR0H), a
-        ld a, l
-        out0 (DAR0L), a
+        out0 (DAR0H), h
+        out0 (DAR0L), l
         ld hl, (dma_len)
-        ld a, h
-        out0 (BCR0H), a
-        ld a, l
-        out0 (BCR0L), a
+        out0 (BCR0H), h
+        out0 (BCR0L), l
         xor a
         out0 (DMODE), a
         ld a, DSTAT_DE0

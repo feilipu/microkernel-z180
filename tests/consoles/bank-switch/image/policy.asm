@@ -562,7 +562,6 @@ cout_detached:
         ld a, (hl)
         cp OUT_ROOM
         jr nc, cd_block
-        push hl
         ld c, a
         inc a
         ld (hl), a
@@ -570,7 +569,6 @@ cout_detached:
         add a, OUT_DATA
         ld e, a
         ld d, 0
-        pop hl
         add hl, de
         ld a, (svc_arg)
         ld (hl), a

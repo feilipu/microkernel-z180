@@ -22,7 +22,7 @@
 ;
 ; Plan payload at physical 0x1000. The boot ROM jumps here when the
 ; header matches. This code copies the kernel into common RAM and the
-; shell page into bank 0x80, then enters proof_main. The packer patches
+; shell page into bank 0xF0, then enters proof_main. The packer patches
 ; plan_go_at. Sector 0 replaces the kernel reset stub, so this file
 ; selects interrupt mode 2 before that entry. This file is not the stub
 ; payload.
@@ -93,10 +93,13 @@ plan_kern:
         xor a
         out0 (DAR0L), a
         out0 (DAR0H), a
-        ld a, 0x08
+        ; Physical 0xF0000. Length 0xF000 stops at 0xFEFFF.
+        ; A 64 KB copy would write the kernel at 0xFF000.
+        ld a, 0x0F
         out0 (DAR0B), a
         xor a
         out0 (BCR0L), a
+        ld a, 0xF0
         out0 (BCR0H), a
         xor a
         out0 (DMODE), a

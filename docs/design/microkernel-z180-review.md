@@ -40,7 +40,7 @@ The lanes converge on four corrections before code and one blocking artifact, an
 Principle both lanes share: smallest correct step first, prove clock → serial → switch → preemption → console → drives, bench-verify every silicon fact at first touch, no library rewrites.
 
 0. **Bench inventory, no code.** Record part markings (CPU speed grade, flash speed, oscillator), serial cable wiring (is the modem-control line connected?), card on hand. Go/no-go on the doubled clock. (Lane 1 step 0.)
-1. **Clock + memory + serial smoke image.** Custom startup block with the document's register values (fix 7), banner + blink + register readback + free-bytes count + short flood with zero overruns. (Both lanes' session 1, hardened.)
+1. **Removed.** The image that halted after a banner is not in this tree. Sector 0 is `src/boot/bootrom.asm`. The custom startup block (fix 7) stays in that file and in the loader.
 2. **Bank loader.** Flash→RAM copy of system and app images via DMA or bounce buffer, checksummed, executed from RAM twice across power cycles. (Fix 9.)
 3. **Register switch, cooperative.** Both register files, index registers, interrupt flag, bank register and table register saved per task; torture loop over a minute; deliberate interrupt during the switch tail. (Both lanes' sessions 2–3.)
 4. **Kernel-mode interrupt entry.** Fix 8 plus the lost-wakeup test (byte arrives inside the block window, a thousand iterations). Highest-risk proof; do not proceed on a green flood alone.
@@ -72,7 +72,7 @@ Half-open: 3 — prototype board fully numbered; later board's numbers explicitl
 New findings from the update (design-doc fixes, not review changes):
 
 - **N1 (critical): enable-interrupts before the kernel flag is set.** Three places describe clear-timer → enable → set-flag → decide. A serial byte in the gap takes the task-entry path and corrupts the task pointer — the exact hazard item 8 closed. Fix: load kernel stack + set flag before enabling; add a test firing the interrupt between timer-clear and enable.
-- **N2 (high): system bank register set in the flash smoke image.** The first image is said to run from flash, but programs the RAM bank value mid-image — the next fetch leaves flash. Fix: keep the reset value through the smoke image; set the system value in the loader step after the checksum, before the jump.
+- **N2 (high): system bank register set while the fetch is still in flash.** Code that runs from flash and then writes the RAM bank value fetches the next instruction from RAM and leaves the flash. Fix: keep the reset value until the copy is in RAM. The loader writes the system value after the checksum, before the jump. Sector 0 copies itself before it writes `BBR`.
 - **N3 (medium): later-board wait-state claim regressed.** Now states 1 memory / 2 I/O waits for the boot preamble; prior draft and available source say 1/3. Reconcile against the cited board-tree file or restore.
 - **N4 (low): wrong review filename** in the design front matter (one word off — breaks the cross-reference).
 - **N5 (low): "consumed" overstates the wakeup recheck** — the flag persists and the next decision wakes; a delay, not a loss.

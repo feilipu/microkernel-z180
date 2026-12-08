@@ -20,10 +20,11 @@
 # LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
-"""Bind the product shell to the standalone monitor's CP/M field addresses.
+"""Keep the standalone CP/M field addresses out of the product image.
 
-emit writes cpm_path.inc from the monitor map before the product link.
-check fails the build when the linked product values differ.
+emit writes cpm_path.inc from the monitor map. The product does not
+include that file. Those addresses sit on the product BDOS.
+check fails the build when the product map still defines one.
 """
 
 import pathlib
@@ -74,18 +75,13 @@ def load_present(path):
 
 
 def check(monitor_map, product_map):
-    monitor = load_map(monitor_map)
+    load_map(monitor_map)
     product = load_present(product_map)
-    required = ("CPM_PATH", "bios_alv", "bios_dpb")
-    missing = [name for name in required if name not in product]
-    if missing:
-        raise SystemExit("product map is missing " + ", ".join(missing))
-    for name, value in product.items():
-        if monitor[name] != value:
-            raise SystemExit(
-                "%s monitor %#06x product %#06x" % (name, monitor[name], value)
-            )
-    print("cpm path matches " + ", ".join(sorted(product)))
+    if product:
+        raise SystemExit(
+            "product still uses standalone addresses: " + ", ".join(sorted(product))
+        )
+    print("cpm path stays in the standalone image")
 
 
 def main():

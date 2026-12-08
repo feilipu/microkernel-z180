@@ -35,7 +35,7 @@ The shipped system links the minifat subset the BDOS calls, and not the CSI/O fi
 
 `z80asm -b` writes one binary per `ORG`, including when the next `ORG` begins at the previous tail, and a zero-length combined file once a second `ORG` exists. A section with no `ORG` is appended to the previous `ORG` file. `tools/section_image.py` copies those files to the addresses the sections already have and zero-fills the holes. It does not assign an origin. `tools/z88dk_link.py` no longer writes `place.asm`. `proof.asm` is linked first and introduces `code_lib`, `code_driver`, `code_clib`, `code_l`, and `bss_compiler` with no `ORG`, so the published objects pack after `code_bank0`. Two assembler passes remain, because `disk.asm` loads `FAT_BSS_BYTES` and that immediate is `__bss_compiler_size - 1`. The size is the same on both passes. That stitch, and that second pass, are the linker steps the section model does not replace. The per-image table is `docs/architecture/sections.md`.
 
-The ASCI bodies are still copied by each case's `tools/adapt/*.py`, because of `asci-rx-wake`, `asci-isr-return`, and `asci-buffer-org`. The page-zero template is still copied because of `page0-reset-push`. The startup blocks in `src/boot/smoke.asm` and `src/boot/loader.asm` are still written out because of `preamble-mmu`, `preamble-timer`, and `preamble-device-init`.
+The ASCI bodies are still copied by each case's `tools/adapt/*.py`, because of `asci-rx-wake`, `asci-isr-return`, and `asci-buffer-org`. The page-zero template is still copied because of `page0-reset-push`. The startup blocks in `src/boot/bootrom.asm` and `src/boot/loader.asm` are still written out because of `preamble-mmu`, `preamble-timer`, and `preamble-device-init`.
 
 These two preambles are the files those three gaps name. They are not linked:
 
@@ -131,7 +131,7 @@ Current behavior. That push stores through logical `$FFFE`. On the SC131, `CBR` 
 
 Needed behavior. `__PAGE0_SKIP_RESET_PUSH`, default 0. When it is 1, the template omits that one `push af`. The rest of the page, including the trap path, stays.
 
-The local adapter also replaces the NMI `jp l_retn` with `retn` at `0x0066` (`tools/adapt/bank_loader.py`). A `nop` fills the third byte so later addresses stay put. The published template keeps `jp l_retn`. `RETN` copies IFF2 to IFF1. That rewrite is local. It is not an upstream symbol.
+The local adapter replaces the NMI `jp l_retn` with three `nop` bytes at `0x0066` (`tools/adapt/bank_loader.py`). NMI is not handled. The published template keeps `jp l_retn`. That rewrite is local. It is not an upstream symbol.
 
 Safe for existing users. Default 0 keeps the push. Only a program that defines the symbol loses that store. `tools/adapt/bank_loader.py` is the workaround and cites this id.
 

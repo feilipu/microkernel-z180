@@ -22,7 +22,6 @@
 ;
 ; Shipped flash-to-RAM bank loader for the SC131.
 ;
-; The increment-1 smoke image is a separate binary and is not modified.
 ; Page zero is the z88dk Z180 template. The startup block is the SC131
 ; preamble (crt_preamble.asm) with CBAR = 0xF0 and BBR left at 0x00 until
 ; the checksums match (N2). The stock blocks are not linked. Gaps:
@@ -61,7 +60,7 @@ defc APP_PROBE_ORIG     = 0x42
 
 ; Page-zero template switches. RST and trap handlers stay the stock
 ; defaults (l_ret / l_ei_reti / __Unhandled_Trap). The adapter writes
-; retn at 0x0066 in place of jp l_retn. The vector table is the
+; NMI is not handled. 0x0066 stays nop. The vector table is the
 ; design's 0xFFE0, so the template does not pad one into page zero.
 defc __IO_BASE_ADDRESS  = IO_BASE
 defc __crt_enable_rst   = 0
@@ -139,8 +138,7 @@ bbr_reset:
 ; copy_ca1. Common Area 1 copy loop. Bounce-copies to SRAM through CBR;
 ; the loop stays below 0xF000 so the CBR writes do not move the stream.
 copy_ca1:
-        ld a, (hl)
-        ld e, a
+        ld e, (hl)
         ld a, 0xF0
         out0 (CBR), a
         ld a, e

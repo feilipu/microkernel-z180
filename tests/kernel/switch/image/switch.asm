@@ -136,8 +136,7 @@ switch_restore:
 
 yield_bbr_task:
         ; Scheduler BBR write 2 of 2. Map the task. SP stays in HL.
-        ld a, c
-        out0 (BBR), a
+        out0 (BBR), c
         ld sp, hl
         ld a, b
         ld i, a

@@ -2,19 +2,13 @@
 
 One note for the whole tree. The adapt scripts generate includable fragments at build time. The z88dk and CPM-IDE files stay in their own trees. Nothing under `src/` or a frozen `tests/*/image/` directory is a second copy of those sources, except the fragments a build writes under `build/`. The storage-disk stage and the shipped system also link z88dk classic minifat as its own modules, and the storage-disk stage links the +scz180 CSI/O sources the same way. `tools/z88dk_link.py` does that link. Those modules are not generated fragments.
 
-Generated fragments are build products. `.gitignore` covers `/build/` and `/rom/build/`.
-
-## boot-smoke
-
-New. `src/boot/smoke.asm` is the smoke image. `src/boot/z180.inc` is the register file for that image (`src/boot/z180.inc:23–25`). The stock `+scz180` preamble is not linked (`src/boot/smoke.asm:27–31`). There is no adapt script. The three preamble gaps are `preamble-mmu`, `preamble-timer`, and `preamble-device-init` in `docs/upstream/z88dk-additions.md`.
-
-Reused, by passing the published sources to `z88dk-z80asm -mz180`. The include path adds `libsrc/target/scz180/obj` so the helpers see that target's `__CLIB_OPT_IMATH = 0` (`src/boot/Makefile`, `tests/boot/smoke/check.sh`). The HZ product, the divide-by-64, and the quotient are the calls in the Arithmetic section.
+Generated fragments are build products. `.gitignore` covers `/build/`.
 
 ## boot-loader
 
 Reused, through `tools/adapt/bank_loader.py`:
 
-- z88dk `lib/crt/newlib/crt_page_zero_z180.inc`, with the reset `push af` removed and with `retn` at `0x0066` (`tools/adapt/bank_loader.py`). The omission is `page0-reset-push` in `docs/upstream/z88dk-additions.md`.
+- z88dk `lib/crt/newlib/crt_page_zero_z180.inc`, with the reset `push af` removed and with three `nop` bytes at `0x0066` in place of `jp l_retn` (`tools/adapt/bank_loader.py`). NMI is not handled. The omission is `page0-reset-push` in `docs/upstream/z88dk-additions.md`.
 - The ASCI0 init and putc path: `asm_z180_push_di.asm`, `asm_z180_pop_ei.asm`, the ASCI0 buffer files, and `asm_asci0_flush_Rx.asm`, `asm_asci0_flush_Tx.asm`, `asm_asci0_reset.asm`, `asm_asci0_init.asm`, `asm_asci0_putc.asm`. The copied init's mode symbol is rewritten to `CNTLA0_MODE_8N2` (`asci-frame-8n2`).
 
 The assembler include path adds `/home/phillip/src/z88dk/lib` (`src/boot/Makefile`). `src/boot/loader.asm` also includes `src/boot/z180.inc` from the same directory.
@@ -73,23 +67,13 @@ New. `tests/consoles/bank-switch/image/policy.asm` is the console lead-in, attac
 
 ## Arithmetic
 
-One software multiply and one software divide lived in tree-owned code. Both were in `src/boot/smoke.asm`, on the path that turns the measured loop count into `HZ`. They are calls now. No tree-owned code still has a multiply, a divide, or a variable shift. The linked minifat keeps its own: `clst2sect_mul` and `cfo_div` in `libsrc/classic/minifat/z80/fatfs.asm`. The copied CPM-IDE ranges and the generated ASCI bodies keep theirs.
-
-`src/boot/Makefile` and `tests/boot/smoke/check.sh` assemble these files with `-mz180` and `-I` pointed at `/home/phillip/src/z88dk/libsrc/target/scz180/obj`. That directory's `config_private.inc` sets `__CLIB_OPT_IMATH` to 0 and `__CLIB_OPT_IMATH_SELECT` to 0, which is what a +scz180 program links.
-
-Replaced:
-
-- The 16-step shift-and-add `mul32_16` (32-bit memory multiplicand times HL). The call is `l_mulu_32_32x32` in `src/boot/smoke.asm`. With `__CLIB_OPT_IMATH = 0` on Z180 that name is `l_z180_mulu_32_32x32` (`libsrc/math/integer/l_mulu_32_32x32.asm`, `libsrc/math/integer/z180/l_z180_mulu_32_32x32.asm`). The body uses the `mlt` opcode. A 16-bit factor takes the half-width entry `l_z180_mulu_32_16x16` in `libsrc/math/integer/z180/l_z180_mulu_32_16x16.asm`. `LOOP_T` is 93 and is a host-model constant. The iteration count does not fit in 16 bits, so the 32-bit entry runs.
-- Six one-bit memory shifts, which were the divide-by-64. The call is `l_lsr_dehl` with A = 6 in `src/boot/smoke.asm`. The selected body is `l_small_lsr_dehl` (`libsrc/l/util/5-z80/long/l_lsr_dehl.asm`, `libsrc/l/util/5-z80/long/small/l_small_lsr_dehl.asm`).
-- The 32-step restoring divider `div32`. The call is `l_divu_32_32x32` in `src/boot/smoke.asm`, and the same call does the `100 / 3` check. The selected body is `l_small_divu_32_32x32` (`libsrc/math/integer/l_divu_32_32x32.asm`, `libsrc/math/integer/small/l_small_divu_32_32x32.asm`). A divisor that fits in 16 bits, including the 3 in the self-check, jumps to `l_small_divu_32_32x16` (`libsrc/math/integer/small/l_small_divu_32_32x16.asm`). The HZ divisor is the shifted product and does not fit in 16 bits, so the 32-bit loop runs.
-
-Those objects also reference a divide-by-zero tail and a shift-count tail. The link pulls them in. They are `libsrc/error/z80/error_divide_by_zero_mc.asm`, `error_edom_mc.asm`, `errno_mc.asm`, `error_mc.asm`, `_errno.asm`, `error_lznc.asm`, and `error_znc.asm`. This image does not take either tail. The self-check divisor is 3, the HZ divisor is the measured product, and the shift count is 6. `_errno` is the two-byte `bss_error` packed in the flash image (`docs/architecture/sections.md`).
+Tree-owned sources do not call `l_mulu_32_32x32`, `l_divu_32_32x32`, or `l_lsr_dehl`. The linked minifat keeps its own multiply and divide: `clst2sect_mul` and `cfo_div` in `libsrc/classic/minifat/z80/fatfs.asm`. The copied CPM-IDE ranges and the generated ASCI bodies keep theirs.
 
 Kept. A helper does not fit:
 
-- Decimal digits. `pdec16` (`src/boot/smoke.asm`) and `putdec` (`tests/storage/disk/image/proof.asm`, `src/cpm/tasks.asm`) subtract 10000, then 1000, then 100, then 10. The quotient of each step is 0 through 9, and every banner field this tree prints is below 10000, so the first subtract fails once. `l_divu_16_16x16` (`libsrc/math/integer/l_divu_16_16x16.asm`) is a general division. One failing `sbc hl, de` is fewer T-states than the call and that routine. The printers also drop leading zeros and always emit the units digit. That is the banner text.
+- Decimal digits. `putdec` (`tests/storage/disk/image/proof.asm`, `src/cpm/tasks.asm`) subtracts 10000, then 1000, then 100, then 10. The quotient of each step is 0 through 9, and every banner field this tree prints is below 10000, so the first subtract fails once. `l_divu_16_16x16` (`libsrc/math/integer/l_divu_16_16x16.asm`) is a general division. One failing `sbc hl, de` is fewer T-states than the call and that routine. The printers also drop leading zeros and always emit the units digit. That is the banner text.
 - A constant factor of 16 or 32. `slot_addr` is the slot index times 16, four `add hl, hl`, in `tests/storage/disk/image/nucleus.asm`. `cmp_ent` is the directory index times 32, five `add hl, hl`, in `src/cpm/tasks.asm`. The Z180 has no barrel shift. `l_lsl_hl` (`libsrc/l/util/5-z80/integer/l_lsl_hl.asm`) is a counted loop plus a call. The four or five adds are the instructions that loop would execute.
-- A hex nibble split. `phex8` and `puthex8` rotate four times (`src/boot/smoke.asm`, and the same four `rrca` in each later proof). That is not a variable shift.
+- A hex nibble split. `phex8` (`src/boot/loader.asm`) and `puthex8` rotate four times. That is not a variable shift.
 - `sbc hl, de` in the nucleus and the proofs compares two values or subtracts two tick counts. It is not a quotient.
 - Byte sums (the loader key, the RX sum, the directory checksum) add. They are not a multiply.
 - The CPM-IDE ranges copied into the io-personality stage and the shipped system keep that ROM's own arithmetic. The generated ASCI bodies keep the driver's. Neither is a second copy of a z88dk math helper.
@@ -97,4 +81,4 @@ Kept. A helper does not fit:
 
 ## Build output
 
-All build output lives under `/build/` (images under `build/images/<case>/`, proof transcripts under `build/proofs/<case>/`) plus `/rom/build/` for the ROM's clean rebuilds. Both are gitignored. `BUILD_ROOT` and `PROOF_ROOT` select the roots; each `check.sh` writes its banner and ticks log under `$PROOF`. The generated fragments (`page0.inc`, `asci.inc`, `asci_ca1.inc`, `bank.inc`, the `bdos_*.inc` copies, maps, and binaries) are written into whichever build directory that case uses. `tests/storage/disk/image/sdconst.inc` is a source file. Minifat and CSI/O objects are assembler output under that same build directory (`tools/z88dk_link.py`).
+All build output lives under `/build/` (images under `build/images/<case>/`, proof transcripts under `build/proofs/<case>/`). That directory is gitignored. `BUILD_ROOT` and `PROOF_ROOT` select the roots; each `check.sh` writes its banner and ticks log under `$PROOF`. The generated fragments (`page0.inc`, `asci.inc`, `asci_ca1.inc`, `bank.inc`, the `bdos_*.inc` copies, maps, and binaries) are written into whichever build directory that case uses. `tests/storage/disk/image/sdconst.inc` is a source file. Minifat and CSI/O objects are assembler output under that same build directory (`tools/z88dk_link.py`).

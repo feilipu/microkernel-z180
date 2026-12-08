@@ -91,16 +91,16 @@ $(PRODUCT_DIR)/system-raw.bin: $(HERE)system.asm $(HERE)nucleus.asm $(HERE)z180.
 		$(CPM)/bdos.asm $(CPM)/tasks.asm $(CPM)/spawn.asm \
 		$(CPM)/size.asm $(CPM)/page0.asm \
 		$(REPO)/tools/adapt/drives_consoles.py $(REPO)/tools/rx_order.py \
-		$(REPO)/tools/tx_nest.py \
+		$(REPO)/tools/tx_nest.py $(REPO)/tools/rx_rie.py \
 		$(REPO)/tests/fixtures/mkfat_system.py \
 		$(REPO)/tools/bank_org.py $(REPO)/tools/z88dk_link.py $(REPO)/tools/section_image.py \
 		$(REPO)/tools/cpm_path.py $(REPO)/src/monitor/flash.asm \
-		$(HERE)flashstream.asm \
 		$(REPO)/src/monitor/monitor.asm $(MON)
 	mkdir -p $(PRODUCT_DIR)
 	python3 $(REPO)/tools/adapt/drives_consoles.py $(PRODUCT_DIR)
 	python3 $(REPO)/tools/rx_order.py $(PRODUCT_DIR)
 	python3 $(REPO)/tools/tx_nest.py $(PRODUCT_DIR)
+	python3 $(REPO)/tools/rx_rie.py $(PRODUCT_DIR)
 	( cd $(CPM) && $(Z80ASM) -mz180 -b -m -s -I. -I$(HERE) -I$(PRODUCT_DIR) -O$(PRODUCT_DIR) size.asm )
 	python3 $(REPO)/tools/bank_org.py --profile system $(PRODUCT_DIR)/size.map $(PRODUCT_DIR)/bank.inc
 	printf 'defc HOST_BUILD = 0\ndefc PRODUCT = 1\n' > $(PRODUCT_DIR)/host.inc
@@ -109,7 +109,7 @@ $(PRODUCT_DIR)/system-raw.bin: $(HERE)system.asm $(HERE)nucleus.asm $(HERE)z180.
 		--stem system -I$(CPM) -I$(DISK) -I$(REPO)/src -I$(REPO)/src/monitor \
 		-I$(CPM_IDE)/common \
 		--ceiling-file $(PRODUCT_DIR)/bank.inc --ceiling-minus 0x800 \
-		--common-head 0xF000 --ring-base 0xC000 --bank-origin 0x1000
+		--common-head 0xF000 --ring-base 0xFB00 --bank-origin 0x1000
 	cp $(PRODUCT_DIR)/system.bin $(PRODUCT_DIR)/system-raw.bin
 	python3 $(REPO)/tools/cpm_path.py check $(MON:.bin=.map) $(PRODUCT_DIR)/system.map
 

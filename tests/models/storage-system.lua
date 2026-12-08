@@ -145,7 +145,7 @@ local tx0 = {}
 local tx1 = {}
 local max_cycles = 0
 
--- Product shell smoke. Unset during the storage proof, so this block
+-- Product shell run. Unset during the storage proof, so this block
 -- never injects a key and never prints a console byte for that run.
 local prod_on = os.getenv("MK_PRODUCT_SHELL") == "1"
 local prod_lines = {
@@ -921,6 +921,11 @@ function memory_read(addr, typ, cycles)
             save_sector0()
             if last_pc == 0 and sst_erases > 0 then
                 flash_dump()
+            end
+            -- The product flash command is a jump to ROM 0x0003.
+            -- system-raw.bin does not contain the burner.
+            if last_pc == 0x0003 then
+                error("rom flash entry")
             end
         end
     end

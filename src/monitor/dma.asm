@@ -66,10 +66,8 @@ dr_sb:
         and 0x0F
 dr_so:
         out0 (SAR0B), a
-        ld a, h
-        out0 (SAR0H), a
-        ld a, l
-        out0 (SAR0L), a
+        out0 (SAR0H), h
+        out0 (SAR0L), l
         ld a, d
         cp 0xF0
         jr c, dr_db
@@ -85,15 +83,11 @@ dr_db:
         and 0x0F
 dr_do:
         out0 (DAR0B), a
-        ld a, d
-        out0 (DAR0H), a
-        ld a, e
-        out0 (DAR0L), a
+        out0 (DAR0H), d
+        out0 (DAR0L), e
         pop hl
-        ld a, h
-        out0 (BCR0H), a
-        ld a, l
-        out0 (BCR0L), a
+        out0 (BCR0H), h
+        out0 (BCR0L), l
         xor a
         out0 (DMODE), a
         ld a, DSTAT_DE0

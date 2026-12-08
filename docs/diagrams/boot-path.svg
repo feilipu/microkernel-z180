@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 860" width="1180" height="860" role="img" aria-labelledby="title desc">
   <title id="title">Boot path</title>
-  <desc id="desc">Three images boot the machine. The socket image leaves BBR at 0. The loader copies through common memory and then writes BBR 0x80. The system image installs the banks and jumps to nu_decision.</desc>
+  <desc id="desc">Sector 0 is src/boot/bootrom.asm. A valid header continues at physical 0x1000. The loader is a host proof of the bounce copy. The system image installs the banks and jumps to nu_decision.</desc>
   <rect width="1180" height="860" fill="#f6f3ee"/>
   <text x="28" y="36" font-family="sans-serif" font-size="22" font-weight="700" fill="#1c2833">Boot path</text>
-  <text x="28" y="60" font-family="sans-serif" font-size="15" fill="#34495e">Three images. Each one starts at address 0. They are not linked into one binary.</text>
+  <text x="28" y="60" font-family="sans-serif" font-size="15" fill="#34495e">Sector 0, then the plan payload. The loader below is a host proof.</text>
 
   <rect x="24" y="84" width="1132" height="150" rx="12" fill="#e7f0f8" stroke="#1f4e79" stroke-width="2"/>
-  <text x="40" y="112" font-family="sans-serif" font-size="16" font-weight="700" fill="#1f4e79">1. Socket flash · src/boot/smoke.asm · BBR stays 0</text>
-  <text x="40" y="140" font-family="sans-serif" font-size="15" fill="#1c2833">Write CBAR = 0xF0 once. Leave BBR at the reset value 0x00.</text>
-  <text x="40" y="164" font-family="sans-serif" font-size="15" fill="#1c2833">A write of 0x80 here would fetch the next instruction from RAM and leave the flash.</text>
-  <text x="40" y="188" font-family="sans-serif" font-size="15" fill="#1c2833">Turn the doubler on. Load PRT reload 7199. Print the ASCI0 banner.</text>
-  <text x="40" y="212" font-family="sans-serif" font-size="15" fill="#1c2833">Clock is 36.864 MHz. The 256 Hz tick comes from that reload.</text>
+  <text x="40" y="112" font-family="sans-serif" font-size="16" font-weight="700" fill="#1f4e79">1. Socket flash · src/boot/bootrom.asm · sector 0</text>
+  <text x="40" y="140" font-family="sans-serif" font-size="15" fill="#1c2833">Reset fetches this sector with BBR at 0. Copy to RAM before a BBR write.</text>
+  <text x="40" y="164" font-family="sans-serif" font-size="15" fill="#1c2833">A BBR write while the fetch is still in flash would leave the flash.</text>
+  <text x="40" y="188" font-family="sans-serif" font-size="15" fill="#1c2833">A valid header continues at physical 0x1000. flash enters at 0x0003.</text>
+  <text x="40" y="212" font-family="sans-serif" font-size="15" fill="#1c2833">That command programs from 0x1000. It does not erase sector 0.</text>
 
   <polygon points="574,244 606,244 590,268" fill="#1f4e79"/>
 
@@ -37,7 +37,7 @@
   <rect x="24" y="678" width="1132" height="156" rx="12" fill="#fff6e8" stroke="#b9770e" stroke-width="2"/>
   <text x="40" y="706" font-family="sans-serif" font-size="16" font-weight="700" fill="#9a6408">4. Install banks · end of boot is jp nu_decision</text>
   <text x="40" y="734" font-family="sans-serif" font-size="15" fill="#1c2833">install_bank cycle-steal copies logical 0x0000–0xEFFF into BBR 0x80, 0x90, 0xA0, 0xB0, and 0xC0.</text>
-  <text x="40" y="758" font-family="sans-serif" font-size="15" fill="#1c2833">plant_page0 writes the CP/M page into banks A, B, and C. The word at 0x0066 is retn.</text>
+  <text x="40" y="758" font-family="sans-serif" font-size="15" fill="#1c2833">plant_page0 writes the CP/M page into banks A, B, and C. Address 0x0066 stays in the FCB.</text>
   <text x="40" y="782" font-family="sans-serif" font-size="15" fill="#1c2833">Four ready lists. Five threads: disk at priority 2, tasks A B C at 1, idle at 0.</text>
   <text x="40" y="806" font-family="sans-serif" font-size="15" fill="#1c2833">jp nu_decision runs the first thread. That decision is the end of boot.</text>
 </svg>

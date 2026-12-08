@@ -4,27 +4,25 @@ The product is one preemptive kernel. Reset enters that kernel. The monitor is t
 
 ROM is 512 KB at physical 0. Fixed code runs from that ROM. Writable data for that code sits in common RAM. ROM holds the CCP, the BDOS, and the BIOS extensions until a cpm command builds a client bank.
 
-The kernel has no RAM bank. The microkernel lives in common RAM. The shell is a client, the first client, and the kernel restarts it if that task fails.
+The kernel has no RAM bank. The microkernel lives in common RAM. The shell is a task. A TRAP kills the current task. The disk thread and idle share the shell page zero, so a TRAP there kills that task. A TRAP in the shell kills the shell. There is no recovery task. `JP 0` while the shell is current drops the card hold, reloads the shell stack, and restarts the command loop. `JP 0` in the disk thread or idle kills that task.
 
-The shell client uses `BBR` `0x80`. Boot copies the ROM window into that bank. The bank holds the shell, the disk task, the disk buffer, and the serial buffers. The nucleus stays in common RAM.
+The shell client uses `BBR` `0xF0`. That window is physical `0xF0000` to `0xFEFFF`. Boot copies the ROM window into that bank. The bank holds the shell, the disk task, and the disk buffer. The ASCI rings are in common RAM at `0xFB00` to `0xFE7F`. Serve does not switch `BBR`. The nucleus stays in common RAM.
 
-CP/M clients use `BBR` `0x90`, `0xA0`, `0xB0`, `0xC0`, `0xD0`, `0xE0`, and `0xF0`. Bank 7 is `BBR` `0xF0`. Its window ends at physical `0xFEFFF`. Common RAM is physical `0xFF000` to `0xFFFFF`.
+CP/M clients use `BBR` `0x80`, `0x90`, `0xA0`, `0xB0`, `0xC0`, `0xD0`, and `0xE0`. Those windows run from physical `0x80000` to `0xEEFFF`. Common RAM is physical `0xFF000` to `0xFFFFF`. The shell window meets common RAM and does not overlap it.
 
-Common RAM keeps the switch, the interrupt code, and the tick count. The ready lists and the TCBs sit in the shell bank at `0x0200`. A client bank cannot see them. The scheduler maps the shell bank before the walk. The product common tail is `0xFA4F`. The disk thread is at `0x330C` and `fat_mount` is at `0xAECF`. Boot copies both into the shell bank.
+Common RAM keeps the switch, the interrupt code, and the tick count. The ready lists and the TCBs sit in the shell bank at `0x0200`. A client bank cannot see them. The scheduler maps the shell bank before the walk. The product common tail, the disk thread, and `fat_mount` are symbols in `build/images/product/system.map`. Boot copies the disk thread and the shell into the shell bank.
 
-This nucleus has no detach primitive. Compute and disk work continue. A console-blocked task stays parked until a byte arrives or that task is killed. A second `FN_SHELL` while one take is current returns `0xFF`.
+This nucleus has no detach primitive. Compute and disk work continue. A console-blocked task stays parked until a byte arrives or that task is killed. On the product, `cpm` returns to the prompt and the shell blocks in `FN_CONIN`. A second client can run. `con` assigns a port. The shell keeps one port. `rmb` clears a client from that prompt. `FN_SHELL` and `FN_RELEASE` are the proof take. A second `FN_SHELL` while one take is current returns `0xFF`.
 
-`make check` builds this kernel. The monitor is inserted before the first decision. `FN_SHELL` is the take. `FN_RELEASE` returns to the task that took it. Task A is bound to ASCI0 and takes the monitor at its start. Task B is bound to ASCI1.
+`make check` builds the proof images. The monitor is inserted before the first decision. In the proof, `FN_SHELL` is the take and `FN_RELEASE` returns to the task that took it. Task A is bound to ASCI0 and takes the monitor at its start. Task B is bound to ASCI1. The product binds ASCI0 to the shell at boot and leaves ASCI1 unbound. `cpm` does not bind a port. `con` does.
 
-The plan image is `build/images/plan/socket.bin`. The shell client uses `BBR` `0x80`. `cpm` accepts clients 0 through 6 in banks `0x90` through `0xF0`. The proof image still uses three client banks and spare `BBR` `0xC0`.
+The plan image is `build/images/plan/socket.bin`. The shell client uses `BBR` `0xF0`. `cpm` starts banks 1 to 7. Those banks are `BBR` `0x80` through `0xE0`. `cpm 0` is refused. The proof image still uses three client banks and spare `BBR` `0xC0`.
 
 On 7 December 2026 the programmer wrote that file to the SST39SF040. The part ID was `0xBFB7`. The verify step reported OK. The board ran that image and cold boot repeated in the burner. The programmer then wrote the rebuilt file and the verify step reported OK. A valid cold reset continues at `0x1000` and `flash` enters `0x0003`.
 
 The board ran that file and it still restarted. `proof_main` enables interrupts. The payload did not select interrupt mode 2. The programmer wrote the mode 2 file and the verify step reported OK. The board ran that file. After the shell prompt, resume returned to address 0.
 
 The disk stack frame was built in flash. Those writes do not stick. The popped address was 0. The programmer wrote the rebuilt file and the verify step reported OK. The board has not run it.
-
-`rom/sc131.bin` is the smoke file. It halts. Do not describe it as the operating image. Do not burn it over the shell.
 
 The shell document is `docs/architecture/monitor.md`. The board file is `docs/architecture/targets.md`.
 
@@ -46,9 +44,9 @@ The lines below describe the yash file. The product map is at the top of this fi
 
 The yash file keeps seven CP/M 2.2 banks. Bank 0 is `BBR` `0x00` and stays in flash. The shell refuses it. Banks 1 to 6 are `BBR` `0x90` through `0xE0`. Bank 7 is `BBR` `0x80`.
 
-In that file, `BBR` `0xF0` is not a client bank. The product map assigns `BBR` `0xF0` to CP/M bank 7.
+In that file, `BBR` `0xF0` is not a client bank. The product map assigns `BBR` `0xF0` to the shell.
 
-Common RAM is the 4 KB window at `0xF000`. In this shell it ends at `0xFF5B`. The shell prints on both ports. A CP/M bank splits them into TTY and CRT. Each port is 115200 8N2. The clock is 36.864 MHz.
+Common RAM is the 4 KB window at `0xF000`. In this shell it ends at `0xFF4C`. The shell prints on both ports. A CP/M bank splits them into TTY and CRT. Each port is 115200 8N2. The clock is 36.864 MHz.
 
 Ctrl-[ steps to the lower warm bank. Ctrl-] steps to the higher warm bank. The shell is in that ring. The shell does not use Ctrl-^ as a break.
 
@@ -60,7 +58,7 @@ Function 27 returns the allocation vector. Function 31 returns one disk paramete
 
 ## Risks
 
-The lock table is eight slots. Do not add a slot without a new measurement of the tail at `0xFF5B`.
+The lock table is eight slots. Do not add a slot without a new measurement of the tail at `0xFF4C`.
 
 Compare sector 0 with the seated image before a flash. A differing sector 0 prints `sector 0 kept` and stays in place. The command still programs the sectors above it. `fl_reset` stays at `0x007B`.
 
@@ -68,7 +66,7 @@ MP/M II wants about 13 KB to 16 KB of common memory. This shell has 4096 bytes. 
 
 The IDE driver is not in this image. Do not format the card in the board unless that was asked for. Do not send `halt`.
 
-In the nucleus console proof, digit 7 is `BBR` `0xF0`. The product map uses that same value for CP/M bank 7.
+In the nucleus console proof, digit 7 is `BBR` `0xF0`. The product map uses that value for the shell.
 
 ## Next
 
@@ -86,4 +84,4 @@ The console script in this tree is `tools/rc-screen`. Its screen config is `tool
 
 CPM-IDE keeps the same names under `.agents/scripts`. ux_module keeps `tools/rc-screen.sh`. Those copies do not insert CR before a bare LF. `tools/rc-burn` matches the CPM-IDE script. The CPM-IDE directory is https://github.com/feilipu/CPM-IDE/tree/master/.agents/scripts. The ux_module script is https://github.com/feilipu/ux_module/blob/master/tools/rc-screen.sh.
 
-The part name for minipro 0.7.4 is `SST39SF040`. Read the identifier before a socket burn. `0xBFB7` is this flash. A socket file must be 524288 bytes. Do not socket-burn while the chip is in the board. The in-situ command is `flash` of the 64 KB shell.
+The part name for minipro 0.7.4 is `SST39SF040`. Read the identifier before a socket burn. `0xBFB7` is this flash. A socket file must be 524288 bytes. Do not socket-burn while the chip is in the board. The product `flash` jumps to ROM `0x0003` and programs the plan payload from chip `0x1000`. It does not erase sector 0. The yash file's `flash` writes the 64 KB shell. That file is not the product.
