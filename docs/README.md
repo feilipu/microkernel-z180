@@ -17,7 +17,7 @@ These pages describe the preemptive kernel and the host proofs under `tests/`. T
 
 - `architecture/method-of-operation.md` — boot, task life cycle, syscall, interrupt, and disk for that machine.
 - `architecture/ei-landing.md` — the enable sites in that machine.
-- `architecture/console-and-disks.md` — the bank-switch proof. There, digit 7 is `BBR` `0xF0`.
+- `architecture/console-and-disks.md` — Ctrl-[ and Ctrl-] move the port. The shell is `BBR` `0xF0`.
 - `architecture/reuse.md` — what this tree reuses from z88dk and CPM-IDE.
 - `design/microkernel-z180-design.md` — the design argument.
 - `design/microkernel-z180-review.md` — the review of that argument.

@@ -63,7 +63,7 @@ New. `src/cpm/spawn.asm` accepts or refuses an image. `src/cpm/tasks.asm` is the
 
 Reused by path. `tests/consoles/bank-switch/Makefile` calls `tools/adapt/drives_consoles.py` and `tools/bank_org.py --profile system`. The link is `tools/z88dk_link.py --set drives`, the same minifat subset the shipped system links. The BDOS ranges are the ranges that adapt script already copies. The z88dk tree and the adapt script stay where they are. This stage does not carry a second copy of either.
 
-New. `tests/consoles/bank-switch/image/policy.asm` is the console lead-in, attach, detach, and the one-bank relog. `tests/consoles/bank-switch/image/disk.asm` adds `drive_map` and the four-slot one-writer table on the disk thread. `tools/rx_order.py` drops the enable between `in0` of the receive data register and the ring store, so a typed prefix pair stays in FIFO order. The prefix byte in that image is `0x1E`. It is not a product key. `tests/consoles/bank-switch/image/tasks.asm` is the three-bank proof. `tests/fixtures/mkfat_bank_switch.py` builds this stage's volume, with empty directories at clusters 9 and 10. The operator answers are `docs/architecture/console-and-disks.md`.
+New. `tests/consoles/bank-switch/image/policy.asm`, `disk.asm`, and `tasks.asm` are files in that test. `tools/rx_order.py` drops the enable between `in0` of the receive data register and the ring store. `tests/fixtures/mkfat_bank_switch.py` builds that stage's volume. These files are not the socket image. The product console is `docs/architecture/console-and-disks.md`.
 
 ## Arithmetic
 

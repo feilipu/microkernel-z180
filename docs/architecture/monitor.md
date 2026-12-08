@@ -11,7 +11,7 @@ Three images are easy to mix up.
 | Plan image | `build/images/plan/socket.bin`. `make plan` builds it. | The operating image. `flash` writes the payload. |
 
 The proof image `system.bin` frames three fixed clients and a placeholder shell in the spare bank (`BBR` `0xC0`). The product image does not. Its shell client uses `BBR` `0xF0`, physical `0xF0000` to `0xFEFFF`. CP/M clients use `BBR` `0x80` through `0xE0`.
-The yash loop, banks 1 to 7, the Ctrl keys, `cpm`, `rmb`, and console detach live in the monitor image and in the bank-switch proof.
+The yash loop, banks 1 to 7, the Ctrl keys, `cpm`, `rmb`, and console detach live in the monitor image.
 Compute and disk work continue while a task is not blocked.
 This nucleus has no detach primitive.
 A ready monitor at priority 3 runs before the disk thread.

@@ -66,8 +66,6 @@ MP/M II wants about 13 KB to 16 KB of common memory. This shell has 4096 bytes. 
 
 The IDE driver is not in this image. Do not format the card in the board unless that was asked for. Do not send `halt`.
 
-In the nucleus console proof, digit 7 is `BBR` `0xF0`. The product map uses that value for the shell.
-
 ## Next
 
 CP/M 3 uses the reserved slots at `0x10000` and `0x20000`. The resident BDOS is 1536 bytes. This common window can hold it and leave 2560 bytes for a common BIOS. The shell document states the split.
