@@ -329,7 +329,9 @@ ss_free:
         push hl
 ss_next:
         pop hl
+        push hl
         call dir_next
+        pop hl
         jr c, ss_adv
         jp nz, st_bad
         ld a, (dirent)
@@ -398,6 +400,7 @@ dj_open:
         jp dir_sdi
 
 ; dj_at. Reopen the directory and step dir_i entries.
+; dir_next clobbers HL, so the remaining count stays on the stack.
 ; Call. Disk thread. dir_clus and dir_i set. Return. Carry set on
 ; that entry. Carry clear on a miss. Clobber. AF, BC, DE, HL.
 dj_at:
@@ -409,7 +412,9 @@ dj_at1:
         or l
         scf
         ret z
+        push hl
         call dir_next
+        pop hl
         ret nc
         dec hl
         jr dj_at1

@@ -34,7 +34,7 @@
 ; pad below.
 ;
 ; Functions 13-24 and 33-35 run on the disk thread. The product image
-; also sends function 27 there. 25, 26, and 32 stay in this bank.
+; also sends function 27 there. 25, 26, 31, and 32 stay in this bank.
 ; The included fragments are cpm22bdos.asm, unchanged.
 
 ; ccp. BDOS base. Equals _cpm_bdos_head/bdos; same offsets, jumps,
@@ -102,7 +102,7 @@ functns:
         ELSE
         defw not_ready
         ENDIF
-        defw not_ready, not_ready, not_ready, not_ready
+        defw not_ready, not_ready, not_ready, getdpb
         defw getuser, disk_go, disk_go, disk_go, not_ready, not_ready, rtn, rtn
         defw not_ready
 
@@ -154,6 +154,15 @@ go_line:
 ; Call. Any unready BDOS function. Return. HL holds 0x00FF. Clobber. HL.
 not_ready:
         ld hl, 0x00FF
+        ld (status), hl
+        ret
+
+; getdpb. BDOS 31, disk parameter block. The address is this bank's
+; bdos_dpb. SD reads BSH at byte 2 and shifts the free-block count
+; left by BSH minus 3. Call. Function 31. Return. status holds
+; bdos_dpb. Clobber. HL.
+getdpb:
+        ld hl, bdos_dpb
         ld (status), hl
         ret
 

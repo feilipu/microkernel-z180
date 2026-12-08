@@ -24,12 +24,13 @@
 # Build the product image and run the shell under z88dk-ticks.
 # The shell is the priority 3 task. It blocks on FN_CONIN.
 # help, banks, and cpm 0 do not mount the card.
-# cpm . 1 mounts the working directory on bank 1 and returns.
+# ls lists the working directory. The fixture root is empty, so the
+# check plants directory entries A and B, and ls must show both.
+# cpm . 1 mounts that directory on bank 1 and returns.
 # Ctrl-] (0x1D) moves port 0 onto that client. DIR then runs there.
-# A byte on port 1 is not echoed. The fixture root is empty, so the
-# check plants directory entries A and B before the mount.
+# A byte on port 1 is not echoed.
 # kern.bin is the linked image. It is not a burn file.
-# 0x1ff7e and 0x0177 in targets.md are the seated socket.
+# 0x1ff7e and 0xbba6 in targets.md are the seated socket.
 set -eu
 
 HERE=$(dirname "$(readlink -f "$0")")
@@ -57,7 +58,7 @@ def need(cond, msg):
 need(kern == img, "kern.bin is not the linked image")
 need(img[0x1003:0x1007] != b"SCB1", "linked image carries a plan header")
 need("0x1ff7e" in doc, "seated length 0x1ff7e missing from targets.md")
-need("0x0177" in doc, "seated crc 0x0177 missing from targets.md")
+need("0xbba6" in doc, "seated crc 0xbba6 missing from targets.md")
 syms = {}
 for line in text.splitlines():
     parts = line.split()
@@ -214,7 +215,7 @@ PY
 set +e
 rm -f "$PROOF/dir-tx1.bin"
 MK_PRODUCT_SHELL=1 \
-MK_PRODUCT_LINES='cpm . 1|!1:Q|^1D|DIR|exit' \
+MK_PRODUCT_LINES='ls|cpm . 1|!1:Q|^1D|DIR|exit' \
 MK_TX1_LOG="$PROOF/dir-tx1.bin" \
 MK_DRIVES_CONSOLES_PROOF="$PROOF/dir-host-io.txt" \
 MK_DRIVES_CONSOLES_FAT="$DIRFAT" \
@@ -231,6 +232,8 @@ text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
 err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
 side = pathlib.Path(sys.argv[3])
 needles = [
+    "D---- 0  A",
+    "D---- 0  B",
     "Bank 1",
     "A>",
     "SRC_A",

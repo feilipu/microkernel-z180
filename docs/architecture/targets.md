@@ -45,7 +45,7 @@ The shell command loop is `shell_task` in that bank. It is not kernel code.
 
 ## Flash image
 
-`make plan` runs `tools/pack_plan.py` and writes `build/images/plan/socket.bin`. The file is 524288 bytes. Sector 0 is the boot ROM. The payload header starts at `0x1000`. The payload length is `0x1FF7E`. The CRC is `0x0177`. The seated record is `docs/bench/board-test.md`.
+`make plan` runs `tools/pack_plan.py` and writes `build/images/plan/socket.bin`. The file is 524288 bytes. Sector 0 is the boot ROM. The payload header starts at `0x1000`. The payload length is `0x1FF7E`. The CRC is `0xBBA6`. The seated record is `docs/bench/board-test.md`.
 
 | Physical | Contents |
 | --- | --- |
@@ -59,9 +59,9 @@ The shell command loop is `shell_task` in that bank. It is not kernel code.
 
 In the linked image, address `0x1000` is `shell_main`, a jump to `proof_main`. Bank code begins at `0x2000`. After `proof_main` copies the low ROM window, the shell bank does not keep that jump. Address 0 becomes `JP shell_trap`. `proof_main`, `shell_task`, and `shell_end` are symbols in `build/images/product/system.map`.
 
-`cpm` copies `0x1000` bytes from the flash window at `BBR` 0, logical `0xE000`, into the asked bank. That span is the CCP and the BDOS stub. The CCP meets the BDOS at `0xE900`. The stub begins with six serial bytes. The standard entry is `JP fbase` at `0xE906`. The word at `0x0006` is `0xE906`. The task PC is `_cpm_ccp_head`. The stack top is `0xE900`. The word at `0x0001` is `0xFF03`, the BIOS warm slot. A console program replaces the low byte of that word and jumps. Disk calls use the BDOS. Function 27 copies the 512-byte allocation bitmap to `0xDE00`. That address is inside the transient program area. A program that stores its own data there loses it on function 27.
+`cpm` copies `0x1000` bytes from the flash window at `BBR` 0, logical `0xE000`, into the asked bank. That span is the CCP and the BDOS stub. The CCP meets the BDOS at `0xE900`. The stub begins with six serial bytes. The standard entry is `JP fbase` at `0xE906`. The word at `0x0006` is `0xE906`. The task PC is `_cpm_ccp_head`. The stack top is `0xE900`. The word at `0x0001` is `0xFF03`, the BIOS warm slot. A console program replaces the low byte of that word and jumps. Disk calls use the BDOS. Function 27 copies the 512-byte allocation bitmap from `fatwin` to `0xDE00`. That address is inside the transient program area. A program that stores its own data there loses it on function 27. Function 31 returns `bdos_dpb` from this bank. The block shift is 4, so one left shift turns free 2 KB blocks into kilobytes.
 
-The disk thread mounts the card on the first request. A sector transfer uses the shell CSI/O driver through `secbuf`. The letter clusters are the shell drive row for that client. The disk task and idle run in the shell bank. The disk stack is `0xE100`. The idle stack is `0xE500`. The shell stack is `0xE900`.
+The disk thread starts the card and mounts it on the first request. It counts free clusters into the volume record and does not write that count back. A sector transfer uses the shell CSI/O driver through `secbuf`. The letter clusters are the shell drive row for that client. The disk task and idle run in the shell bank. The disk stack is `0xE100`. The idle stack is `0xE500`. The shell stack is `0xE900`.
 
 `disk_clear` zeros the FAT work area in that bank. `reap_tab` is the symbol of that name in `build/images/product/system.map`. A store with `BBR` 0 hits the ROM copy. That store does not change the RAM copy.
 

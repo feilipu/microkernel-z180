@@ -277,6 +277,7 @@ The compiler drive has no `OPTIM.COM`, so a Hi-Tech run does not pass `-O`.
 
 Function 27 returns the allocation vector in HL.
 Function 31 returns the disk parameter block in HL.
+That block is `bdos_dpb` in the client bank. The block shift is 4.
 B returns the same high byte as H.
 Each letter uses one parameter block of 8 MB and 2 KB blocks.
 A clear bit is one free 2 KB block, and the vector holds 4096 bits.
@@ -326,7 +327,8 @@ A 16 GB card lands on 64.
 A cluster of 64 sectors needs six shifts.
 The shift count is kept for every shift.
 
-`ls` reads the free-count field in FSInfo.
+On the product image, `ls` copies the free-cluster count from the volume record. The disk thread stored that count on the first mount. The shell does not walk the FAT and does not write the count back.
+The standalone image reads the free-count field in FSInfo.
 A count at or below the cluster total is used.
 An unknown count walks the FAT and is then stored.
 A new or freed cluster updates that count.

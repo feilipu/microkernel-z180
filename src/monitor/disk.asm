@@ -1025,8 +1025,9 @@ vm_keep:
         scf
         ret
 
-; C when a usable FAT32 BPB is mounted. Does not init the card again
-; when vol_ok is already set. The first mount calls sd_init. HL stays.
+; C when a usable volume is mounted. Does not mount again when vol_ok
+; is already set. The product mount is the disk thread's fat_mount.
+; The standalone mount calls sd_init. HL stays.
 ; Call. Shell. Return. Carry set on a mount. Clobber. AF, BC, DE.
 ensure_vol:
         IF PRODUCT
@@ -1037,8 +1038,7 @@ ensure_vol:
         ld a, OP_MOUNT
         call sh_submit
         jp nc, ev_fail
-        ld a, (_cpm_fat_vol+1)
-        ld (vol_csize), a
+        call vol_take
         ld a, 1
         ld (vol_ok), a
         jp ev_yes
@@ -1064,6 +1064,18 @@ ev_fail:
         pop hl
         or a
         ret
+
+        IF PRODUCT
+; vol_take. Copy the mounted cluster size. The free-byte line reads
+; the info-sector count itself, so this does not publish a geometry
+; the shell walker would write back.
+; Call. Shell, after fat_mount. Return. vol_csize stored.
+; Clobber. AF.
+vol_take:
+        ld a, (_cpm_fat_vol+1)
+        ld (vol_csize), a
+        ret
+        ENDIF
 
 ; Protective MBR. Header is LBA 1. work keeps the entry-array LBA.
 ; The first FAT32 boot sector among 16 entries wins.

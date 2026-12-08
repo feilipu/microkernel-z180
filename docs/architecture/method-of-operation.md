@@ -341,8 +341,10 @@ BDOS entry shape matches CPM-IDE 3.0 (and classic BDOS): 6 serial bytes at +0 (`
 | 1, 2, 11 console | `const`, `conin`, `conout` call `syscall` with `FN_CONST`, `FN_CONIN`, `FN_CONOUT`. |
 | 10 line editor | `go_line` calls the CPM-IDE `ed_line` in this bank (`src/cpm/bdos.asm:88–109`). |
 | 13–24 and 33–35 | `disk_go`. The disk thread runs the ROM. |
-| 25, 26, 32 | Stay in this bank: current drive, DMA address, user number (`src/cpm/bdos.asm:33–34`). |
-| 27–31, 36–37, 40 | `not_ready`, status `0x00FF`. |
+| 25, 26, 32 | Stay in this bank: current drive, DMA address, user number (`src/cpm/bdos.asm`). |
+| 27 | `disk_go`. The disk thread paints the allocation bitmap in `fatwin` and copies it to `0xDE00`. |
+| 31 | Stays in this bank. `getdpb` returns `bdos_dpb`. |
+| 28–30, 36–37, 40 | `not_ready`, status `0x00FF`. |
 | 38, 39 | Return the zero status the fbase stored. |
 
 `bind_port` selects the console. The product jumps to `cpm_bios_port`, which reads the shell-bank binding. Register C of a console syscall is the function. Register B is the port. Register E is the small argument (`src/kernel/z180.inc`).
@@ -404,6 +406,7 @@ A zero FCB drive byte means the current drive. `ow_id` writes that letter back i
 - Functions 13, 14, and 24 pass E and do not copy an FCB.
 - Function 18 does not stage DE.
 - Functions 21 and 34 copy the 128-byte DMA record in before the call.
+- Product function 27 does not copy an FCB.
 - Other staged calls copy 36 bytes of FCB into `bdos_fcb` inside `disk_ctx`.
 - Then `syscall` with `FN_DISK`.
 
@@ -411,7 +414,7 @@ A zero FCB drive byte means the current drive. `ow_id` writes that letter back i
 
 ### 6.2 On the disk thread
 
-The thread clears the FAT work area and enters the accept loop. It does not mount at boot. `disk_ensure` calls `fat_mount` on the first request. A missing card records the failure and later requests return that failure. Letter clusters come from the shell drive row. Function 27 copies the 512-byte allocation bitmap from the shell bank to `0xDE00` in the client bank.
+The thread clears the FAT work area and enters the accept loop. It does not mount at boot. `disk_ensure` starts the card, calls `fat_mount`, and counts free clusters into the volume record on the first request. That count is not written to the card. A missing card leaves the volume unmounted, and the next request tries again. Letter clusters come from the shell drive row. Function 27 paints the allocation bitmap in `fatwin` and copies those 512 bytes to `0xDE00` in the client bank. Function 31 does not enter this thread.
 
 The loop is `FN_ACCEPT`.
 

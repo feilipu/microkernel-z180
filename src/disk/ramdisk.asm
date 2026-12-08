@@ -44,7 +44,7 @@ asm_disk_initialize:
 
         IF PRODUCT
 ; ide_read_sector. One sector from the CSI/O card into the caller buffer.
-; The shell driver already initialised the card. Call. HL holds the
+; disk_ensure has already initialised the card. Call. HL holds the
 ; buffer, BCDE the LBA, E low. Return. Carry set and HL advanced by 512.
 ; Carry clear and HL kept when the card refuses. Clobber. AF, BC, DE.
 ide_read_sector:

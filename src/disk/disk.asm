@@ -278,8 +278,8 @@ disk_rom_store:
 defc CPM_ALV            = 0xDE00
 
 ; vec_ship. Copy the shell allocation bitmap into the client bank.
-; Call. fn_save is 27. HL holds the shell window. Return. HL holds
-; CPM_ALV. Clobber. AF, HL.
+; fn_vec paints that bitmap in fatwin.
+; Call. fn_save is 27. Return. HL holds CPM_ALV. Clobber. AF, HL.
 vec_ship:
         ld hl, (disk_waiter)
         inc hl
@@ -587,19 +587,26 @@ bi_no:
         ret
 
         IF PRODUCT
-; disk_ensure. Mount on the first request. A missing card returns NZ
-; and the next request tries again. Letter clusters come from the
-; shell drive row. Call. Disk thread. Return. Z mounted, NZ failed.
+; disk_ensure. Mount on the first request. The card is started here.
+; A CPU reset leaves it out of SPI mode, and a sector read then fails
+; closed. A missing card returns NZ and the next request tries again.
+; An unknown free count is counted into the volume record. That count
+; is not written to the card. Letter clusters come from the shell
+; drive row. Call. Disk thread. Return. Z mounted, NZ failed.
 ; Clobber. AF, BC, DE, HL.
 disk_ensure:
         ld a, (disk_mounted)
         cp 1
         ret z
+        call sd_init
+        jr nc, de_bad
         call fat_mount
         jr nc, de_bad
         ld a, (_cpm_fat_vol)
         or a
         jr z, de_bad
+        ld hl, _cpm_fat_vol+28
+        call _fat_getfree
         ld a, 1
         ld (disk_mounted), a
         xor a

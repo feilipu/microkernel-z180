@@ -1584,10 +1584,16 @@ do_disk:
         ld a, LED_SLOW
         call led_enter
         call sd_init
-        jp nc, fmt_nd
+        jp nc, disk_nd
         call sd_capacity
-        jp nc, fmt_nd
-        jp disk_show
+        jp nc, disk_nd
+        call disk_show
+        jp led_leave
+
+; disk_nd. Card refused. The read flash ends, then the no-disk line.
+disk_nd:
+        call led_leave
+        jp fmt_nd
 
 ; do_cd. cd command. No name returns to the volume root.
 ; A path may contain /. . is here. .. is the parent.
@@ -2072,7 +2078,9 @@ yls_nx:
         jr c, yls_lp
 
 ; yls_end. A match prints the footer. No match prints no file.
+; The read flash ends before either line, so the shell lamp returns.
 yls_end:
+        call led_leave
         ld a, (ls_any)
         or a
         jr z, yls_none
@@ -2224,6 +2232,29 @@ yb_on:
 ; Call. Volume mounted. Return. ls_free valid when ls_fok is set.
 ; Clobber. AF, BC, DE, HL, work, lba, secbuf.
 fat_free:
+        IF PRODUCT
+; The mounted count lives in the volume record. ldir reads HL and
+; writes DE, so the record is the source. A kept count sets ls_fok
+; for the free-byte line. An unknown count stays 0.
+        ld a, (_cpm_fat_vol+25)
+        or a
+        jr z, ff_none
+        ld hl, _cpm_fat_vol+28
+        ld de, ls_free
+        ld bc, 4
+        ldir
+        ld a, 1
+        ld (ls_fok), a
+        xor a
+        ld (fsi_dirty), a
+        ret
+
+ff_none:
+        xor a
+        ld (ls_fok), a
+        ld hl, ls_free
+        jp u32_zero
+        ENDIF
         ld a, (ls_fok)
         or a
         jr z, ff_need
@@ -2668,12 +2699,16 @@ cpm_go:
         call cpm_mount
         jp nc, cpm_nom
         call cpm_cold
-        ret nc
+        jp nc, cpm_back
         call cpm_commit
         call cpm_cold
-        ret nc
+        jp nc, cpm_back
         call cpm_mark
+        call led_bank
 ; cpm_enter. Report the bank, then warm reboot. ccp_warm copies the CCP.
+; The guest lamp is already steady off. This entry stays in the shell
+; bank on the product path. The standalone re-entry has already mapped
+; the guest, so the lamp is not touched again here.
 cpm_enter:
         ld hl, s_bnk
         call put_str
@@ -2695,6 +2730,7 @@ cpm_old:
         or a
         jr z, cpm_none
         IF PRODUCT
+        call led_bank
         jp cpm_enter
         ELSE
         call led_bank
@@ -2781,8 +2817,14 @@ cpm_none:
 
 ; cpm_nom. Drive A is absent. Stay at the shell.
 cpm_nom:
+        call led_leave
         ld hl, s_nomnt
         jp put_str
+
+; cpm_back. The bank warmed during the mount. The shell lamp returns.
+cpm_back:
+        call led_leave
+        ret
 
 ; cpm_miss. The directory name is not here.
 cpm_miss:
@@ -3050,9 +3092,15 @@ do_format:
         ELSE
         call format_go
         ENDIF
-        jp nc, fmt_nd
+        jp nc, fmt_led
+        call led_leave
         ld hl, s_fmt
         jp put_str
+
+; fmt_led. Format failed after the write flash started.
+fmt_led:
+        call led_leave
+        jp fmt_nd
 
 ; fmt_nd. Format refused. The card was missing or not ready.
 fmt_nd:
@@ -3103,6 +3151,7 @@ mkc_name:
 
 ; mkc_done. Tree reported. Prints the line end.
 mkc_done:
+        call led_leave
         ld a, 0x0A
         jp sh_putc
 
@@ -3114,6 +3163,7 @@ mkc_need:
 
 ; mkc_taken. Name taken. Drops the token; the directory already exists.
 mkc_taken:
+        call led_leave
         pop hl
         ld hl, s_mktaken
         jp put_str
@@ -3654,7 +3704,7 @@ do_xget:
         ld a, LED_FAST
         call led_enter
         call file_begin
-        jp nc, fmt_nd
+        jp nc, xg_nd
         ld hl, s_wait
         call put_str
         xor a
@@ -3750,14 +3800,21 @@ xg_eot:
         call sh_putc
         call file_end
         jp nc, xg_fmt
+        call led_leave
         call xm_wipe
         ld de, file_size
         call put_u32
         ld hl, s_bytes
         jp put_str
 
+; xg_nd. The file was not opened. The write flash ends.
+xg_nd:
+        call led_leave
+        jp fmt_nd
+
 ; xg_fmt. Card error after the poll. Erases C, then prints no disk.
 xg_fmt:
+        call led_leave
         call xm_wipe
         jp fmt_nd
 
