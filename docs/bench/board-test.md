@@ -4,13 +4,13 @@ This file is the live test of the chip in the SC131. Continue from the first ste
 
 The console is the existing `rc-screen` session. Do not open a second session. Do not send `halt`. Do not send Ctrl-\.
 
-The chip is seated in the SC131. It was programmed in place on 8 December 2026. The file is `build/images/plan/socket.bin`, 524288 bytes, length `0x1FF7E`, CRC `0xBF07`, sha256 `833be205c8d07c4b59fc49064d379f7cb3616a6d205c27f56985a10b4cd7aba1`. Sector 0 was not in the payload. The board cold-booted this file. `help` lists Ctrl-[ and Ctrl-] and does not list `con`. That seated file places the BDOS base at `0xE91E` and the standard entry at `0xE924`. The source now pins the base at `0xE900` and the entry at `0xE906`. The rebuilt socket file is CRC `0xF700`, sha256 `d7d5d8c268cf9f3fa22210f50201439647fc308aa5ae354c6981d695e950233a`. It has not been programmed.
+The chip is seated in the SC131. It was programmed in place on 8 December 2026. The file is `build/images/plan/socket.bin`, 524288 bytes, length `0x1FF7E`, CRC `0xF700`, sha256 `d7d5d8c268cf9f3fa22210f50201439647fc308aa5ae354c6981d695e950233a`. Sector 0 was not in the payload. The board cold-booted this file. `SURVEY` printed `BDOS at E906` and 59654 bytes in the TPA. The BIOS line was `FF03`. The previous seated file was CRC `0xBF07`, with the BDOS entry at `E924`.
 
 The log below starts from the earlier seated file, CRC `0x8624`. Sector 0 stays in the chip on an in-situ program. The burner payload is the socket file from offset `0x1000` for `0x1FF7E` bytes. That is 130942 bytes, 1023 XMODEM-128 CRC blocks, and two `0x1A` pad bytes.
 
 ## Steps
 
-1. `flash`. Send the payload by XMODEM-128 CRC. The burner must ACK the final EOT, program the span from chip `0x1000`, and cold-boot. The next text is the yash banner and a `>` prompt. A banner with no file sent is not this step.
+1. `flash`. The send order is the Product flash section of `docs/architecture/monitor.md`. Start the sender on this session so it is already reading. Then send `flash` and a return. Do not use `lsx`. The burner must ACK the final EOT, program the span from chip `0x1000`, and cold-boot. The next text is the yash banner and a `>` prompt. A banner with no file sent is not this step.
 2. `format yes`. Cold-format the CSI/O SD card as MBR FAT32. The card is erased by this step.
 3. Load files with `xget`. Exercise `pwd`, `ls`, `cd`, `cp`, `mv`, and `rm` on a small file, a large file, and the critical sizes.
 4. `mkcpm` and `cpm`. Create a drive tree and start a bank.
@@ -26,6 +26,10 @@ The log below starts from the earlier seated file, CRC `0x8624`. Sector 0 stays 
 Exercise each of these lengths, in bytes: 0, 1, 127, 128, 129, 255, 256, 511, 512, 513, 1024, 4095, 4096, 4097, 32768, 65536, and one file above 65536.
 
 ## Log
+
+### Seated image, BDOS at E906
+
+`flash` received 1023 XMODEM-128 CRC blocks and ACKed EOT. The chip programmed and cold-booted. CRC `0xF700`. The banner is `SC131 yash` and the hint is `Ctrl-[ lower client, Ctrl-] higher client, JP 0 resets`. `SURVEY` printed `BDOS at E906`, BIOS `FF03`, and 59654 bytes in the TPA.
 
 ### Seated image, 8 December 2026
 

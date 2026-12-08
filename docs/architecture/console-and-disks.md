@@ -1,29 +1,35 @@
 # Console switch, drive map, and one-bank relog
 
-This page is the bank-switch proof in `tests/consoles/bank-switch/`. It is not the product kernel and it is not the yash file. The product moves a port with Ctrl-[ and Ctrl-]. It does not use Ctrl-^. There is no `con` command. In the yash file, bank 7 is `BBR` `0x80`. The procedure of the nucleus is `docs/architecture/method-of-operation.md`.
+This page records the bank-switch proof in `tests/consoles/bank-switch/`. It is not the product kernel and it is not the yash file. The product moves a port with Ctrl-[ and Ctrl-]. Byte `0x1E` is not a product key. There is no `con` command. In the yash file, bank 7 is `BBR` `0x80`. The procedure of the nucleus is `docs/architecture/method-of-operation.md`.
 
 Seven application banks (`BANK_SLOTS`, `tests/consoles/bank-switch/image/z180.inc:206`). Bank `n` is `BBR` `0x90 + (n - 1) * 0x10` (`index_bbr`, `tests/consoles/bank-switch/image/policy.asm:796–803`). Digit `1` is `0x90`. Digit `7` is `0xF0`. This image installs the system bank and banks 1–3. Banks 4–7 have an entry word of zero (`tests/consoles/bank-switch/image/policy.asm:838–845`).
 
 ## Switching consoles
 
-The lead-in is Ctrl-^ (`0x1E`, `SW_PREFIX`). The next byte is the command (`tests/consoles/bank-switch/image/policy.asm:31–35`, `tests/consoles/bank-switch/image/z180.inc:207–208`).
+Ctrl-[ (`0x1B`) moves the port that received the key to the next lower started client. Ctrl-] (`0x1D`) moves it to the next higher started client. The shell is in that ring. A client that has not been started is skipped. The key is not delivered. With no other started client, the port stays.
 
-| Second byte | What the console path does |
+The shell may hold neither port. A step back onto the shell prints `Returned` and the prompt. ASCI0 starts on the shell. ASCI1 starts unbound. A task keeps one port. The lamp is on for the shell and off for a client.
+
+There is no `con` command and no lead-in byte. Byte `0x1E` is not a switch on the product or on the yash shell. `xget` still stores `0x1B` and `0x1D` as file data.
+
+![The port moves with Ctrl-[ and Ctrl-]. The lower band is the host proof drive row.](../diagrams/console-switch.svg)
+
+The lines below are the host proof image. That image is not the product. Its private prefix byte is `0x1E` (`SW_PREFIX`, `tests/consoles/bank-switch/image/z180.inc:207–208`). The next byte is the command (`tests/consoles/bank-switch/image/policy.asm:31–35`). Do not type that prefix on the board.
+
+| Second byte | What the proof image does |
 | --- | --- |
 | `1`–`3` | Attach this serial port to that bank. |
 | `4`–`7` | Consume the pair. The entry word is zero, so the console stays (`apply_run`, `tests/consoles/bank-switch/image/policy.asm:277–285`). |
 | `R` | Relog the bank currently attached to this port. |
 | `8` or `9` | Consume the pair. The guest does not see it. |
-| a second `0x1E` | Deliver one lead-in byte to the guest. |
-| anything else | Deliver the lead-in, then that byte. |
+| a second `0x1E` | Deliver one prefix byte to the guest. |
+| anything else | Deliver the prefix, then that byte. |
 
-![Console switch and the per-bank drive row in the bank-switch proof](../diagrams/console-switch.svg)
-
-Ctrl plus a digit is the wrong key. CCP line editing already uses `0x01`–`0x08` (`tests/consoles/bank-switch/image/policy.asm:34–35`). A program that calls `CONIN` would see those bytes. Ctrl-^ is outside that set, so the console path can take it before the guest ring.
+A digit alone is not a command. CCP line editing already uses `0x01`–`0x08` (`tests/consoles/bank-switch/image/policy.asm:34–35`). The proof image takes the prefix before the guest ring.
 
 `serve_port` runs the generated ASCI receive body, then `classify` walks only the bytes that serve stored (`tests/consoles/bank-switch/image/policy.asm:43–87`, `tests/consoles/bank-switch/image/policy.asm:91`). A command is queued (`cmd_push`, four slots) and removed from the ring (`feed`, `tests/consoles/bank-switch/image/policy.asm:149–199`). The guest program does not have to call `CONIN`. A computing loop can be switched away on the next decision. `cmd_push` keeps the classify cursor in `DE` (`tests/consoles/bank-switch/image/policy.asm:226–245`). The decision applies one queued command (`apply_pend`, `tests/consoles/bank-switch/image/policy.asm:265–275`). A switch is applied before a relog that was typed after it, because the queue is first in, first out.
 
-The receive drain stays disabled from `in0` of the data register until every new FIFO byte is in the ring. `tools/rx_order.py` removes the `ei` the generated driver places between that `in0` and the store. A burst of Ctrl-^ `3`, Ctrl-^ `R` stays in the order it was typed. The enable sites that remain are `docs/architecture/ei-landing.md`.
+The receive drain stays disabled from `in0` of the data register until every new FIFO byte is in the ring. `tools/rx_order.py` removes the `ei` the generated driver places between that `in0` and the store. A burst of `0x1E`, `3`, `0x1E`, `R` stays in the order it was typed. The enable sites that remain are `docs/architecture/ei-landing.md`.
 
 One console belongs to one bank. `cons_attach` starts as ASCI0 on bank 1 (`BBR 0x90`) and ASCI1 on nobody (`tests/consoles/bank-switch/image/nucleus.asm:1237–1240`). `bank_cons` is the reverse map. Attaching a bank that already owns the other port detaches that port first (`attach_port`, `tests/consoles/bank-switch/image/policy.asm:314–354`). Selecting the bank that already owns this port does nothing.
 
@@ -38,7 +44,7 @@ What the task is doing when its console leaves:
 
 Coming back flushes the 16 buffered bytes, then the in-flight byte, then wakes that `CONOUT` (`flush_bank`, `flush_putc`, `tests/consoles/bank-switch/image/policy.asm:519–554`). `flush_n` counts flushed bytes for bank 1. A parked `CONIN` is armed again after the flush, and only if the ring still has a byte is the wake flag set (`tests/consoles/bank-switch/image/policy.asm:472–500`). Bytes typed while the bank was away are not replayed. They were delivered to the bank that held the port.
 
-The host proof types Ctrl-^ `2` after four `A` bytes, waits until bank 2 has printed, types Ctrl-^ `1`, and requires bank 1's counter to have moved while the console was away. The banner line `F=` is how many of those saved `A` bytes the flush sent. The line after it is `PASS`.
+The host proof sends `0x1E` then `2` after four `A` bytes, waits until bank 2 has printed, sends `0x1E` then `1`, and requires bank 1's counter to have moved while the console was away. The banner line `F=` is how many of those saved `A` bytes the flush sent. The line after it is `PASS`.
 
 Under ticks DMA the flush sends 3 saved `A` bytes. Four `A` bytes are already on the wire when the away event is posted. The fourth `CONOUT` has not stored its count, so that byte is not in the detach slot. The wire still carries all 32 `A` bytes.
 
@@ -79,7 +85,7 @@ The host proof holds SHARE.TXT on the shared A: from bank 1, lets bank 2 read th
 
 ## Relog one bank
 
-Ctrl-^ `R` on a port restarts the bank attached to that port (`apply_relog`, `tests/consoles/bank-switch/image/policy.asm:291–312`). It is not `FN_KILL`. An entry word of zero refuses. The nucleus, the disk thread, and the other banks stay as they are (`tests/consoles/bank-switch/image/policy.asm:640–641`).
+`0x1E` then `R` on a port restarts the bank attached to that port (`apply_relog`, `tests/consoles/bank-switch/image/policy.asm:291–312`). It is not `FN_KILL`. An entry word of zero refuses. The nucleus, the disk thread, and the other banks stay as they are (`tests/consoles/bank-switch/image/policy.asm:640–641`).
 
 Under the disabled interrupt, `relog_now` defers when that bank's TCB is `disk_waiter` or still sits in `q_waiters` (`tests/consoles/bank-switch/image/policy.asm:642–680`). One deferred relog is stored. `sys_done` calls `relog_deferred` after it has woken the waiter and cleared `disk_waiter` (`tests/consoles/bank-switch/image/nucleus.asm:352–373`). `dequeue_waiter` zeroes the queue slot when it copies the TCB out (`tests/consoles/bank-switch/image/nucleus.asm:1101–1125`). A stale slot would defer every later relog of a bank that had used the disk.
 
@@ -95,7 +101,7 @@ The rebuild (`tests/consoles/bank-switch/image/policy.asm:706–769`):
 
 `c_life` lives in common. Relog does not clear it, so the second entry of the proof's wedged bank does not smash page zero again (`tests/consoles/bank-switch/image/tasks.asm:259–277`). The wedge stores `0` at `0x0005` and `0xFF` in `bdos_drive`, then yields. The yield keeps the bank runnable and leaves the rest of the tick for the other banks. The second life requires `0x0005 = 0xC3` and a drive byte of zero, then reads the fixture on A:.
 
-The host proof sends Ctrl-^ `3`, Ctrl-^ `R` as one burst after the console is back on bank 1 and the disk work has published its mark. `RELOG_BANK` must be `0x83`. Bank 1 then reads the fixture and the shared file again and prints `PASS`.
+The host proof sends `0x1E` then `3`, then `0x1E` then `R`, as one burst after the console is back on bank 1 and the disk work has published its mark. `RELOG_BANK` must be `0x83`. Bank 1 then reads the fixture and the shared file again and prints `PASS`.
 
 ## Roam: drop to shell, start a guest, attach
 
@@ -107,7 +113,7 @@ This is the operator path proved in `tests/consoles/roam/`. The shell bank runs 
 | `4`–`7` | Attach this serial port to that bank. The entry word must be non-zero: `sys_start` publishes the guest's entry (`tests/consoles/roam/image/policy.asm`), so a start followed by that digit attaches. Banks without a program still refuse. |
 | `1`–`3` | Attach this serial port to that bank (the counter printers and the parked bank). |
 
-The lead-in stays Ctrl-^ (`0x1E`). It does not collide with the multiplexers the operator already runs: herdr's default prefix is `ctrl+b`, tmux defaults to `ctrl+b`, GNU screen defaults to `ctrl+a`. A terminal that sends `0x1E` for Ctrl-^ (the standard caret-notation byte, distinct from `0x01`–`0x08` used by CCP line editing and from `0x03`/`0x13` flow control) reaches the console path, which takes the pair before the guest ring.
+The roam image uses the same private prefix, `0x1E`. That byte is not a key on the product or on the yash shell. The proof takes the pair before the guest ring.
 
 Three details the roam proof established beyond the bank-switch shape:
 
@@ -115,7 +121,7 @@ Three details the roam proof established beyond the bank-switch shape:
 - `cl_fin` consumes the classified span instead of rewinding it: the receive count is recomputed as receive-pointer minus read-pointer each pass, and a held lead-in stays in the hold state rather than being re-fed as a second byte. Rewinding re-presents a lead-in to itself, which desynchronises the pair machine and loses commands.
 - Detached output still buffers (16 bytes plus the waiter) and the reattach flush still wakes the writer. The guest's first 16 `G` bytes flush on attach; the 17th wakes it; it prints the remaining 15, reports `PASS`, and stops.
 
-The host proof roams `1`–`2`–`1`, drops to the shell with Ctrl-^ `S`, waits for the `ROAM> ` flush to drain, attaches the guest bank with `5`, and requires 32 `G` bytes plus `PASS` on the console. The banner line `F=` is how many saved `A` bytes the bank-1 reattach flush sent. The primary run waits for a quiet line so its `A_COUNT=64` snapshot stays deterministic. A second run sets `MK_ROAM_FLUSH_INJECT=1` and sends the Ctrl-^ `S` pair after the reattach flush emits its first byte: the pair still reaches the classifier and the shell/guest path completes, which is the `ROAM_FLUSH_OK` line. The checker's success lines are `ROAM_OK` (`EVTS=2,1,4,5`, `SHELL=1`, `STARTED=5`, `G_COUNT=32`, `A_COUNT=64`, `B_COUNT=16`) and `ROAM_FLUSH_OK`.
+The host proof roams `1`–`2`–`1`, drops to the shell with `0x1E` then `S`, waits for the `ROAM> ` flush to drain, attaches the guest bank with `5`, and requires 32 `G` bytes plus `PASS` on the console. The banner line `F=` is how many saved `A` bytes the bank-1 reattach flush sent. The primary run waits for a quiet line so its `A_COUNT=64` snapshot stays deterministic. A second run sets `MK_ROAM_FLUSH_INJECT=1` and sends the `0x1E` `S` pair after the reattach flush emits its first byte. The pair still reaches the classifier and the shell path completes. That line is `ROAM_FLUSH_OK`. The checker's success lines are `ROAM_OK` (`EVTS=2,1,4,5`, `SHELL=1`, `STARTED=5`, `G_COUNT=32`, `A_COUNT=64`, `B_COUNT=16`) and `ROAM_FLUSH_OK`.
 
 ## Warm after return/reset, ready on reattach
 

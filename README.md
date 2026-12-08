@@ -34,7 +34,7 @@ The prompt is `>`.
 - `mv src dst` moves one file. An existing destination is refused.
 - `rmb n` clears the warm lock. A later `cpm` can mount a new directory on that bank.
 - `mkcpm name` makes the drive tree `name/A` through `name/P`.
-- `format yes` writes one MBR FAT32 partition. `xget` receives one file by XMODEM-128 CRC. On the product, `flash` jumps to the ROM burner at `0x0003` and takes no filename. The yash file's `flash` programs a file into the chip.
+- `format yes` writes one MBR FAT32 partition. `xget` receives one file by XMODEM-128 CRC. On the product, `flash` jumps to the ROM burner at `0x0003` and takes no filename. Start the sender before that command. Do not use `lsx`. The send order is the Product flash section of `docs/architecture/monitor.md`. The yash file's `flash` programs a file into the chip.
 
 The shell prints `Bank N` before CP/M starts. A warm bank keeps its drives.
 

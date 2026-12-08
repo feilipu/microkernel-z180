@@ -32,7 +32,7 @@ Use the existing `rc-screen` session. Do not open a second screen on the FTDI. D
 
 The script in this tree is `tools/rc-screen`. The screen config beside it is `tools/screenrc-rc`.
 
-The part name for minipro 0.7.4 is `SST39SF040`. `SST39SF040@DIP32` is not in that database. Read the identifier before a socket erase. `0xBFB7` is this flash. A socket file must be 524288 bytes. The yash file's `flash` writes the 64 KB shell and does not erase sector 0. The product `flash` jumps to ROM `0x0003` and programs the plan payload from chip `0x1000`. It does not erase sector 0.
+The part name for minipro 0.7.4 is `SST39SF040`. `SST39SF040@DIP32` is not in that database. Read the identifier before a socket erase. `0xBFB7` is this flash. A socket file must be 524288 bytes. The yash file's `flash` writes the 64 KB shell and does not erase sector 0. The product `flash` jumps to ROM `0x0003` and programs the plan payload from chip `0x1000`. It does not erase sector 0. The send order is Product flash. Do not use `lsx` for that command.
 
 ## Product placement
 
@@ -45,6 +45,32 @@ The microkernel lives in common RAM. The shell bank holds the shell, the disk ta
 Link addresses are symbols in `build/images/product/system.map`. `cpm` starts the CCP in the asked bank. The product BDOS base is `0xE900`. The standard entry is `0xE906`. `CALL 5` jumps there. The stub ends at `0xF000`. `xget` is in the shell client. The host check does not call it.
 
 `flash` jumps to `0x0003` in the boot ROM. Cold boot does not enter that address. The product disk thread mounts the card on the first request.
+
+## Product flash
+
+`flash` takes no filename. It jumps to ROM `0x0003`. The burner copies sector 0 into SRAM at physical `0x80000`. It receives one XMODEM-128 CRC image into physical RAM at `0x81000`. A good image is programmed from chip `0x1000`. Sector 0 is not erased. An address at or above `0x80000` is refused. A finished program cold-boots through `fl_reset`. A failure writes `0xE5` to I/O port 1 and halts. Press the reset button. Do not pulse DTR.
+
+The file is `build/images/plan/socket.bin`. The payload starts at offset `0x1000`. The length is the 24-bit value at offset `0x1007`. Pad the payload with `0x1A` until the length is a multiple of 128. Length `0x1FF7E` needs two pad bytes. That is 1023 blocks. The burner stops at the header length. The pad bytes are not stored past that length.
+
+Each packet is `SOH`, the block number, its complement, 128 data bytes, and a CRC. The packet CRC is CRC-16/XMODEM. The initial value is 0. The polynomial is `0x1021`. Send the high byte first. The header CRC in the file uses initial value `0xFFFF`. Leave those two header bytes as the file stored them.
+
+The burner sends at most eight `C` bytes. A timeout uses one of those eight. After a good packet it sends ACK (`0x06`) and then another `C`. The sender waits for ACK, NAK (`0x15`), or CAN (`0x18`). It ignores the extra `C`. After the last block it sends EOT (`0x04`) and waits for ACK the same way.
+
+Use the existing `rc-screen` session. Do not open the USB serial node. Do not start a second screen.
+
+1. Confirm the shell prompt is `>`.
+2. Cut the payload from the socket file.
+3. Start the sender so it is already reading.
+4. Attach it with `screen -X exec !!.` on that session.
+5. Wait until the sender log says it is reading.
+6. Send `flash` and a return.
+7. Do not type until the banner returns.
+
+`lsx` is the wrong sender. `rc-screen --send` waits one second. The eight `C` bytes end before it reads. `--delay-startup 0` writes an error onto the board. A `flash` line sent while `lsx` owns the window does not reach the board.
+
+Write the sender log to a file. Protocol bytes go to the board only. Success is an ACK of EOT, a silent program, then the banner and `>`.
+
+The yash command is different. It is the section Yash in-situ program.
 
 The table below is the yash file. It is not the product map.
 
@@ -481,7 +507,9 @@ Reading the data register does not clear those flags.
 A failed `xget` sends CAN, closes the file, and clears the flags.
 Bare `xget` still prints `yash: expected argument`.
 
-## In-situ program
+## Yash in-situ program
+
+This section is the yash file. The product command is Product flash.
 
 `flash` writes one working-directory file into the SST39SF040.
 The form is `flash name` or `flash name hhhhh`.
@@ -684,7 +712,7 @@ The dump of address `0x66` starts with `ED 45`.
 The ROM bytes at `0xE75A` are `C3 5A E3`.
 
 The host check then mounts `SYS` on bank 2.
-Ctrl-^ stays in that bank and the CCP prints `?`.
+Byte `0x1E` stays in that bank and the CCP prints `?`.
 Ctrl-[ enters bank 1, which has no saved program, so the CCP starts.
 Ctrl-] resumes bank 2 at its command line, then Ctrl-] returns to the shell.
 Ctrl-[ from the shell resumes bank 2, then bank 1, then returns to the shell.
