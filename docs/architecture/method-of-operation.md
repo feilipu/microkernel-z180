@@ -69,7 +69,7 @@ The index wraps when the next pointer is the end marker.
 That marker value is `0xFFFF`.
 A blocked task leaves its list, and a wake inserts it at the tail.
 
-The product ready lists and TCBs sit in the shell bank at `0x0200`. The shell bank is `BBR` `0xF0`. Offsets from `KDATA` are in `src/kernel/z180.inc`. Link addresses are in `build/images/product/system.map`. The canary is `0xFF5D`. Boot binds ASCI0 to the shell and leaves ASCI1 unbound. Ctrl-[ and Ctrl-] move a port. `FN_BIND` readies a blocked task that gains the port, unless that task is the disk waiter or already on a console chain. The result byte is 0. A client with no port yields in BIOS `CONIN` and stays ready. `banks` names that client warm and prints the directory `cpm` mounted. A stopped or running row names that directory too. A cold row does not. The shell row is `0 shell` while the shell holds ASCI0. The shell with no port parks in the console gate. A console call that blocked in the gate returns once with A = 0. `cpm n` on a running client binds this port to that client. Ctrl-[ and Ctrl-] move a port the same way. A client that has not been started stays unbound until one of those actions.
+The product ready lists and TCBs sit in the shell bank at `0x0200`. The shell bank is `BBR` `0xF0`. Offsets from `KDATA` are in `src/kernel/z180.inc`. Link addresses are in `build/images/product/system.map`. The canary is `0xFF5D`. Boot binds ASCI0 to the shell and leaves ASCI1 unbound. `Ctrl-[` and `Ctrl-]` move a port. `FN_BIND` readies a blocked task that gains the port, unless that task is the disk waiter or already on a console chain. The result byte is 0. A client with no port yields in BIOS `CONIN` and stays ready. `banks` names that client warm and prints the directory `cpm` mounted. A stopped or running row names that directory too. A cold row does not. The shell row is `0 shell` while the shell holds ASCI0. The shell with no port parks in the console gate. A console call that blocked in the gate returns once with A = 0. `cpm n` on a running client binds this port to that client. `Ctrl-[` and `Ctrl-]` move a port the same way. A client that has not been started stays unbound until one of those actions.
 
 The labels below are the working image. They are the `bss_bank0` block at `KDATA` in `src/kernel/system.asm`. That block is in the shell bank, `BBR` `0xF0`. A client bank does not hold these words. The link is `build/images/product/system.map`.
 
@@ -283,7 +283,7 @@ A second `FN_SHELL` while one take is current returns `0xFF`. The first taker st
 
 `sys_kill` detaches the caller from the disk waiter, the disk queue, and every console chain. It then blocks that caller. A later wake cannot insert the dead task. It does not park two readers on one port.
 
-The shell is `BBR` `0xF0`. `BBR` `0x80` is CP/M bank 1. Ctrl-[ and Ctrl-] move an ASCI port across the shell and the started clients. The shell may be left with no port. There is no `con` command.
+The shell is `BBR` `0xF0`. `BBR` `0x80` is CP/M bank 1. `Ctrl-[` and `Ctrl-]` move an ASCI port across the shell and the started clients. The shell may be left with no port. There is no `con` command.
 This nucleus has no detach primitive.
 Compute and disk work continue.
 A task blocked on the console stays parked until a byte arrives or that task is killed.
@@ -453,7 +453,7 @@ Open `src/` for the procedure in sections 3 through 6. Open the directory named 
 
 ## 9. Console switch
 
-Ctrl-[ and Ctrl-] move the port that received the key. The shell is in that ring. The key is not delivered. `cpm` starts a client and returns to the prompt. `rmb` clears one bank. The procedure is `docs/architecture/console-and-disks.md`.
+`Ctrl-[` and `Ctrl-]` move the port that received the key. The shell is in that ring. The key is not delivered. `cpm` starts a client and returns to the prompt. `rmb` clears one bank. The procedure is `docs/architecture/console-and-disks.md`.
 
 ## 10. FreeRTOS and MP/M
 

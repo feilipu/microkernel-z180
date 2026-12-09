@@ -35,7 +35,7 @@ The part name for minipro 0.7.4 is `SST39SF040`. `SST39SF040@DIP32` is not in th
 
 The product map is in `docs/architecture/targets.md` and in `src/kernel/z180.inc`. The kernel has no RAM bank. The shell uses `BBR` `0xF0`. Seven CP/M clients use `BBR` `0x80` through `0xE0`. Bank 7 is `BBR` `0xE0`.
 
-The product shell does not write `BBR` from the command loop. `md`, Ctrl-\, and the guest disk gate stay in the standalone shell. `cpm` starts a client and returns to the prompt. `rmb` clears one. Ctrl-[ (`0x1B`) and Ctrl-] (`0x1D`) move the port that received the key across the shell and the started clients. The key is not delivered. The shell may be left with no port. A step back onto the shell prints `Returned`. There is no `con` command. A bank copy goes through `dma_span`. An address at or above `0xF000` is common. A zero length copies nothing.
+The product shell does not write `BBR` from the command loop. `md`, Ctrl-\, and the guest disk gate stay in the standalone shell. `cpm` starts a client and returns to the prompt. `rmb` clears one. `Ctrl-[` (`0x1B`) and `Ctrl-]` (`0x1D`) move the port that received the key across the shell and the started clients. The key is not delivered. The shell may be left with no port. A step back onto the shell prints `Returned`. There is no `con` command. A bank copy goes through `dma_span`. An address at or above `0xF000` is common. A zero length copies nothing.
 
 The microkernel switch lives in common RAM. The shell bank holds the shell, the disk task, idle, and `nu_decision`. The ASCI rings are in common RAM at `0xFB00`–`0xFE7F`. Boot copies the ROM window into the shell bank. A TRAP in the shell kills that task. `JP 0` in the shell restarts the command loop.
 
@@ -100,19 +100,19 @@ Sector 0 is the boot ROM. The plan payload at physical `0x1000` copies the kerne
 
 `cpm` copies the CCP and the BDOS stub from the flash window at `BBR` 0, starting at the CCP head, for the span up to `0xF000`. It then plants page zero in the asked bank. `JP` at `0x0000` is BIOS WBOOT `0xFF03`. `JP` at `0x0005` lands on `0xE906`. Address `0x0066` stays inside the FCB. NMI is not handled. The TPA runs from `0x0100` to `0xE900`. The copy does not fill the TPA below the CCP.
 
-The shell prints `Bank N` and returns to the prompt. The client runs while the shell waits for the next command. A client with no serial port stays scheduled. Its console output is kept until a port arrives. Console input yields until a port is bound, then waits for a byte. `banks` names that client warm and prints the directory `cpm` mounted, in the same form as the yash row (`1 warm /SYS`). A stopped or running row names that directory too. A cold row does not. The shell row is the port digit, a space, and `shell`. While the shell holds ASCI0 that row is `0 shell`. `cpm n` on a client that is still held gives this port to that bank. The shell then waits with no port. A refused bind prints `busy`.
+The shell prints `Bank N` and returns to the prompt. The client runs while the shell waits for the next command. A client with no serial port stays scheduled. Up to 16 bytes of its console output are kept until a port arrives. Console input yields until a port is bound, then waits for a byte. `banks` names that client warm and prints the directory `cpm` mounted, in the same form as the yash row (`1 warm /SYS`). A stopped or running row names that directory too. A cold row does not. The shell row is the port digit, a space, and `shell`. While the shell holds ASCI0 that row is `0 shell`. `cpm n` on a client that is still held gives this port to that bank. The shell then waits with no port. A refused bind prints `busy`.
 
 A command with no bank takes the lowest bank from 1 to 7 whose drive set is empty. When all seven have a drive set, the shell prints `no bank`. `cpm name n` mounts when that bank has no client. A live client prints `warm bank N` and keeps its drives. Exit clears the warm lock and leaves the bank cold, so the same command starts it again. A missing `A` prints `A: not mounted` and stays at the prompt. `cpm n` on a bank that has never mounted still starts that client. It does not print `no drives`.
 
 `rmb n` clears the warm lock and clears that client. The shell's saved drive set for the bank stays, so a later `cpm n` starts it again.
 
-Ctrl-[ and Ctrl-] move the port that received the key across the shell and the started clients. The key is not delivered. The shell may be left with no port.
+`Ctrl-[` and `Ctrl-]` move the port that received the key across the shell and the started clients. The key is not delivered. The shell may be left with no port.
 
 ![cpm, the warm lock, and rmb](../diagrams/cpm-banks.svg)
 
 ## Product commands
 
-The product dispatch is `rmb`, `rm`, `cp`, `mv`, `disk`, `cd`, `pwd`, `ls`, `cpm`, `format`, `mkcpm`, `flash`, `xget`, `banks`, `halt`, and `help`. There is no `md` and no `con`. `flash` takes no filename, asks for a retype, and jumps to ROM `0x0003`. Ctrl-[ and Ctrl-] move the port that received the key. `cpm` starts the client and returns to this prompt. `cpm n` on a running client gives this port to that bank. `cpm n` on a bank that has never mounted starts the client and does not print `no drives`. A cold mount with no `A` still prints `A: not mounted`.
+The product dispatch is `rmb`, `rm`, `cp`, `mv`, `disk`, `cd`, `pwd`, `ls`, `cpm`, `format`, `mkcpm`, `flash`, `xget`, `banks`, `halt`, and `help`. There is no `md` and no `con`. `flash` takes no filename, asks for a retype, and jumps to ROM `0x0003`. `Ctrl-[` and `Ctrl-]` move the port that received the key. `cpm` starts the client and returns to this prompt. `cpm n` on a running client gives this port to that bank. `cpm n` on a bank that has never mounted starts the client and does not print `no drives`. A cold mount with no `A` still prints `A: not mounted`.
 
 ## Yash commands
 
@@ -227,7 +227,7 @@ A card read blinks slowly.
 A card write blinks quickly.
 The shell still prints each fault when the command runs.
 `help` does not list those faults.
-The product startup banner is `SC131 yash`, that machine line, the copyright line, and a `Type help` hint. The yash file adds a Ctrl-[ line after that hint.
+The product startup banner is `SC131 yash`, that machine line, the copyright line, and a `Type help` hint. The yash file adds a `Ctrl-[` line after that hint.
 The help heading is `SC131 yash - SC131 shell`.
 
 The shell prints each byte on ASCI0 and on ASCI1.
@@ -296,7 +296,7 @@ On this image `ccp_warm` starts that client and returns to the prompt.
 BDOS function 0 enters `cpm_bios_wboot`. A TRAP kills the client. Otherwise the CCP restarts.
 `exit` returns to the shell prompt.
 
-Ctrl-[ (`0x1B`) and Ctrl-] (`0x1D`) move the port that received the key.
+`Ctrl-[` (`0x1B`) and `Ctrl-]` (`0x1D`) move the port that received the key.
 The shell is in that ring. The shell may hold neither port.
 The key is not delivered.
 `xget` still stores `0x1B` and `0x1D` as file data.
@@ -345,7 +345,7 @@ The word `yes` retyped proceeds.
 An empty or mismatched line prints `format aborted` and returns with no write run.
 A card with no protective slot formats without asking.
 An unreadable sector 0 refuses like a missing card.
-Ctrl-[ and Ctrl-] are not delivered to that line.
+`Ctrl-[` and `Ctrl-]` are not delivered to that line.
 The card stays untouched.
 With no warm bank, the ask stays open.
 Back up a GPT card before formatting it here.
@@ -636,9 +636,9 @@ The ROM bytes at `0xE75A` are `C3 5A E3`.
 
 The host check then mounts `SYS` on bank 2.
 Byte `0x1E` stays in that bank and the CCP prints `?`.
-Ctrl-[ enters bank 1, which has no saved program, so the CCP starts.
-Ctrl-] resumes bank 2 at its command line, then Ctrl-] returns to the shell.
-Ctrl-[ from the shell resumes bank 2, then bank 1, then returns to the shell.
+`Ctrl-[` enters bank 1, which has no saved program, so the CCP starts.
+`Ctrl-]` resumes bank 2 at its command line, then `Ctrl-]` returns to the shell.
+`Ctrl-[` from the shell resumes bank 2, then bank 1, then returns to the shell.
 
 The card holds `MD5.COM` in `A` with size 128 and first byte `C9`.
 

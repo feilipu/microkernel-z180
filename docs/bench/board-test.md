@@ -55,7 +55,7 @@ Exercise each of these lengths, in bytes: 0, 1, 127, 128, 129, 255, 256, 511, 51
 
 ### Seated image, 8 December 2026
 
-`flash` received 1023 XMODEM-128 CRC blocks and ACKed EOT. The chip programmed and cold-booted. CRC `0xBF07`. The help text lists Ctrl-[ and Ctrl-]. There is no `con` line. `cpm sys` printed `Bank 1` and returned to the shell prompt.
+`flash` received 1023 XMODEM-128 CRC blocks and ACKed EOT. The chip programmed and cold-booted. CRC `0xBF07`. The help text lists `Ctrl-[` and `Ctrl-]`. There is no `con` line. `cpm sys` printed `Bank 1` and returned to the shell prompt.
 
 The screen `lsx` attachment did not receive the burner's `C` bytes. The transfer that completed read and wrote the holder PTY.
 

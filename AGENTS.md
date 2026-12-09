@@ -12,9 +12,9 @@ CP/M clients use `BBR` `0x80`, `0x90`, `0xA0`, `0xB0`, `0xC0`, `0xD0`, and `0xE0
 
 Common RAM keeps the switch, the interrupt code, and the tick count. The ready lists and the TCBs sit in the shell bank at `0x0200`. A client bank cannot see them. The scheduler maps the shell bank before the walk. The product common tail, the disk thread, and `fat_mount` are symbols in `build/images/product/system.map`. Boot copies the disk thread and the shell into the shell bank.
 
-This nucleus has no detach primitive. Compute and disk work continue. A client with no serial port stays scheduled. Console output is kept until a port arrives. Console input yields until a port is bound, then waits for a byte. `banks` names that client warm. A client that holds a port and is blocked on it stays parked until a byte arrives or the port moves. The shell with no port stays parked. On the product, `cpm` returns to the prompt and the shell blocks in `FN_CONIN`. A second client can run. Ctrl-[ and Ctrl-] move the port that received the key across the shell and the started clients. The shell may be left with no port. There is no `con` command. `rmb` clears a client from that prompt. A port held by a cleared client returns to the shell when the shell holds neither port. A second `FN_SHELL` while one take is current returns `0xFF`. The product console path is Ctrl-[ and Ctrl-], not `FN_SHELL`.
+This nucleus has no detach primitive. Compute and disk work continue. A client with no serial port stays scheduled. Up to 16 bytes of console output are kept until a port arrives. Console input yields until a port is bound, then waits for a byte. `banks` names that client warm. A client that holds a port and is blocked on it stays parked until a byte arrives or the port moves. The shell with no port stays parked. On the product, `cpm` returns to the prompt and the shell blocks in `FN_CONIN`. A second client can run. `Ctrl-[` and `Ctrl-]` move the port that received the key across the shell and the started clients. The shell may be left with no port. There is no `con` command. `rmb` clears a client from that prompt. A port held by a cleared client returns to the shell when the shell holds neither port. A second `FN_SHELL` while one take is current returns `0xFF`. The product console path is `Ctrl-[` and `Ctrl-]`, not `FN_SHELL`.
 
-`make check` builds the host tests under `tests/`. Those tests are not the socket image. The product binds ASCI0 to the shell at boot and leaves ASCI1 unbound. `cpm` does not bind a port. Ctrl-[ and Ctrl-] move the port that received the key.
+`make check` builds the host tests under `tests/`. Those tests are not the socket image. The product binds ASCI0 to the shell at boot and leaves ASCI1 unbound. `cpm` does not bind a port. `Ctrl-[` and `Ctrl-]` move the port that received the key.
 
 The plan image is `build/images/plan/socket.bin`. The shell client uses `BBR` `0xF0`. `cpm` starts banks 1 to 7. Those banks are `BBR` `0x80` through `0xE0`. `cpm 0` is refused. `BBR` `0x80` is bank 1. There is no system bank.
 
@@ -48,7 +48,7 @@ In that file, `BBR` `0xF0` is not a client bank. The product map assigns `BBR` `
 
 Common RAM is the 4 KB window at `0xF000`. In this shell it ends at `0xFF4C`. The shell prints on both ports. A CP/M bank splits them into TTY and CRT. Each port is 115200 8N2. The clock is 36.864 MHz.
 
-Ctrl-[ steps to the lower warm bank. Ctrl-] steps to the higher warm bank. The shell is in that ring.
+`Ctrl-[` steps to the lower warm bank. `Ctrl-]` steps to the higher warm bank. The shell is in that ring.
 
 The card is FAT32 on the SC131 SD port. `cpm` mounts `A` through `P` from letter directories. Users 0 to 15 share one directory on each drive. The FCB stores the start cluster and the size. A later read uses that chain when the lock is gone.
 
