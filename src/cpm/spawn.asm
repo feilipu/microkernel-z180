@@ -21,7 +21,7 @@
 ; SOFTWARE.
 ;
 ; spawn_image. Place an image at 0x0100 in a user bank. Refuses a zero
-; length, a length past CCP_ORG - 0x0100, the system bank, and any bank
+; length, a length past the BDOS entry - 0x0100, the system bank, and any bank
 ; that is not a user bank or the spare; refusal returns A = 0xFF and
 ; writes nothing. A fitting image is DMA-copied and returns A = 0, and
 ; plant_page0 runs in the destination including the spare. The system
@@ -35,7 +35,7 @@ spawn_image:
         or e
         jr z, spawn_no
         push hl
-        ld hl, CCP_ORG - 0x0100
+        ld hl, _cpm_bdos_fbase - 0x0100
         or a
         sbc hl, de
         pop hl
@@ -95,7 +95,7 @@ spawn_prove:
         jr nz, spawn_bad_x
         ld c, BBR_SPARE
         ld hl, fit_byte
-        ld de, CCP_ORG - 0x0100 + 1
+        ld de, _cpm_bdos_fbase - 0x0100 + 1
         call spawn_image
         ld (spawn_over), a
         cp 0xFF

@@ -33,9 +33,10 @@
 ; below bdos_stack. A stub longer than 0x700 bytes fails the page
 ; pad below.
 ;
-; Functions 13-24 and 33-35 run on the disk thread. The product image
-; also sends function 27 there. 25, 26, 31, and 32 stay in this bank.
-; The included fragments are cpm22bdos.asm, unchanged.
+; Functions 13-24, 28, 30, 33-36, and 40 run on the disk thread. The
+; product image also sends function 27 there, which refuses it. 25, 26,
+; 29, 31, 32, 37-39 stay in this bank. The included fragments are
+; cpm22bdos.asm, unchanged.
 
 ; ccp. BDOS base. Equals _cpm_bdos_head/bdos; same offsets, jumps,
 ; and error bytes as CPM-IDE 3.0. Call. Never directly; page zero
@@ -102,9 +103,9 @@ functns:
         ELSE
         defw not_ready
         ENDIF
-        defw not_ready, not_ready, not_ready, getdpb
-        defw getuser, disk_go, disk_go, disk_go, not_ready, not_ready, rtn, rtn
-        defw not_ready
+        defw disk_go, disk_go, getrov, getdpb
+        defw getuser, disk_go, disk_go, disk_go, disk_go, not_ready, rtn, rtn
+        defw disk_go
 
 ; wboot. Warm boot. Exits a running COM via FN_KILL. With no COM,
 ; the product client re-enters the CCP. The other images stop with 'W'.
@@ -116,11 +117,12 @@ wboot:
         ld c, FN_KILL
         jp syscall
 
-; wboot_stop. No COM running. The product CCP is already in the bank.
-; The two pad bytes keep this stub the same length, tail 0xF000.
+; wboot_stop. No COM running. Function 0 goes through the common BIOS
+; entry, which keeps the TRAP split and reaches the CCP reloader. The
+; two pad bytes keep this stub the same length, tail 0xF000.
 wboot_stop:
         IF PRODUCT
-        jp _cpm_ccp_head
+        jp cpm_bios_wboot
         defb 0, 0
         ELSE
         ld e, 'W'
@@ -154,6 +156,14 @@ go_line:
 ; Call. Any unready BDOS function. Return. HL holds 0x00FF. Clobber. HL.
 not_ready:
         ld hl, 0x00FF
+        ld (status), hl
+        ret
+
+; getrov. BDOS 29, read-only vector. The two bytes live in this bank's
+; disk context, so the answer needs no disk call. goback returns HL from
+; status. Call. Function 29. Return. status holds the vector. Clobber. HL.
+getrov:
+        ld hl, (bdos_ro)
         ld (status), hl
         ret
 
@@ -227,7 +237,6 @@ conout:
 bind_port:
         IF PRODUCT
         jp cpm_bios_port
-        defs 8
         ELSE
         in0 a, (BBR)
         cp BBR_B
@@ -275,11 +284,13 @@ disk_go:
         jr z, dg_write
         cp 34
         jr z, dg_write
+        cp 40
+        jr z, dg_write
         jr dg_stage
 
 ; dg_write. Stage a 128-byte DMA record in before the call. Covers
-; functions 21 and 34. Call. Interrupts stay enabled. Return. Record in bdos_rec.
-; Clobber. AF, BC, DE, HL.
+; functions 21, 34, and 40. Call. Interrupts stay enabled. Return.
+; Record in bdos_rec. Clobber. AF, BC, DE, HL.
 dg_write:
         call copy_dma_in
 ; dg_stage. Stage the 36-byte FCB into bdos_fcb. Covers the staged calls.
@@ -314,7 +325,9 @@ dg_sorted:
         jr c, dg_tail
         cp 33
         jr c, dg_ret
-        cp 36
+        ; 33-40 all need the FCB copied back. Functions 36 and 40 stop
+        ; after that; 33/34/35 continue to the read/write tail.
+        cp 41
         jr c, dg_tail
 
 ; dg_ret. Plain return. The ROM status already sits in HL.
@@ -360,24 +373,53 @@ dg_read:
         jp copy_dma_out
 
 ; copy_dma_in. Stage the caller's 128-byte DMA record into bdos_rec.
+; The product uses the common burst helper for a client-bank address.
+; A DMA address in common memory (0xF000 and above) keeps the ldir path,
+; because the helper's bank byte assumes the current bank.
 ; Call. bdos_dma holds the caller address. Return. Staged.
-; Clobber. BC, DE, HL.
+; Clobber. A, BC, DE, HL (the burst helper keeps BC/DE/HL).
 copy_dma_in:
+        IF PRODUCT
+        ld hl, (bdos_dma)
+        ld a, h
+        cp 0xF0
+        ld de, bdos_rec
+        jr nc, cdi_ldir
+        jp dma_rec
+cdi_ldir:
+        ld bc, 128
+        ldir
+        ret
+        ELSE
         ld hl, (bdos_dma)
         ld de, bdos_rec
         ld bc, 128
         ldir
         ret
+        ENDIF
 
 ; copy_dma_out. Copy bdos_rec back to the caller's DMA address.
-; Return. Copied. Clobber. BC, DE, HL.
+; Return. Copied. Clobber. A, BC, DE, HL (the burst helper keeps the rest).
 copy_dma_out:
+        IF PRODUCT
+        ld de, (bdos_dma)
+        ld a, d
+        cp 0xF0
+        ld hl, bdos_rec
+        jr nc, cdo_ldir
+        jp dma_rec
+cdo_ldir:
+        ld bc, 128
+        ldir
+        ret
+        ELSE
         ld hl, (bdos_dma)
         ex de, hl
         ld hl, bdos_rec
         ld bc, 128
         ldir
         ret
+        ENDIF
 
 ; fcb_copyback. Copy the opened FCB fields back to the caller. Copies the
 ; drive byte, EX, S2, and RC, then CR and r0 to r2. S1 is left alone.
@@ -478,8 +520,17 @@ open_ok:        defs 1, 0
 open_name:      defs 11, 0
 open_drv:       defs 1, 0
 bdos_fcb:       defs 36, 0
-bdos_rec:       defs 128, 0
+; The product record is not part of the context. The disk thread ships it
+; separately with DMA0, so ctx_pull/ctx_push move 138 bytes, not 266.
+; The proof image keeps the old context shape: its disk paths expect the
+; record to ride with the context.
+        IF PRODUCT
 disk_ctx_end:
+        ENDIF
+bdos_rec:       defs 128, 0
+        IF !PRODUCT
+disk_ctx_end:
+        ENDIF
 
 stub_canary:    defb 0xC3
 
