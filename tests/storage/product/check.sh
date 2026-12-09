@@ -30,7 +30,7 @@
 # Ctrl-] (0x1D) moves port 0 onto that client. DIR then runs there.
 # A byte on port 1 is not echoed.
 # kern.bin is the linked image. It is not a burn file.
-# 0x1ff7e and 0xbba6 in targets.md are the seated socket.
+# 0x1ff7e and 0xbb15 in targets.md are the built socket.
 set -eu
 
 HERE=$(dirname "$(readlink -f "$0")")
@@ -57,8 +57,8 @@ def need(cond, msg):
 
 need(kern == img, "kern.bin is not the linked image")
 need(img[0x1003:0x1007] != b"SCB1", "linked image carries a plan header")
-need("0x1ff7e" in doc, "seated length 0x1ff7e missing from targets.md")
-need("0xbba6" in doc, "seated crc 0xbba6 missing from targets.md")
+need("0x1ff7e" in doc, "built length 0x1ff7e missing from targets.md")
+need("0xbb15" in doc, "built crc 0xbb15 missing from targets.md")
 syms = {}
 for line in text.splitlines():
     parts = line.split()
@@ -332,39 +332,131 @@ if len(img) != 5 + clusters:
     raise SystemExit(f"sector count {len(img)}")
 PY
 
-set +e
-MK_PRODUCT_SHELL=1 \
-MK_FLASH_PROOF=1 \
-MK_PRODUCT_LINES='flash FLASH.BIN 10000|yes' \
-MK_FLASH_IMAGE="$FLASHFAT" \
-MK_FLASH_DUMP="$PROOF/flash-dump.bin" \
-MK_DRIVES_CONSOLES_PROOF="$PROOF/flash-host-io.txt" \
-MK_DRIVES_CONSOLES_FAT="$FAT" \
-    "$TICKS" -mz180 -x "$BUILD/system.map" -end proof_done \
-    -int 128 -lua "$REPO/tests/models/storage-system.lua" \
-    -counter 20000000 "$BUILD/system-raw.bin" >"$PROOF/flash-banner.txt" 2>"$PROOF/flash-ticks.err"
-rc=$?
-set -e
-echo "ticks_exit=$rc" >>"$PROOF/flash-ticks.err"
+eval "$(python3 - "$BUILD/system.map" << 'PY'
+import pathlib, sys
+syms = {}
+for line in pathlib.Path(sys.argv[1]).read_text().splitlines():
+    parts = line.split()
+    if len(parts) >= 3 and parts[1] == "=" and parts[2].startswith("$"):
+        syms[parts[0]] = int(parts[2][1:], 16)
+base = 0xF0000
+print(f"PORT_TASK0_PHYS={base + syms['PORT_TASK0']:X}")
+print(f"PORT_TASK1_PHYS={base + syms['PORT_TASK1']:X}")
+print(f"TCB_SHELL_VAL={syms['TCB_SHELL']:X}")
+PY
+)"
 
-python3 - "$PROOF/flash-banner.txt" "$PROOF/flash-ticks.err" << 'PY'
+flash_run() {
+    name=$1
+    lines=$2
+    end=${3:-proof_done}
+    bind=0
+    if [ "$name" = port ]; then
+        bind=1
+    fi
+    rm -f "$PROOF/flash-$name-banner.txt" "$PROOF/flash-$name-ticks.err" \
+        "$PROOF/flash-$name-tx1.bin"
+    set +e
+    MK_PRODUCT_SHELL=1 \
+    MK_FLASH_PROOF=1 \
+    MK_FLASH_BIND="$bind" \
+    MK_FLASH_BIND_P0="$PORT_TASK0_PHYS" \
+    MK_FLASH_BIND_P1="$PORT_TASK1_PHYS" \
+    MK_FLASH_BIND_SHELL="$TCB_SHELL_VAL" \
+    MK_TX1_LOG="$PROOF/flash-$name-tx1.bin" \
+    MK_PRODUCT_LINES="$lines" \
+    MK_FLASH_IMAGE="$FLASHFAT" \
+    MK_FLASH_DUMP="$PROOF/flash-$name-dump.bin" \
+    MK_DRIVES_CONSOLES_PROOF="$PROOF/flash-$name-host-io.txt" \
+    MK_DRIVES_CONSOLES_FAT="$FAT" \
+        "$TICKS" -mz180 -x "$BUILD/system.map" -end "$end" \
+        -int 128 -lua "$REPO/tests/models/storage-system.lua" \
+        -counter 20000000 "$BUILD/system-raw.bin" \
+        >"$PROOF/flash-$name-banner.txt" 2>"$PROOF/flash-$name-ticks.err"
+    rc=$?
+    set -e
+    echo "ticks_exit=$rc" >>"$PROOF/flash-$name-ticks.err"
+}
+
+# Positive: the bare command asks for the retype, the shell accepts it,
+# and only then jumps to ROM 0x0003. The model stops at that jump, so
+# the command has to have reached the shell first.
+flash_run positive 'flash|yes'
+# Negative: a documented standalone form is refused before any prompt
+# or ROM entry, then the shell still runs a later command.
+flash_run negative 'flash FLASH.BIN 10000'
+# Console on ASCI1: the shell refuses the burner, which only talks on
+# ASCI0. The model redirects shell_bind's PORT_TASK0 write.
+flash_run port '@1flash'
+
+python3 - "$PROOF/flash-positive-banner.txt" "$PROOF/flash-positive-ticks.err" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
 err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
 fail = []
 if "rom flash entry" not in err:
     fail.append("flash did not jump to ROM 0x0003")
-# error() stops ticks before the banner reaches this file.
+for need in ("> flash", "Retype yes to program the chip."):
+    if need not in text:
+        fail.append(f"banner missing {need!r}")
+if "takes no argument" in text:
+    fail.append("bare command was refused")
 if "Programmed " in text or "Programmed " in err:
     fail.append("kernel programmer still ran")
-for bad in ("no disk", "no FAT", "flash range", "flash align",
-            "verify failed", "program aborted", "flash timeout", "flash id"):
-    if bad in text:
-        fail.append(f"banner has {bad!r}")
+if "program aborted" in text:
+    fail.append("retype was not accepted")
 if fail:
     print(text[-4000:])
     print(err[-2000:])
     print("\n".join(fail))
     raise SystemExit(1)
-print("product flash PASS")
+print("product flash positive PASS")
+PY
+
+python3 - "$PROOF/flash-negative-banner.txt" "$PROOF/flash-negative-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+if "rom flash entry" in err:
+    fail.append("argument form still jumped to ROM")
+for need in ("> flash FLASH.BIN 10000", "flash takes no argument", "\n> "):
+    if need not in text:
+        fail.append(f"banner missing {need!r}")
+if "Retype yes" in text:
+    fail.append("argument form asked for a retype")
+if "ticks_exit=0" not in err:
+    fail.append("negative run did not finish cleanly:\n" + err)
+if fail:
+    print(text[-4000:])
+    print(err[-2000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product flash negative PASS")
+PY
+
+python3 - "$PROOF/flash-port-tx1.bin" "$PROOF/flash-port-banner.txt" "$PROOF/flash-port-ticks.err" << 'PY'
+import pathlib, sys
+tx1, banner, err = map(pathlib.Path, sys.argv[1:])
+side = tx1.read_text(errors="replace") if tx1.exists() else ""
+text = banner.read_text(errors="replace")
+errtext = err.read_text(errors="replace")
+fail = []
+if "flash needs ASCI0; Ctrl-[ to return the shell" not in side:
+    fail.append("port refusal missing from ASCI1")
+if "\n> " not in side:
+    fail.append("port run did not return to the prompt")
+if "rom flash entry" in errtext:
+    fail.append("port form still jumped to ROM")
+if "flash needs ASCI0" in text:
+    fail.append("refusal printed on ASCI0")
+if "ticks_exit=0" not in errtext:
+    fail.append("port run did not finish cleanly:\n" + errtext)
+if fail:
+    print(side[-4000:])
+    print(text[-4000:])
+    print(errtext[-2000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product flash port PASS")
 PY

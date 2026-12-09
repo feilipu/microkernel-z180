@@ -173,6 +173,14 @@ local prod_on = os.getenv("MK_PRODUCT_SHELL") == "1"
 -- leave the gate unset, so CNTR still looks like a missing card and
 -- a write below 0x80000 still does not stick.
 local flash_on = os.getenv("MK_FLASH_PROOF") == "1"
+-- Product port proof. shell_bind writes TCB_SHELL to PORT_TASK0. A
+-- redirected write puts the shell on ASCI1 instead, as a bind would.
+local bind_on = os.getenv("MK_FLASH_BIND") == "1"
+local bind_p0 = tonumber(os.getenv("MK_FLASH_BIND_P0") or "", 16)
+local bind_p1 = tonumber(os.getenv("MK_FLASH_BIND_P1") or "", 16)
+local bind_shell = tonumber(os.getenv("MK_FLASH_BIND_SHELL") or "", 16)
+local bind_state = 0
+local bind_done = false
 -- The product disk thread bit-bangs CSI/O. The storage proof does not,
 -- and a missing card there stays a removed card. The flash proof and
 -- the product shell both need the sector image.
@@ -934,18 +942,21 @@ local cpu_fetch = false
 function memory_read(addr, typ, cycles)
     if typ == ticks.MEM_TYPE_INST then
         cpu_fetch = true
-        last_pc = addr & 0xFFFF
+        local pc = addr & 0xFFFF
         if flash_on then
             save_sector0()
-            if last_pc == 0 and sst_erases > 0 then
+            if pc == 0 and sst_erases > 0 then
                 flash_dump()
             end
             -- The product flash command is a jump to ROM 0x0003.
             -- system-raw.bin does not contain the burner.
-            if last_pc == 0x0003 then
+            -- The reset stub falls through 0x0002 into out0 at 0x0003,
+            -- so only a fetch that did not follow 0x0002 is the jump.
+            if pc == 0x0003 and last_pc ~= 0x0002 then
                 error("rom flash entry")
             end
         end
+        last_pc = pc
     end
     if typ == ticks.MEM_TYPE_PHYSICAL then
         return mem_byte(addr)
@@ -977,6 +988,24 @@ function memory_write(addr, value, typ, cycles)
     end
     if prod_on and cpu_fetch and phys < 0x80000 then
         return 0
+    end
+    if bind_on and not bind_done and bind_p0 ~= nil
+            and bind_p1 ~= nil and bind_shell ~= nil then
+        if bind_state == 0 and phys == bind_p0
+                and value == (bind_shell & 0xFF) then
+            bind_state = 1
+            mem[bind_p1] = value
+            return 0
+        end
+        if bind_state == 1 and phys == bind_p0 + 1
+                and value == ((bind_shell >> 8) & 0xFF) then
+            mem[bind_p1 + 1] = value
+            mem[bind_p0] = 0
+            mem[bind_p0 + 1] = 0
+            bind_state = 0
+            bind_done = true
+            return 0
+        end
     end
     mem[phys] = value
     return 0
