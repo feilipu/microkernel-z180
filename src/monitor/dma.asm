@@ -26,7 +26,8 @@
 ; Physical A19-A12 is (base + logical A15-A12) mod 256. A11-A0 pass
 ; through. Shell bases have a zero low nibble, so the bank byte is
 ; base >> 4 and the low 16 bits stay the logical address.
-; Common uses CBR 0xF0. secbuf at 0xF200 is physical 0xFF200.
+; Common uses CBR 0xF0. secbuf at 0xA370 is physical 0xFA370 in the
+; shell bank.
 ;
 ; LDI is 12 T. LDIR is 14 T on a repeated byte and 12 T on the last,
 ; so n bytes cost 14n-2 T with no memory wait.
@@ -35,8 +36,11 @@
 ; This program sequence is 275 T at no waits before the channel runs.
 ; Three LD rr,nn plus LDIR are 14n+25 T. DMA wins when n is at least 51.
 ; One memory wait and three I/O waits raise that point to about 58.
-; Counts below 64 stay on LDIR. DMODE stays 0. Burst holds the CPU
-; and a second console overruns, so this path does not use burst.
+; Counts below 64 stay on LDIR. The product record and CCP copies use
+; chunked bursts of at most 128 bytes: one burst is under one character
+; time, and the CPU and interrupts run between chunks. A single long
+; burst (or this cycle-steal path for the whole copy) can overrun a
+; second console.
 
 defc DMA_MIN            = 64
 
@@ -108,6 +112,7 @@ dr_di:
         and DSTAT_DE0
         jr nz, dr_di
         ret
+dma_run_end:
 
 ; dma_bytes. Copy BC bytes from HL to DE in the current map.
 ; Call. HL is the source. DE is the destination. BC is the count.

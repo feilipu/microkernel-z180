@@ -139,9 +139,13 @@ disk_ready:
         jr z, ow_claim
         cp 23
         jr z, ow_rename
+        cp 28
+        jr z, ow_attr
         cp 30
         jr z, ow_attr
         cp 34
+        jr z, ow_claim
+        cp 40
         jr z, ow_claim
         IF PRODUCT
         cp 15
@@ -150,7 +154,7 @@ disk_ready:
         jr z, ow_read
         ENDIF
 ; Every other staged function here is read-only or register-only:
-; 13, 14, 17, 18, 24, 27, 33, 35, 36. The proof also falls through
+; 13, 14, 17, 18, 24, 27, 29, 33, 35, 36. The proof also falls through
 ; for 15 and 20. A new mutating function must join the guard list
 ; above, not fall through to disk_dispatch.
         jr disk_dispatch
@@ -205,12 +209,44 @@ ow_deny:
 disk_dispatch:
         call disk_dispatch_call
 disk_after:
+        IF PRODUCT
+        ; Read-class calls leave the record in the shell bdos_rec. Move
+        ; it back to the caller's own stub before the context is pushed.
+        ld a, (fn_save)
+        cp 17
+        jr z, da_in
+        cp 18
+        jr z, da_in
+        cp 20
+        jr z, da_in
+        cp 33
+        jr z, da_in
+        jr da_go
+da_in:
+        call rec_ship_in
+da_go:
+        ENDIF
         call ctx_push
         ld c, FN_DONE
         call syscall
         jp disk_loop
 
 disk_dispatch_call:
+        IF PRODUCT
+        ; Write-class calls carry the caller's record in bdos_rec. The
+        ; context copy no longer includes it; move it once, before the ROM.
+        ld a, (fn_save)
+        cp 21
+        jr z, ddc_out
+        cp 34
+        jr z, ddc_out
+        cp 40
+        jr z, ddc_out
+        jr ddc_go
+ddc_out:
+        call rec_ship_out
+ddc_go:
+        ENDIF
         ld a, (fn_save)
         ld c, a
         cp 13
@@ -256,8 +292,9 @@ disk_reg_bad:
         ret
 
 ; disk_rom. ROM call. Runs rom_go for the staged function and stores HL
-; in status. Product function 27 returns the client bitmap address,
-; not the shell window. Call. C holds the function. Return. Status stored.
+; in status. Function 27 is refused in the product image: the bitmap
+; stays in fatwin with the disk server and no client bank is written.
+; Call. C holds the function. Return. Status stored.
 ; Clobber. AF, BC, DE, HL.
 disk_rom:
         call rom_go
@@ -265,39 +302,15 @@ disk_rom:
         ld a, (fn_save)
         cp 27
         jr nz, disk_rom_store
-        call vec_ship
+        ; No readable 512-byte window exists above 0xE906 in a client
+        ; bank, so the vector is not offered. The caller must not
+        ; dereference it. Recorded as an owned deviation in the handoff.
+        ld hl, 0xFFFF
         ENDIF
 
 disk_rom_store:
         ld (status), hl
         ret
-
-        IF PRODUCT
-; 512 bytes under the CCP. DSM 4095 needs that many allocation bits.
-; A COM that stores its own data here loses it on function 27.
-defc CPM_ALV            = 0xDE00
-
-; vec_ship. Copy the shell allocation bitmap into the client bank.
-; fn_vec paints that bitmap in fatwin.
-; Call. fn_save is 27. Return. HL holds CPM_ALV. Clobber. AF, HL.
-vec_ship:
-        ld hl, (disk_waiter)
-        inc hl
-        inc hl
-        ld a, (hl)
-        ld (dma_dst_bbr), a
-        ld a, BBR_SHELL
-        ld (dma_src_bbr), a
-        ld hl, fatwin
-        ld (dma_src), hl
-        ld hl, CPM_ALV
-        ld (dma_dst), hl
-        ld hl, 512
-        ld (dma_len), hl
-        call dma_span
-        ld hl, CPM_ALV
-        ret
-        ENDIF
 
 ; disk_mount_bad. Mount failed. Stash the minifat code from L (1 sector
 ; error, 3 not ready, 13 no filesystem per the mini-fat.md error contract;
@@ -472,7 +485,47 @@ ctx_dma:
         or a
         sbc hl, de
         ld (dma_len), hl
+        IF PRODUCT
+        jp dma_span_burst
+        ELSE
         jp dma_span
+        ENDIF
+
+        IF PRODUCT
+; rec_ship_out. DMA the caller's 128-byte record into the shell bdos_rec
+; before a write-class ROM call. The record is not part of the context,
+; so this is the one crossing of the bank boundary.
+; Call. disk_waiter holds the TCB. Return. Copied. Clobber. AF, BC, HL.
+rec_ship_out:
+        ld hl, (disk_waiter)
+        inc hl
+        inc hl
+        ld a, (hl)
+        ld (dma_src_bbr), a
+        ld a, BBR_SHELL
+        ld (dma_dst_bbr), a
+        jr rec_ship_go
+
+; rec_ship_in. DMA the shell bdos_rec back to the caller after a
+; read-class ROM call, before the waiter resumes.
+; Call. disk_waiter holds the TCB. Return. Copied. Clobber. AF, BC, HL.
+rec_ship_in:
+        ld hl, (disk_waiter)
+        inc hl
+        inc hl
+        ld a, (hl)
+        ld (dma_dst_bbr), a
+        ld a, BBR_SHELL
+        ld (dma_src_bbr), a
+
+rec_ship_go:
+        ld hl, bdos_rec
+        ld (dma_src), hl
+        ld (dma_dst), hl
+        ld hl, 128
+        ld (dma_len), hl
+        jp dma_span_burst
+        ENDIF
 
 ; Copy this caller's 16 letter-clusters into the ROM's one table.
 ; A zero cluster is an unmounted letter. Sharing is two banks naming

@@ -2077,6 +2077,14 @@ fcb_take:
 ; Call. bd_fn and the staged arguments are set.
 ; Clobber. AF, BC, DE, HL.
 bdr_alv:
+        IF PRODUCT
+        ; No readable 512-byte window sits above the BDOS entry in a
+        ; client bank. Refuse function 27 instead of writing 0xDE00.
+        ; This path is not reachable in the product shell (bd_gate is
+        ; proof-only), but the branch must not plant a TPA write.
+        ld hl, 0xFFFF
+        jp bdr_ptr
+        ELSE
         ld a, (bd_drv_c)
         cp 16
         jp nc, ba_none
@@ -2390,6 +2398,7 @@ ba_bbr:
         ld hl, bios_alv
         ENDIF
         jp bdr_ptr
+        ENDIF
 
 ; bdr_dpb. Function 31. One disk parameter block for every letter.
 ; Call. bd_fn and the staged arguments are set.
