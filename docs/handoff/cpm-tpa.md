@@ -1,6 +1,6 @@
 # CP/M TPA handoff
 
-The contract below is the CP/M 2.2 rule and the plan in `docs/design/microkernel-z180-design.md`. The seated image CRC `0xF719` (HEAD `0ef440d`) does not implement it. This file is the list of code to change. Do not treat the seated behaviour as the plan.
+The contract below is the CP/M 2.2 rule and the plan in `docs/design/microkernel-z180-design.md`. The built image (CRC `0xD8D7`) implements it. The seated chip still runs the `0ef440d` image (CRC `0xF719`) until `flash` or a socket burn seats the rebuilt image. This file is the record of what changed. Do not treat the seated behaviour as the plan.
 
 A transient program knows `CALL 5` and the word at `0001`. The word at `0006` is the BDOS entry, `0xE906`. That address is the lowest byte the system owns. The TPA is `0x0100` up to that byte. The program sets its stack there and may store through the CCP. The kernel has no stack and no storage in that range. The kernel stack is the common stack at `0xFFDE`. The kernel canary is `0x5A` at `0xFF5D`.
 
@@ -12,7 +12,7 @@ Shell, disk, and idle are kernel tasks in the shell bank. Their stacks (`0xE900`
 
 ## 1. Client stack and canary
 
-The kernel plants a 128-byte stack and the byte `0xA5` in the client TPA, then the seated image stops checking that byte.
+The seated image plants a 128-byte stack and the byte `0xA5` in the client TPA, then stops checking that byte. The built image plants neither: a client bank has no kernel canary and every byte below `0xE906` is the program's.
 
 | Site | What it does |
 | --- | --- |
@@ -58,10 +58,17 @@ On product return, function 0, and warm boot, copy `0xE000`–`0xE8FF` from bank
 | `src/monitor/monitor.asm` `secbuf` | `defs 512` at line 6248. The product map has `secbuf` at `0xA370`, section `code_bank0`. |
 | `src/monitor/dma.asm` | Comment says `secbuf` is at `0xF200`. That comment is stale. |
 
-Stop writing the bitmap at `0xDE00`. Function 27's address, when a program is allowed to read it, is above `0xE906`. The bitmap itself stays with the disk server. Move the 128-byte record between `secbuf` and the client with DMA0. `src/monitor/dma.asm` `dma_run` is the cycle-steal path. Counts below 64 stay on `ldir` today (`DMA_MIN`). A 128-byte record is above that floor.
+Stop writing the bitmap at `0xDE00`. The built product refuses function 27 with `HL = 0xFFFF`: no readable 512-byte window exists above `0xE906` in a client bank, and the bitmap stays with the disk server. The precondition is that no in-tree caller depends on the vector; the `ALV.COM` proof asserts the refusal and the kept TPA. Supporting the call is the separate BDOS page-growth decision recorded below. Move the 128-byte record between `secbuf` and the client with DMA0. `src/monitor/dma.asm` `dma_run` is the cycle-steal path. Counts below 64 stay on `ldir` today (`DMA_MIN`). A 128-byte record is above that floor.
 
-Do not add a 512-byte buffer in a client bank. `secbuf` is the host buffer. Common memory is the other place the plan allows. `BBR` 0 is the flash window and is not a write buffer.
+Do not add a 512-byte buffer in a client bank. `secbuf` is the host buffer. Common memory is the other place the plan allows. `BBR` 0 is the flash window and is not a write buffer. The built image ships the record in `bdos_rec` and moves it across the bank boundary once per call with a 128-byte DMA0 burst; `disk_ctx` no longer carries the record.
 
 ## Docs and the seated chip
 
-The architecture pages state this contract. The chip still runs `0ef440d`. A new image gets a new CRC from `pack_plan`. Do not invent one. `tests/storage/product/check.sh` requires the strings `0x1ff7e` and `0xf719` in `docs/architecture/targets.md` until that image is seated and the needle is updated from the new pack.
+The architecture pages state this contract. The built image gets its CRC from `pack_plan`; do not invent one. The chip still runs `0ef440d` until the rebuilt image is seated. `tests/storage/product/check.sh` requires `0x1ff7e` and the built CRC in `docs/architecture/targets.md`; update both from the packer's own output after any further change.
+
+## Deviations recorded by the build
+
+- **Function 27 (HL = 0xFFFF).** No in-tree caller depends on the allocation vector. The full rework is the BDOS page growth: CCP `0xD000`, BDOS `0xD900`, entry `0xD906`, TPA `0x0100`–`0xD905`, with the 512-byte window in the client stub. The captain's standing cost acceptance covers the one-page TPA shrink. This change does not take it.
+- **CCP COM-load cap (F1).** The vendored CCP compares the load end against `CBASE` (`0xE000`), so the largest accepted COM ends at `0xDF00`; the contract top is `0xE806`. The deviation is the safe direction. The fix is a CPM-IDE change, not a post-link patch.
+- **BIOS disk entries (F4).** Disk I/O stays on BDOS. HOME/SELDSK/SETTRK/SETSEC/SETDMA/READ/WRITE return `A = 1`.
+- **ASCI0 receive ring.** The product shrinks the ring from 256 to 128 bytes (96-byte `/RTS` threshold, 9.2 ms) to fund the common CCP reloader and `dma_rec`. ASCI1 stays at 256/128 because it has no `/RTS`. The proof images keep 256.

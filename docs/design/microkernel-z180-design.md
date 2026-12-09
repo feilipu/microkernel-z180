@@ -16,7 +16,7 @@ The first disk service is CPM-IDE mini-FAT (`common/fatfs.asm`). That code alrea
 
 Libraries stay in the language they are already written in. The hot path stays assembly.
 
-Common Area 1 stays the top 4KB (`CBAR = 0xF0`, logical `0xF000`–`0xFFFF`). Each application bank is a 64KB physical stride whose top 4KB is covered by that common area, so the program sees 60KB. The seated machine puts the shell at `BBR` `0xF0` and CP/M banks 1 to 7 at `BBR` `0x80` through `0xE0`. The ASCI rings are in common RAM at `0xFB00`–`0xFE7F`. The image does not write `retn` at `0x0066`. NMI stays unhandled. That map is `src/kernel/z180.inc`. There is no system bank. The name `BANK_0` below is the session-0 plan, not a bank in the seated image. The procedure of the seated image is `docs/architecture/method-of-operation.md`. The startup that programs `CBAR`, `CBR`, and `BBR` is a custom block. The stock `+scz180` preamble programs a different `CBAR`.
+Common Area 1 stays the top 4KB (`CBAR = 0xF0`, logical `0xF000`–`0xFFFF`). Each application bank is a 64KB physical stride whose top 4KB is covered by that common area, so the program sees 60KB. The seated machine puts the shell at `BBR` `0xF0` and CP/M banks 1 to 7 at `BBR` `0x80` through `0xE0`. The ASCI rings are in common RAM at `0xFB80`–`0xFE7F`. The image does not write `retn` at `0x0066`. NMI stays unhandled. That map is `src/kernel/z180.inc`. There is no system bank. The name `BANK_0` below is the session-0 plan, not a bank in the seated image. The procedure of the seated image is `docs/architecture/method-of-operation.md`. The startup that programs `CBAR`, `CBR`, and `BBR` is a custom block. The stock `+scz180` preamble programs a different `CBAR`.
 
 MP/M, if it is built, is a client personality on the same nucleus. It is not a second dispatcher. The path diagrams and the comparison are in `docs/architecture/method-of-operation.md`.
 
@@ -215,7 +215,7 @@ These facts come from the Z180 FreeRTOS port under `Container/ubuntu-data/z88dk-
 
 The common area is already packed, and the pack is the budget for the nucleus:
 
-- `0xF000` upward: aligned buffers. ASCI0 receive is 256 bytes, ASCI0 transmit 128, ASCI1 the same shape, Those ring sizes stay. Am9511A buffers are not reserved. ASCI0 already throttles the sender with `/RTS`: `CNTLA0` bit 4 at 0 drives the pin low, and at 1 drives it high (UM0050). The receive ISR sets the bit at `__ASCI0_RX_FULLISH` (`0xF0`) and `asm_asci0_getc` clears it at `__ASCI0_RX_EMPTYISH` (`0x08`). If a later count shows Common Area 1 short of bytes, the ASCI0 receive ring is the buffer to shrink, to a smaller power of two the driver already accepts (8, 16, 32, 64, 128). The transmit ring is this machine’s own output queue and moves only if the receive shrink is not enough. ASCI1 has no `/RTS` pin, so its rings stay at 256 and 128.
+- `0xF000` upward: aligned buffers. ASCI0 receive is 256 bytes, ASCI0 transmit 128, ASCI1 the same shape. The product image applies the sanctioned ASCI0 receive shrink to 128 bytes (96-byte `/RTS` threshold) to fund the CCP reloader; the proof images keep 256 bytes. Am9511A buffers are not reserved. ASCI0 already throttles the sender with `/RTS`: `CNTLA0` bit 4 at 0 drives the pin low, and at 1 drives it high (UM0050). The receive ISR sets the bit at `__ASCI0_RX_FULLISH` (`0xF0`) and `asm_asci0_getc` clears it at `__ASCI0_RX_EMPTYISH` (`0x08`). If a later count shows Common Area 1 short of bytes, the ASCI0 receive ring is the buffer to shrink, to a smaller power of two the driver already accepts (8, 16, 32, 64, 128). The transmit ring is this machine’s own output queue and moves only if the receive shrink is not enough. ASCI1 has no `/RTS` pin, so its rings stay at 256 and 128.
 - Driver code follows those buffers.
 - The IM2 vector table is at `0xFFE0` so it never moves. Z180 internal vectors occupy `0xFFE0` through `0xFFF1`. With `I = 0xFF` and `IL = 0xE0`, PRT0 is `0xFFE4` and PRT1 is `0xFFE6`.
 - The system stack starts at `0xFFDE` and grows down. A canary at the end of common code is checked once per second from the system tick. Error `0x40` means the stack met the code.
@@ -457,7 +457,7 @@ The seated shell bank on the SC131 is `BBR` `0xF0`, mapped when the scheduler is
 - the disk server. On the SC131 the sector call is `diskio_sd.c`. On the SC130 and the SC126 it is the PATA driver, not linked yet
 - later, FatFs, and the APU and I2C servers
 
-The shell program, the ready lists, the TCBs, the disk queue, and the serial waiter words sit in the shell bank at `0x0200`. A client bank does not hold those words. A store at `0x0200` in a client is that program. Common memory holds the switch, the ASCI driver, serve, the resume epilogue, `tick_count`, and `pxCurrentTCB`. `nu_decision` runs in the shell bank. The rings are common RAM at `0xFB00`, `0xFC00`, `0xFD00`, and `0xFE00`. There is no ring at `0xC000`. Common code ends at or before `0xFB00`. The symbol `common_code_end` is in `build/images/product/system.map`. The canary stays at `0xFF5D`. This CPU has no memory protection. A store in common memory can stop every task, so the common region stays small.
+The shell program, the ready lists, the TCBs, the disk queue, and the serial waiter words sit in the shell bank at `0x0200`. A client bank does not hold those words. A store at `0x0200` in a client is that program. Common memory holds the switch, the ASCI driver, serve, the resume epilogue, `tick_count`, and `pxCurrentTCB`. `nu_decision` runs in the shell bank. The rings are common RAM at `0xFB80`, `0xFC00`, `0xFD00`, and `0xFE00`. There is no ring at `0xC000`. Common code ends at or before `0xFB80`. The symbol `common_code_end` is in `build/images/product/system.map`. The canary stays at `0xFF5D`. This CPU has no memory protection. A store in common memory can stop every task, so the common region stays small.
 
 Each user bank, SC131 `BBR` from the table:
 
@@ -554,7 +554,7 @@ One structure, filled in per machine. The numbered map is `docs/architecture/tar
 23. **Bank loader.** The system image starts in flash. The scheduler runs in RAM. One bank window cannot see both. A copy without a checksum can pass a banner and fail the first switch.
 24. **FatFs as the first disk.** Directory search, wildcards, extents, the allocation vector, and rename and delete are the BDOS disk half. They exist in mini-FAT. They do not exist as FatFs calls. The port is a later increment.
 
-Caveat 12 names the minimum common set. The seated image keeps the driver, serve, and the resume epilogue in common memory. `nu_decision` and the waiter walk live in the shell bank. The rings live in common RAM at `0xFB00`, `0xFC00`, `0xFD00`, and `0xFE00`. The ASCI0 receive ring stays at 256 bytes. There is no ring at `0xC000`.
+Caveat 12 names the minimum common set. The seated image keeps the driver, serve, and the resume epilogue in common memory. `nu_decision` and the waiter walk live in the shell bank. The rings live in common RAM at `0xFB80`, `0xFC00`, `0xFD00`, and `0xFE00`. The product ASCI0 receive ring is 128 bytes; ASCI1 stays at 256/128. There is no ring at `0xC000`.
 
 ## Increments
 

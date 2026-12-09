@@ -31,7 +31,7 @@
   <rect x="800" y="84" width="356" height="280" rx="12" fill="#e7f6f1" stroke="#0f6e56" stroke-width="2"/>
   <text x="816" y="114" font-family="sans-serif" font-size="16" font-weight="700" fill="#0f6e56">Common · CBR 0xF0</text>
   <text x="816" y="146" font-family="sans-serif" font-size="15" fill="#1c2833">Physical 0xFF000–0xFFFFF.</text>
-  <text x="816" y="178" font-family="sans-serif" font-size="15" fill="#1c2833">Rings 0xFB00 through 0xFE7F.</text>
+  <text x="816" y="178" font-family="sans-serif" font-size="15" fill="#1c2833">Rings 0xFB80 through 0xFE7F.</text>
   <text x="816" y="202" font-family="sans-serif" font-size="15" fill="#1c2833">BIOS WBOOT is 0xFF03.</text>
   <text x="816" y="226" font-family="sans-serif" font-size="15" fill="#1c2833">CALL 5 enters 0xE906.</text>
   <text x="816" y="258" font-family="sans-serif" font-size="15" fill="#1c2833">0x0066 stays in the FCB.</text>

@@ -6,7 +6,7 @@ ROM is 512 KB at physical 0. Fixed code runs from that ROM. Writable data for th
 
 The kernel has no RAM bank. The microkernel lives in common RAM. The shell is a task. A TRAP kills the current task. The disk thread and idle share the shell page zero, so a TRAP there kills that task. A TRAP in the shell kills the shell. There is no recovery task. `JP 0` while the shell is current reloads the shell stack and restarts the command loop. `JP 0` in the disk thread or idle kills that task.
 
-The shell client uses `BBR` `0xF0`. That window is physical `0xF0000` to `0xFEFFF`. Boot copies the ROM window into that bank. The bank holds the shell, the disk task, and the disk buffer. The ASCI rings are in common RAM at `0xFB00` to `0xFE7F`. ASCI service does not switch `BBR`. The product tick maps the shell bank for the orange lamp and restores `BBR`. The nucleus stays in common RAM.
+The shell client uses `BBR` `0xF0`. That window is physical `0xF0000` to `0xFEFFF`. Boot copies the ROM window into that bank. The bank holds the shell, the disk task, and the disk buffer. The ASCI rings are in common RAM at `0xFB80` to `0xFE7F`. ASCI service does not switch `BBR`. The product tick maps the shell bank for the orange lamp and restores `BBR`. The nucleus stays in common RAM.
 
 CP/M clients use `BBR` `0x80`, `0x90`, `0xA0`, `0xB0`, `0xC0`, `0xD0`, and `0xE0`. Those windows run from physical `0x80000` to `0xEEFFF`. Common RAM is physical `0xFF000` to `0xFFFFF`. The shell window meets common RAM and does not overlap it.
 

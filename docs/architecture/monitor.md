@@ -37,7 +37,7 @@ The product map is in `docs/architecture/targets.md` and in `src/kernel/z180.inc
 
 The product shell does not write `BBR` from the command loop. `md`, Ctrl-\, and the guest disk gate stay in the standalone shell. `cpm` starts a client and returns to the prompt. `rmb` clears one. `Ctrl-[` (`0x1B`) and `Ctrl-]` (`0x1D`) move the port that received the key across the shell and the started clients. The key is not delivered. The shell may be left with no port. A step back onto the shell prints `Returned`. There is no `con` command. A bank copy goes through `dma_span`. An address at or above `0xF000` is common. A zero length copies nothing.
 
-The microkernel switch lives in common RAM. The shell bank holds the shell, the disk task, idle, and `nu_decision`. The ASCI rings are in common RAM at `0xFB00`–`0xFE7F`. Boot copies the ROM window into the shell bank. A TRAP in the shell kills that task. `JP 0` in the shell restarts the command loop.
+The microkernel switch lives in common RAM. The shell bank holds the shell, the disk task, idle, and `nu_decision`. The ASCI rings are in common RAM at `0xFB80`–`0xFE7F`. Boot copies the ROM window into the shell bank. A TRAP in the shell kills that task. `JP 0` in the shell restarts the command loop.
 
 Link addresses are symbols in `build/images/product/system.map`. `cpm` starts the CCP in the asked bank. The product BDOS base is `0xE900`. The standard entry is `0xE906`. `CALL 5` jumps there. The stub ends at `0xF000`. `xget` is in the shell client. The host check does not call it.
 
@@ -279,8 +279,9 @@ A `?` in the extent returns every extent of the file.
 A number in the extent returns that extent only.
 The compiler drive has no `OPTIM.COM`, so a Hi-Tech run does not pass `-O`.
 
-Function 27 returns the allocation vector in HL.
-That vector stays with the disk server. It is not written into the TPA.
+Function 27 is refused with `HL = 0xFFFF` in the product image.
+The allocation bitmap stays with the disk server and is not written into the TPA.
+No in-tree caller depends on the vector; the refusal is an owned deviation in `docs/handoff/cpm-tpa.md`.
 The CP/M record buffer is `bdos_rec`, 128 bytes, inside the BDOS.
 The host sector buffer is `secbuf`, 512 bytes, in the disk server's bank or in common memory.
 A client read or write is a host disk call. DMA0 copies one 128-byte record out of `secbuf`.
@@ -299,7 +300,7 @@ On this image `ccp_warm` starts that client and returns to the prompt.
 `plant_page0` writes `JP` at `0x0000` to `0xFF03` and `JP` at `0x0005` to `0xE906`.
 A return from the program, BDOS function 0, and BIOS WBOOT copy the CCP back from bank 0, then enter it. A TRAP kills the client.
 `exit` returns to the shell prompt.
-The seated image jumps to the CCP already in the bank and does not copy. The code list is `docs/handoff/cpm-tpa.md`.
+The built image copies the CCP back from bank 0 through `ccp_reload` on a program return, function 0, and warm boot, then enters it. The code list is `docs/handoff/cpm-tpa.md`.
 
 `Ctrl-[` (`0x1B`) and `Ctrl-]` (`0x1D`) move the port that received the key.
 The shell is in that ring. The shell may hold neither port.
