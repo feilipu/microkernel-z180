@@ -3191,7 +3191,37 @@ s_mktaken: defm "exists", 10, 0
 ; Sector 0 is never erased. Call. line holds the text. Return. On refusal only.
 do_flash:
         IF PRODUCT
+        call skip_sp
+        ld a, (hl)
+        or a
+        jr z, yf_prod_arg_ok
+        ld hl, s_flnoarg
+        jp put_str
+yf_prod_arg_ok:
+        call sh_port
+        ld a, b
+        or a
+        jr z, yf_prod_port_ok
+        ld hl, s_flport
+        jp put_str
+yf_prod_port_ok:
+        ld hl, s_flprod
+        call put_str
+        call getline
+        ld hl, line
+        call skip_sp
+        ld de, s_yes
+        call cmd_is
+        jr z, yf_prod_go
+        ld hl, s_flno
+        jp put_str
+yf_prod_go:
         jp flash_enter
+
+s_flnoarg: defm "flash takes no argument", 10, 0
+s_flport:  defm "flash needs ASCI0; Ctrl-[ to return the shell", 10, 0
+s_flprod:  defm "Retype yes to program the chip.", 10, 0
+s_flno:    defm "program aborted", 10, 0
         ENDIF
         IF !PRODUCT
         xor a
