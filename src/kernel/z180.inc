@@ -51,6 +51,7 @@ defc BCR0L              = 0xE6
 defc BCR0H              = 0xE7
 defc DSTAT              = 0xF0
 defc DMODE              = 0xF1
+defc DMODE_MMOD         = 0x02
 defc DSTAT_DE0          = 0x40
 
 defc TCR_TIE0           = 0x10
@@ -265,7 +266,7 @@ defc Q_SLOTS            = 2
 ; Disk queue and serial waiter lists.
 ; Proof: system-bank RAM. The tick maps that bank before the walk.
 ; Product: the same names are labels in the shell bank at KDATA.
-; The rings are common RAM at 0xFB00. serve does not switch BBR
+; The rings are common RAM at 0xFB80. serve does not switch BBR
 ; and does not write the shell bank to store a byte.
         IF !PRODUCT
 defc q_count            = SHELL_RAN + 1

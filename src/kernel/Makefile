@@ -109,7 +109,7 @@ $(PRODUCT_DIR)/system-raw.bin: $(HERE)system.asm $(HERE)nucleus.asm $(HERE)z180.
 		--stem system -I$(CPM) -I$(DISK) -I$(REPO)/src -I$(REPO)/src/monitor \
 		-I$(CPM_IDE)/common \
 		--ceiling-file $(PRODUCT_DIR)/bank.inc --ceiling-minus 0x800 \
-		--common-head 0xF000 --ring-base 0xFB00 --bank-origin 0x1000
+		--common-head 0xF000 --ring-base 0xFB80 --bank-origin 0x1000
 	cp $(PRODUCT_DIR)/system.bin $(PRODUCT_DIR)/system-raw.bin
 	python3 $(REPO)/tools/cpm_path.py check $(MON:.bin=.map) $(PRODUCT_DIR)/system.map
 

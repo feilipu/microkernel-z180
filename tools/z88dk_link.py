@@ -254,11 +254,12 @@ def check_layout(sections, ceiling, ccp, common_head, ring_base, bank_origin):
             )
     rings = dict(RINGS)
     if ring_base is not None:
+        tx = (ring_base + 0x100) & ~0xFF
         rings = {
             "data_asci0_rx": ring_base,
-            "data_asci0_tx": ring_base + 0x100,
-            "data_asci1_rx": ring_base + 0x200,
-            "data_asci1_tx": ring_base + 0x300,
+            "data_asci0_tx": tx,
+            "data_asci1_rx": tx + 0x100,
+            "data_asci1_tx": tx + 0x200,
         }
     for name, addr in rings.items():
         info = sections.get(name)
@@ -345,11 +346,12 @@ def main():
     check_layout(second, ceiling, ccp, common_head, ring_base, bank_origin)
     rings = dict(RINGS)
     if ring_base is not None:
+        tx = (ring_base + 0x100) & ~0xFF
         rings = {
             "data_asci0_rx": ring_base,
-            "data_asci0_tx": ring_base + 0x100,
-            "data_asci1_rx": ring_base + 0x200,
-            "data_asci1_tx": ring_base + 0x300,
+            "data_asci0_tx": tx,
+            "data_asci1_rx": tx + 0x100,
+            "data_asci1_tx": tx + 0x200,
         }
     ats = [
         ("code_reset", 0),

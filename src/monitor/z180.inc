@@ -67,4 +67,5 @@ defc BCR0L              = 0xE6
 defc BCR0H              = 0xE7
 defc DSTAT              = 0xF0
 defc DMODE              = 0xF1
+defc DMODE_MMOD         = 0x02
 defc DSTAT_DE0          = 0x40

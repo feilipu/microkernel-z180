@@ -32,7 +32,7 @@
 ;   CCP-0xF000      per-bank BDOS stub
 ;   0xC000-0xEFFF   shell and client RAM. Product rings are not here.
 ;   0xF000-0xFFFF   nucleus, kernel stack, vectors. Counts stay here.
-;   0xFB00-0xFE7F   product ASCI rings. Common, so a client bank stays mapped.
+;   0xFB80-0xFE7F   product ASCI rings. Common, so a client bank stays mapped.
 ;   0xFF00-0xFF32   product BIOS jump table. WBOOT is 0xFF03.
 
         INCLUDE "host.inc"
@@ -260,13 +260,17 @@ bank_code_end:
         ; client bank. The proof image keeps the rings at 0xC000.
         IF PRODUCT
         SECTION data_asci0_rx
-        ORG 0xFB00
+        ORG 0xFB80
         ELSE
         SECTION data_asci0_rx
         ORG 0xC000
         ENDIF
 
+        IF PRODUCT
+asci0RxBuffer:  defs 0x080, 0
+        ELSE
 asci0RxBuffer:  defs 0x100, 0
+        ENDIF
 
         IF PRODUCT
         SECTION data_asci0_tx
@@ -362,6 +366,10 @@ install_ei:
         di
         ld a, BBR_SHELL
         out0 (BBR), a
+        ; The common block is not zeroed. Clear the client-canary skip so
+        ; the disk, idle, and shell frames keep their guard bytes.
+        xor a
+        ld (frame_no_canary), a
         ; install_bank has copied sector 0 onto this bank. KDATA is
         ; those ROM bytes. wait_tx0 is then a waiter. wake_tx would
         ; send that byte before the banner. Clear the block before
@@ -571,11 +579,20 @@ build_frame:
         ld (frame_bbr), a
         out0 (BBR), a
         ld hl, (frame_top)
+        IF PRODUCT
+        ; A client TPA has no kernel canary. client_new sets this flag
+        ; around its one build_frame call; the shell, disk, and idle
+        ; leave it clear and still plant the guard byte.
+        ld a, (frame_no_canary)
+        or a
+        jr nz, bf_no_canary
+        ENDIF
         ld de, STACK_BYTES + 1
         or a
         sbc hl, de
         ld (hl), CANARY_TASK
         ld hl, (frame_top)
+bf_no_canary:
         ld sp, hl
         ld hl, (frame_pc)
         push hl
@@ -683,6 +700,49 @@ dma_wait:
         and DSTAT_DE0
         jr nz, dma_wait
         ret
+dma_span_end:
+
+        IF PRODUCT
+; dma_span_burst. Product burst copy. Programs channel 0 from the same
+; dma_* variables as dma_span and selects memory-to-memory burst. The
+; Z180 holds the CPU until the burst ends, so no completion poll runs.
+; The di window covers only the register programming; the transfer runs
+; with the CPU held and interrupts are enabled again before the return.
+; Call. dma_src/dst/len programmed. Return. Copied, or nothing when the
+; count is 0. Clobber. AF, BC, HL. DE and the caller's BBR are kept.
+dma_span_burst:
+        ld hl, (dma_len)
+        ld a, h
+        or l
+        ret z
+        di
+        ld a, (dma_src_bbr)
+        ld c, a
+        ld hl, (dma_src)
+        call dma_nibble
+        out0 (SAR0B), a
+        ld hl, (dma_src)
+        out0 (SAR0H), h
+        out0 (SAR0L), l
+        ld a, (dma_dst_bbr)
+        ld c, a
+        ld hl, (dma_dst)
+        call dma_nibble
+        out0 (DAR0B), a
+        ld hl, (dma_dst)
+        out0 (DAR0H), h
+        out0 (DAR0L), l
+        ld hl, (dma_len)
+        out0 (BCR0H), h
+        out0 (BCR0L), l
+        ld a, DMODE_MMOD
+        out0 (DMODE), a
+        ld a, DSTAT_DE0
+        out0 (DSTAT), a
+        ei
+        ret
+dma_span_burst_end:
+        ENDIF
 
 ; dma_nibble. Physical bank byte for one logical pointer. C is the BBR.
 ; HL is the logical address. An address at or above 0xF000 is common.
@@ -748,6 +808,7 @@ dma_len:        defw 0
 probe_byte:     defb 0
 
 frame_top:      defw 0
+frame_no_canary: defb 0
 frame_tcb:      defw 0
 frame_ksp:      defw 0
 frame_sp:       defw 0
@@ -798,26 +859,14 @@ tick_count:
         ENDIF
 
         IF PRODUCT
-; cpm_bios_wboot_body. Product warm boot. Rebuilds C as (user << 4) | drive
-; from the client disk context, then enters the CCP. COMMAND applies that
-; C after it resets the drive. Call. JP 0 or BIOS WBOOT. Return. Never.
-; Clobber. AF, BC.
+; cpm_bios_wboot_body. Product warm boot. A TRAP still kills the task.
+; Otherwise the common reloader copies the CCP back and packs the user
+; and drive. Call. JP 0 or BIOS WBOOT. Return. Never. Clobber. AF, BC.
 cpm_bios_wboot_body:
         in0 a, (ITC)
         bit 7, a
         jr nz, cpm_trap_kill
-        ld a, (bdos_user)
-        and 0x0F
-        add a, a
-        add a, a
-        add a, a
-        add a, a
-        ld c, a
-        ld a, (bdos_drive)
-        and 0x0F
-        or c
-        ld c, a
-        jp _cpm_ccp_head
+        jp ccp_reload
 
 ; cpm_trap_kill. Illegal opcode. ITC bit 7 is set. Clear it and stop
 ; only this task. A warm boot leaves the bit clear and does not come here.
@@ -967,9 +1016,108 @@ cpm_bios_err:
         ret
         ENDIF
 
+        IF PRODUCT
+; ccp_reload. Reload the CCP on a program return, function 0, and warm
+; boot. The routine is register-only: it does not CALL, RET, PUSH, or
+; POP. It parks SP on the per-bank BDOS stack first, so a hardware
+; interrupt frame lands in the 160-byte scratch below bdos_stack, never
+; inside the 0xE000-0xE8FF copy. Each 128-byte chunk is a DMA0 burst with the bank bytes written
+; inside the same di window, so a tick between chunks cannot leave
+; another task's bank bytes programmed. The status patch at CCP_RET is
+; re-applied after the copy; the copy fetched JP CMMND1 from bank 0.
+; C = (user << 4) | drive enters the CCP, which applies it after reset.
+defc CCP_RET = _cpm_ccp_head + 0x75A
+
+ccp_reload:
+        ld sp, bdos_stack
+        in0 a, (BBR)
+        rrca
+        rrca
+        rrca
+        rrca
+        and 0x0F
+        ld c, a
+        ld hl, _cpm_ccp_head
+        ld b, 18
+cl_loop:
+        di
+        xor a
+        out0 (BCR0H), a
+        out0 (SAR0B), a
+        ld a, 0x80
+        out0 (BCR0L), a
+        ld a, h
+        out0 (SAR0H), a
+        out0 (DAR0H), a
+        ld a, l
+        out0 (SAR0L), a
+        out0 (DAR0L), a
+        ld a, c
+        out0 (DAR0B), a
+        ld a, DMODE_MMOD
+        out0 (DMODE), a
+        ld a, DSTAT_DE0
+        out0 (DSTAT), a
+        ei
+        ld de, 128
+        add hl, de
+        djnz cl_loop
+        ld a, 0xC3
+        ld (CCP_RET), a
+        ld hl, ccp_reload
+        ld (CCP_RET+1), hl
+        ld a, (bdos_user)
+        and 0x0F
+        rlca
+        rlca
+        rlca
+        rlca
+        ld c, a
+        ld a, (bdos_drive)
+        and 0x0F
+        or c
+        ld c, a
+        jp _cpm_ccp_head
+ccp_reload_end:
+
+; dma_rec. Client-side 128-byte record copy. HL is the source and DE the
+; destination, both in the current bank and below 0xF000. The burst holds
+; the CPU for less than one character time. A is clobbered; HL, DE, and
+; BC are kept. Callers keep the ldir path for a common DMA address.
+dma_rec:
+        di
+        in0 a, (BBR)
+        rrca
+        rrca
+        rrca
+        rrca
+        and 0x0F
+        out0 (SAR0B), a
+        out0 (DAR0B), a
+        ld a, h
+        out0 (SAR0H), a
+        ld a, l
+        out0 (SAR0L), a
+        ld a, d
+        out0 (DAR0H), a
+        ld a, e
+        out0 (DAR0L), a
+        xor a
+        out0 (BCR0H), a
+        ld a, 128
+        out0 (BCR0L), a
+        ld a, DMODE_MMOD
+        out0 (DMODE), a
+        ld a, DSTAT_DE0
+        out0 (DSTAT), a
+        ei
+        ret
+dma_rec_end:
+        ENDIF
+
 common_code_end:
         IF PRODUCT
-        IF common_code_end > 0xFB00
+        IF common_code_end > 0xFB80
         ERROR "common code overlaps the serial rings"
         ENDIF
         ENDIF

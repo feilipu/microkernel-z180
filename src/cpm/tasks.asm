@@ -1347,8 +1347,18 @@ client_new:
         call client_load
         pop bc
         ENDIF
+        IF PRODUCT
+        ; A client TPA has no kernel canary. The flag is set and cleared
+        ; inside the di client_new already holds, so no tick can see it.
+        ld a, 1
+        ld (frame_no_canary), a
+        ENDIF
         ld hl, CCP_ORG
         call build_frame
+        IF PRODUCT
+        xor a
+        ld (frame_no_canary), a
+        ENDIF
         ld hl, (frame_tcb)
         ld de, TCB_PRIO
         add hl, de
@@ -1503,11 +1513,37 @@ client_load:
         ld hl, CA1_ORIGIN - _cpm_ccp_head
         ld (dma_len), hl
         call dma_span
+        IF PRODUCT
+        ; The bank-0 CCP image returns through JP CMMND1. Replace that
+        ; three-byte site with JP ccp_reload now, so the first program
+        ; return reloads the CCP. The source constant lives in the shell
+        ; bank; client_load runs there and this copy stays inside the di
+        ; that client_new holds, so a tick cannot see the DMA registers.
+        push bc
+        ld a, c
+        ld (dma_dst_bbr), a
+        ld a, BBR_SHELL
+        ld (dma_src_bbr), a
+        ld hl, ccp_ret_patch
+        ld (dma_src), hl
+        ld hl, _cpm_ccp_head + 0x75A
+        ld (dma_dst), hl
+        ld hl, 3
+        ld (dma_len), hl
+        call dma_span
+        pop bc
+        ENDIF
         push de
         ld a, c
         call plant_page0
         pop de
         ret
+
+        IF PRODUCT
+ccp_ret_patch:
+        defb 0xC3
+        defw ccp_reload
+        ENDIF
 
 ; client_exit. CCP left through __Exit. CBR is common RAM, BBR is 0,
 ; and SP is the kernel stack. Map the shell bank, reap this client,

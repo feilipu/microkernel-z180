@@ -50,6 +50,17 @@ CONSTS = {
     "__ASCI1_TX_SIZE": 0x80,
 }
 
+# The product image funds the CCP reloader by shrinking the ASCI0 receive
+# ring to 128 bytes. The driver supports every smaller power of two; the
+# 96-byte fullish threshold keeps 31 bytes of in-flight headroom. ASCI1
+# stays at 256/128 because it has no /RTS. The proof images keep CONSTS.
+PRODUCT_CONSTS = dict(CONSTS)
+PRODUCT_CONSTS.update({
+    "__ASCI0_RX_SIZE": 0x80,
+    "__ASCI0_RX_FULLISH": 0x60,
+    "__ASCI0_RX_EMPTYISH": 0x08,
+})
+
 ASCI_NEEDED = {
     "CNTLA0", "CNTLA1", "CNTLB0", "CNTLB1",
     "STAT0", "STAT1", "TDR0", "TDR1", "RDR0", "RDR1",
@@ -92,7 +103,7 @@ PUTC1_RENAME = {
     "clean_up_tx": "asci1_clean_up_tx",
 }
 
-def extract_defc(text, needed):
+def extract_defc(text, needed, consts=CONSTS):
     out = []
     for match in re.finditer(
         r"^[ \t]*defc[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*([^;\n]+)",
@@ -101,7 +112,7 @@ def extract_defc(text, needed):
     ):
         name = match.group(1)
         if name in needed:
-            expr = match.group(2).strip()
+            expr = str(consts[name]) if name in consts else match.group(2).strip()
             out.append(f"defc {name} = {expr}")
     found = {line.split()[1] for line in out}
     missing = needed - found
@@ -110,7 +121,7 @@ def extract_defc(text, needed):
     return out
 
 
-def eval_if(expr):
+def eval_if(expr, consts=CONSTS):
     rewritten = expr.strip()
     rewritten = rewritten.replace("!=", " <> ")
     rewritten = re.sub(r"(?<![<>!])=(?!=)", " == ", rewritten)
@@ -118,15 +129,15 @@ def eval_if(expr):
 
     def replace(match):
         name = match.group(0)
-        if name in CONSTS:
-            return str(CONSTS[name])
+        if name in consts:
+            return str(consts[name])
         return name
 
     rewritten = re.sub(r"[A-Za-z_][A-Za-z0-9_]*", replace, rewritten)
     return bool(eval(rewritten, {"__builtins__": {}}, {}))
 
 
-def preprocess(text):
+def preprocess(text, consts=CONSTS):
     """Drop assembler directives and false IF / IFDEF branches."""
     skip = []
     kept = []
@@ -142,7 +153,7 @@ def preprocess(text):
             skip.append(parent or (not cond))
             continue
         if upper.startswith("IF "):
-            cond = eval_if(stripped[3:])
+            cond = eval_if(stripped[3:], consts)
             parent = any(skip)
             skip.append(parent or (not cond))
             continue
@@ -317,8 +328,8 @@ def pin_8n2(lines):
     return out
 
 
-def adapt_code(kind, path):
-    lines = preprocess(path.read_text())
+def adapt_code(kind, path, consts=CONSTS):
+    lines = preprocess(path.read_text(), consts)
     if kind in ("init0", "init1"):
         lines = pin_8n2(lines)
     if kind == "putc1":
@@ -365,8 +376,8 @@ def adapt_code(kind, path):
     return header + body
 
 
-def adapt_data(path):
-    lines = preprocess(path.read_text())
+def adapt_data(path, consts=CONSTS):
+    lines = preprocess(path.read_text(), consts)
     kept = []
     for line in lines:
         stripped = line.strip()
@@ -387,19 +398,20 @@ def adapt_data(path):
 
 
 def write_asci(build, config_text):
+    consts = PRODUCT_CONSTS if build.name == "product" else CONSTS
     parts = [
         "; Generated from the z88dk SCZ180 ASCI driver. Do not edit.\n",
         "; Gaps: docs/z88dk-additions.md asci-rx-wake, asci-isr-return,\n",
         "; asci-buffer-org, asci-frame-8n2. Wake flags are the store added after a ring write.\n",
         "\n",
-        "\n".join(extract_defc(config_text, ASCI_NEEDED)),
+        "\n".join(extract_defc(config_text, ASCI_NEEDED, consts)),
         "\n\n",
     ]
     for path in DATA_FILES:
-        parts.append(adapt_data(path))
+        parts.append(adapt_data(path, consts))
         parts.append("\n")
     for kind, path in CODE_FILES:
-        parts.append(adapt_code(kind, path))
+        parts.append(adapt_code(kind, path, consts))
         parts.append("\n")
     text = "".join(parts)
     if "asci0_rx_wake" not in text or "asci1_rx_wake" not in text:
