@@ -120,4 +120,4 @@ EVTS=2,1,4,5 SHELL=1 STARTED=5 G_COUNT=32 A_COUNT=64 B_COUNT=16
 
 ## Bench
 
-The clock gate before a socket erase is `docs/bench/bench-inventory.md`. The seated update is `flash` of `build/images/plan/socket.bin` from offset `0x1000`. Sector 0 stays in the chip. Start the sender before the command. Do not use `lsx`. The order is the Product flash section of `docs/architecture/monitor.md`. Host checks do not program a device.
+The clock gate before a socket erase is `docs/bench/bench-inventory.md`. The seated update is `flash` of `build/images/plan/socket.bin` from offset `0x1000`. Sector 0 stays in the chip. Send `flash` and a return while the window owns the port. When `Retype yes to program the chip.` appears, start the sender with `screen -X exec !!.`. When the log says `ready blocks=`, type `yes` at once. Do not use `lsx`. The order is the Product flash section of `docs/architecture/monitor.md`. Host checks do not program a device.

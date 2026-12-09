@@ -4,15 +4,15 @@ This file is the live test of the chip in the SC131. Continue from the first ste
 
 The console is the existing `rc-screen` session. Do not open a second session. Do not send `halt`. Do not send Ctrl-\.
 
-The chip is seated in the SC131. It was programmed in place on 9 December 2026. The file is `build/images/plan/socket.bin`, 524288 bytes, length `0x1FF7E`, CRC `0xBBA6`, sha256 `4b5e739895f063b24f7d96c906c2675fef114c61212be1611c19cc16150d2c7a`. Sector 0 was not in the payload. The board cold-booted this file. The banner is `SC131 yash` and the hint is `Ctrl-[ lower client, Ctrl-] higher client, JP 0 resets`. `pack_plan` reported `proof_main` `0xF820`, `shell_task` `0x5502`, `shell_end` `0xAA51`, and common `0xFA8B`. The previous seated file was CRC `0x0177`. `sd` on drive A prints a free figure.
+The chip is seated in the SC131. It was programmed in place on 9 December 2026. The file is `build/images/plan/socket.bin`, 524288 bytes, length `0x1FF7E`, CRC `0x8CBC`, sha256 `45547a92336c834b40774f2da27d05a43d667308549eced5c3efed35e3ffa27c`. Sector 0 was not in the payload. The board cold-booted this file. The banner is `SC131 yash` and the hint is `Ctrl-[ lower client, Ctrl-] higher client, JP 0 resets`. `pack_plan` reported `proof_main` `0xF820`, `shell_task` `0x5517`, `shell_end` `0xAB77`, common `0xFA8B`, and `fat` `0xC2DF`. The console was left at `>`. The previous payload was CRC `0x3051`.
 
 The log below starts from the earlier seated file, CRC `0x8624`. Sector 0 stays in the chip on an in-situ program. The burner payload is the socket file from offset `0x1000` for `0x1FF7E` bytes. That is 130942 bytes, 1023 XMODEM-128 CRC blocks, and two `0x1A` pad bytes.
 
-The flash robustness build is `build/images/plan/socket.bin`, length `0x1FF7E`, CRC `0xBB15`, sha256 `b620e5822a1d89a81ec274c8e561f7c5958c8a4ab67968f6d06095f850c4b074`. It has not been seated yet. Use the procedure below; the retype step and the pre/post-erase recovery text are new.
+The flash robustness build was socket-programmed as CRC `0xBB15`, sha256 `b620e5822a1d89a81ec274c8e561f7c5958c8a4ab67968f6d06095f850c4b074`. On that image `cpm sys 3` then `cpm 3` printed `Bank 3` and `busy`. The payload was then replaced in place by CRC `0x3051`. Sector 0 stayed.
 
 ## Steps
 
-1. `flash`. The send order is the Product flash section of `docs/architecture/monitor.md`. Start the sender on this session so it is already reading. Then send `flash` and a return, and type `yes` at `Retype yes to program the chip.` Do not add a filename; `flash NAME` is refused. Do not use `lsx`. The burner must ACK the final EOT, program the span from chip `0x1000`, and cold-boot. The next text is the yash banner and a `>` prompt. A banner with no file sent is not this step. A wrong part or a receive failure before the first erase prints a named line and cold-boots the intact image; restart the sender and resend. A program or erase failure prints `flash: erase at 0xNNNNN` or `flash: program at 0xNNNNN` and `resend or reset`, then waits for a resend. Do not reset a partly erased chip into the image.
+1. `flash`. The send order is the Product flash section of `docs/architecture/monitor.md`. Send `flash` and a return while the window owns the port. When `Retype yes to program the chip.` appears, start the sender with `screen -X exec !!.`. When the log says `ready blocks=`, type `yes` at once. Do not add a filename; `flash NAME` is refused. Do not use `lsx`. The burner must ACK the final EOT, program the span from chip `0x1000`, and cold-boot. The next text is the yash banner and a `>` prompt. A banner with no file sent is not this step. A wrong part or a receive failure before the first erase prints a named line and cold-boots the intact image; restart the sender and resend. A program or erase failure prints `flash: erase at 0xNNNNN` or `flash: program at 0xNNNNN` and `resend or reset`, then waits for a resend. Do not reset a partly erased chip into the image.
 2. `format yes`. Cold-format the CSI/O SD card as MBR FAT32. The card is erased by this step.
 3. Load files with `xget`. Exercise `pwd`, `ls`, `cd`, `cp`, `mv`, and `rm` on a small file, a large file, and the critical sizes.
 4. `mkcpm` and `cpm`. Create a drive tree and start a bank.
@@ -28,6 +28,14 @@ The flash robustness build is `build/images/plan/socket.bin`, length `0x1FF7E`, 
 Exercise each of these lengths, in bytes: 0, 1, 127, 128, 129, 255, 256, 511, 512, 513, 1024, 4095, 4096, 4097, 32768, 65536, and one file above 65536.
 
 ## Log
+
+### Seated image, CRC 0x8CBC
+
+`flash` printed `Retype yes to program the chip.` The sender received 1023 XMODEM-128 CRC blocks and the burner ACKed EOT. The chip programmed and cold-booted. CRC `0x8CBC`. The banner is `SC131 yash`. The prompt returned.
+
+### Seated image, CRC 0x3051
+
+`flash` printed `Retype yes to program the chip.` The sender received 1023 XMODEM-128 CRC blocks and the burner ACKed EOT. The chip programmed and cold-booted. CRC `0x3051`. The banner is `SC131 yash`. `help` lists `cpm n - start bank n, or take this port when it is running`. `cpm sys 3` printed `Bank 3` and returned to `>`. `cpm 3` printed `Bank 3` and `A>`.
 
 ### Seated image, CRC 0xBBA6
 

@@ -2,7 +2,7 @@
 
 This is a preemptive kernel for the Z180. It runs several CP/M 2.2 programs at the same time. Each program has its own bank, its own page zero, and its own transient program area. The shell is a task beside them. A 256 Hz tick preempts. The disk thread and the shell outrank a client, so a long program does not own the machine.
 
-Start a program with `cpm`. The shell prints `Bank N` and returns to the prompt. That program stays scheduled with no serial port attached. Console output is kept until a port arrives. Console input waits. Give it a serial port with Ctrl-[ or Ctrl-], or take the port back. A step back onto the shell prints `Returned`. The shell can hold neither port. The board has two ASCI ports and seven client banks, so several programs run while two of them can talk.
+Start a program with `cpm`. The shell prints `Bank N` and returns to the prompt. That program stays scheduled with no serial port attached. Console output is kept until a port arrives. Console input yields until a port is bound, then waits for a byte. `banks` names that client warm. Give it a serial port with Ctrl-[ or Ctrl-], or take the port back. A step back onto the shell prints `Returned`. The shell can hold neither port. The board has two ASCI ports and seven client banks, so several programs run while two of them can talk.
 
 The machine is a Small Computer Workshop board. The prototype is the SC131: 512 KB of flash, 512 KB of SRAM, and an SD card, at 36.864 MHz. Drives `A` through `P` are directories on one FAT32 volume. One disk thread serves every client. A file that another bank already holds is refused for open and for read. `flash` programs a new image in place and leaves sector 0 on the chip.
 
@@ -29,7 +29,7 @@ The prompt is `>`.
 - `ls` lists a directory. The line shows the attribute marks, the size, and the name. A footer shows the file count, the directory count, and the free bytes.
 - `cpm` mounts `A` through `P` of the working directory on the lowest free bank and starts CP/M. The shell stays at the prompt.
 - `cpm n` starts bank `n`. The shell stays at the prompt. A bank that has never been mounted still starts.
-- `cpm path n` mounts that directory on bank `n` when the bank is cold. A warm bank prints `warm bank N` and keeps its drives.
+- `cpm path n` mounts that directory on bank `n` when that bank has no client. A live client prints `warm bank N` and keeps its drives. Exit leaves the bank cold, so the same command starts it again.
 - Ctrl-[ moves the port that received the key to the next lower started client. Ctrl-] moves it to the next higher one. The shell is in that ring. The key is not delivered to the program.
 - `rm name` deletes one file. A directory or a read-only file is refused.
 - `cp src dst` copies one file. The same name in the same directory does nothing.
@@ -38,9 +38,9 @@ The prompt is `>`.
 - `mkcpm name` makes the drive tree `name/A` through `name/P`.
 - `format yes` writes one MBR FAT32 partition.
 - `xget name` receives one file into the working directory by XMODEM-128 CRC.
-- `flash` jumps to the ROM burner at `0x0003`. It takes no filename. Start the sender before the command, then type `yes` at the retype. Do not use `lsx`. The send order is the Product flash section of `docs/architecture/monitor.md`.
+- `flash` jumps to the ROM burner at `0x0003`. It takes no filename. Send `flash` and a return while the window owns the port. When `Retype yes to program the chip.` appears, start the sender with `screen -X exec !!.`. When the log says `ready blocks=`, type `yes` at once. Do not use `lsx`. The send order is the Product flash section of `docs/architecture/monitor.md`.
 
-The shell prints `Bank N` before CP/M starts. A second start of a client that is still running prints `busy`.
+The shell prints `Bank N` before CP/M starts. `cpm n` on a client that is still running gives this port to that bank. The shell then waits with no port.
 
 ## How to build
 

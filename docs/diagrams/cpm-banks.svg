@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 640" width="1100" height="640" role="img" aria-labelledby="title desc">
   <title id="title">cpm warm lock and rmb</title>
-  <desc id="desc">cpm mounts the working directory on the next free bank, prints Bank N, starts the client, and returns to the prompt. A warm bank prints warm bank N and keeps its drives. cpm n starts a bank that has never mounted. rmb clears the client and the warm lock.</desc>
+  <desc id="desc">cpm mounts the working directory on the next free bank, prints Bank N, starts the client, and returns to the prompt. A live client prints warm bank N and keeps its drives. A lock with no client is cold, so cpm path n mounts. cpm n on a running client gives this port to that bank. Exit clears the warm lock. rmb clears the client and the warm lock.</desc>
   <rect width="1100" height="640" fill="#f6f3ee"/>
   <text x="28" y="36" font-family="sans-serif" font-size="22" font-weight="700" fill="#1c2833">cpm, the warm lock, and rmb</text>
   <text x="28" y="62" font-family="sans-serif" font-size="15" fill="#34495e">Banks are 1 to 7, BBR 0x80 through 0xE0. The shell is BBR 0xF0. Bank 0 prints Bank 0 refused.</text>
@@ -13,13 +13,13 @@
 
   <rect x="384" y="88" width="330" height="110" rx="10" fill="#fff6e8" stroke="#b9770e" stroke-width="2"/>
   <text x="549" y="122" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="700" fill="#9a6408">Warm lock clear</text>
-  <text x="549" y="148" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">rmb cleared the warm lock.</text>
+  <text x="549" y="148" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">Exit or rmb clears the warm lock.</text>
   <text x="549" y="170" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">A new path may replace the drives.</text>
 
   <rect x="740" y="88" width="332" height="110" rx="10" fill="#e7f6f1" stroke="#0f6e56" stroke-width="2"/>
   <text x="906" y="122" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="700" fill="#0f6e56">Warm</text>
-  <text x="906" y="148" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">The bank has a warm lock.</text>
-  <text x="906" y="170" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">cpm path n does not remount.</text>
+  <text x="906" y="148" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">A live client keeps its drives.</text>
+  <text x="906" y="170" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">cpm path n prints warm bank N.</text>
 
   <rect x="28" y="230" width="520" height="160" rx="10" fill="#e7f0f8" stroke="#1f4e79" stroke-width="2"/>
   <text x="48" y="262" font-family="sans-serif" font-size="16" font-weight="700" fill="#1f4e79">cpm</text>
@@ -33,7 +33,7 @@
   <text x="592" y="290" font-family="sans-serif" font-size="14" fill="#1c2833">Start bank n and return to the prompt.</text>
   <text x="592" y="314" font-family="sans-serif" font-size="14" fill="#1c2833">A saved drive set is reused.</text>
   <text x="592" y="338" font-family="sans-serif" font-size="14" fill="#1c2833">A bank that never mounted still starts.</text>
-  <text x="592" y="362" font-family="sans-serif" font-size="14" fill="#1c2833">A client that is still held prints busy.</text>
+  <text x="592" y="362" font-family="sans-serif" font-size="14" fill="#1c2833">A running client takes this port.</text>
 
   <rect x="28" y="420" width="520" height="170" rx="10" fill="#fff6e8" stroke="#b9770e" stroke-width="2"/>
   <text x="48" y="452" font-family="sans-serif" font-size="16" font-weight="700" fill="#9a6408">cpm path n</text>

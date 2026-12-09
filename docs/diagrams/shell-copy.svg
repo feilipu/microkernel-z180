@@ -48,7 +48,7 @@
   <text x="900" y="364" font-family="sans-serif" font-size="14" fill="#1c2833">The copy does not fill that TPA.</text>
   <text x="900" y="398" font-family="sans-serif" font-size="14" fill="#1c2833">The shell prints Bank N</text>
   <text x="900" y="420" font-family="sans-serif" font-size="14" fill="#1c2833">and returns to the prompt.</text>
-  <text x="900" y="454" font-family="sans-serif" font-size="14" fill="#1c2833">A second start prints busy.</text>
+  <text x="900" y="454" font-family="sans-serif" font-size="14" fill="#1c2833">A running client takes this port.</text>
   <text x="900" y="488" font-family="sans-serif" font-size="14" fill="#1c2833">Common stays the SRAM copy.</text>
   <text x="900" y="510" font-family="sans-serif" font-size="14" fill="#1c2833">It is the same in every bank.</text>
 

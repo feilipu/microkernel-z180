@@ -57,16 +57,15 @@ Each packet is `SOH`, the block number, its complement, 128 data bytes, and a CR
 
 The burner sends at most eight `C` bytes. A timeout uses one of those eight. After a good packet it sends ACK (`0x06`) and then another `C`. The sender waits for ACK, NAK (`0x15`), or CAN (`0x18`). It ignores the extra `C`. After the last block it sends EOT (`0x04`) and waits for ACK the same way.
 
-Use the existing `rc-screen` session. Do not open the USB serial node. Do not start a second screen.
+Use the existing `rc-screen` session. Do not open the USB serial node. Do not start a second screen. Send `flash` while that window owns the port. Start the sender only after `Retype yes to program the chip.` A sender started earlier consumes that line. Its first `C` must arrive within 25 seconds of the process start, so type `yes` as soon as the log says `ready blocks=`.
 
 1. Confirm the shell prompt is `>`.
 2. Cut the payload from the socket file.
-3. Start the sender so it is already reading.
-4. Attach it with `screen -X exec !!.` on that session.
-5. Wait until the sender log says it is reading.
-6. Send `flash` and a return. Do not add a filename; `flash NAME` is refused.
-7. When `Retype yes to program the chip.` appears, type `yes` and a return. Any other line aborts and leaves the chip alone. The shell must own ASCI0; if it does not, the command prints the port refusal and returns.
-8. Do not type until the banner returns.
+3. Send `flash` and a return. Do not add a filename; `flash NAME` is refused. The window must still own the port.
+4. Wait until the hardcopy shows `Retype yes to program the chip.`
+5. Start the sender and attach it with `screen -X exec !!.` on that session.
+6. When the sender log says `ready blocks=`, type `yes` and a return at once. Any other line aborts and leaves the chip alone. The shell must own ASCI0; if it does not, the command prints the port refusal and returns.
+7. Do not type until the banner returns.
 
 `lsx` is the wrong sender. `rc-screen --send` waits one second. The eight `C` bytes end before it reads. `--delay-startup 0` writes an error onto the board. A `flash` line sent while `lsx` owns the window does not reach the board.
 
@@ -101,9 +100,9 @@ Sector 0 is the boot ROM. The plan payload at physical `0x1000` copies the kerne
 
 `cpm` copies the CCP and the BDOS stub from the flash window at `BBR` 0, starting at the CCP head, for the span up to `0xF000`. It then plants page zero in the asked bank. `JP` at `0x0000` is BIOS WBOOT `0xFF03`. `JP` at `0x0005` lands on `0xE906`. Address `0x0066` stays inside the FCB. NMI is not handled. The TPA runs from `0x0100` to `0xE900`. The copy does not fill the TPA below the CCP.
 
-The shell prints `Bank N` and returns to the prompt. The client runs while the shell waits for the next command. A client with no serial port stays scheduled. Its console output is kept until a port arrives. Console input waits. A second start of a client that is still held prints `busy`.
+The shell prints `Bank N` and returns to the prompt. The client runs while the shell waits for the next command. A client with no serial port stays scheduled. Its console output is kept until a port arrives. Console input yields until a port is bound, then waits for a byte. `banks` names that client warm. `cpm n` on a client that is still held gives this port to that bank. The shell then waits with no port. A refused bind prints `busy`.
 
-A command with no bank takes the lowest bank from 1 to 7 whose drive set is empty. When all seven have a drive set, the shell prints `no bank`. `cpm name n` mounts only when the warm lock is clear. A warm bank prints `warm bank N` and keeps its drives. A missing `A` prints `A: not mounted` and stays at the prompt. `cpm n` on a bank that has never mounted still starts that client. It does not print `no drives`.
+A command with no bank takes the lowest bank from 1 to 7 whose drive set is empty. When all seven have a drive set, the shell prints `no bank`. `cpm name n` mounts when that bank has no client. A live client prints `warm bank N` and keeps its drives. Exit clears the warm lock and leaves the bank cold, so the same command starts it again. A missing `A` prints `A: not mounted` and stays at the prompt. `cpm n` on a bank that has never mounted still starts that client. It does not print `no drives`.
 
 `rmb n` clears the warm lock and clears that client. The shell's saved drive set for the bank stays, so a later `cpm n` starts it again.
 
@@ -113,7 +112,7 @@ Ctrl-[ and Ctrl-] move the port that received the key across the shell and the s
 
 ## Product commands
 
-The product dispatch is `rmb`, `rm`, `cp`, `mv`, `disk`, `cd`, `pwd`, `ls`, `cpm`, `format`, `mkcpm`, `flash`, `xget`, `banks`, `halt`, and `help`. There is no `md` and no `con`. `flash` takes no filename, asks for a retype, and jumps to ROM `0x0003`. Ctrl-[ and Ctrl-] move the port that received the key. `cpm` starts the client and returns to this prompt. `cpm n` on a bank that has never mounted starts the client and does not print `no drives`. A cold mount with no `A` still prints `A: not mounted`.
+The product dispatch is `rmb`, `rm`, `cp`, `mv`, `disk`, `cd`, `pwd`, `ls`, `cpm`, `format`, `mkcpm`, `flash`, `xget`, `banks`, `halt`, and `help`. There is no `md` and no `con`. `flash` takes no filename, asks for a retype, and jumps to ROM `0x0003`. Ctrl-[ and Ctrl-] move the port that received the key. `cpm` starts the client and returns to this prompt. `cpm n` on a running client gives this port to that bank. `cpm n` on a bank that has never mounted starts the client and does not print `no drives`. A cold mount with no `A` still prints `A: not mounted`.
 
 ## Yash commands
 
@@ -377,8 +376,8 @@ A duplicate block is acknowledged and not written. `CAN` (`0x18`) cancels. Thirt
 `cpm name` stores the sixteen drive clusters for the chosen bank. `cpm n` enters that bank from the saved drives and does not walk the card.
 
 The mount fills a spare row.
-The shell copies that row only when the warm lock is clear.
-It tests the lock again before it enters the bank.
+The shell copies that row when the bank has no client.
+A live client keeps the old row. The shell tests again before it enters the bank.
 
 `xm_getc` saves `HL`. The tick wait uses `HL`, and the packet pointer lives in `HL` across that wait (`monitor/monitor.asm`).
 
