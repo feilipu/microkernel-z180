@@ -48,9 +48,9 @@ The product map is `src/kernel/z180.inc`. The same table is in `docs/architectur
 | 6 | `0xD0` | CP/M client 5. |
 | 7 | `0xE0` | CP/M client 6. |
 
-The microkernel lives in common RAM. The shell is a task. The disk thread and idle run in the shell bank and share its page zero. A TRAP kills the task that is current. There is no recovery task when that task is the shell. `JP 0` while the shell is current drops the card hold, reloads the shell stack, and restarts the command loop. `JP 0` in the disk thread or in idle kills that task. The scheduler walk lives in the shell bank. A client cannot fetch it. The scheduler maps that bank before the walk.
+The microkernel lives in common RAM. The shell is a task. The disk thread and idle run in the shell bank and share its page zero. A TRAP kills the task that is current. There is no recovery task when that task is the shell. `JP 0` while the shell is current reloads the shell stack and restarts the command loop. `JP 0` in the disk thread or in idle kills that task. The scheduler walk lives in the shell bank. A client cannot fetch it. The scheduler maps that bank before the walk.
 
-The shell bank holds the shell program and the 512-byte disk buffer. The ASCI rings are in common RAM at `0xFB00`–`0xFE7F`. Serve does not switch `BBR` to touch them. Boot copies the disk server into the shell bank. A client calls the disk through the common syscall. A shell file command submits one job to that same thread. The shell does not take `FN_DLOCK` for that job.
+The shell bank holds the shell program and the 512-byte disk buffer. The ASCI rings are in common RAM at `0xFB00`–`0xFE7F`. Serve does not switch `BBR` to touch them. Boot copies the disk server into the shell bank. A client calls the disk through the common syscall. A shell file command submits one job to that same thread. There is no card hold; `FN_DLOCK` and `FN_DUNLOCK` are not defined.
 
 Common RAM keeps the switch, the interrupt code, and the tick count. The ready lists and the TCBs stay at `0x0200` in the shell bank. They are not in common RAM.
 
@@ -129,15 +129,13 @@ The disk queue and the console chains follow the shell TCB in the same bank.
 | `wait_tx1` | `0x02F3` | 2 |
 | `SHELL_WAIT` | `0x02F5` | 1 |
 | `CLIENT_HAVE` | `0x02F6` | 7 |
-| `disk_hold` | `0x02FD` | 1 |
-| `disk_want` | `0x02FE` | 1 |
 
 `Q_SLOTS` is 2, so two callers can wait.
 `disk_waiter` is the request in service.
 
 A full disk queue resumes the caller with `A = 0xFF`.
 The caller yields and tries the call again.
-`fail_queue` stops the machine when a waiter chain does not end.
+A chain search is bounded at `CLIENT_N + 1` nodes. An absent search returns absent; a chain that does not end inside the bound is treated as absent. No chain search stops the machine.
 A dequeue stores zero in the slot it retires.
 
 Disk arguments stay with the caller.
@@ -198,7 +196,7 @@ Boot copies this bank. The ready lists live here. A client store at the same log
 | `0x0400`–`0x0FFF` | The boot ROM, copied into the bank by `install_bank`. |
 | `0x1000`–`0x1FFF` | `planload`, copied into the bank by `install_bank`. The linked `shell_main` is not what runs here. |
 | `0x2000`–`0xDFFF` | The shell, the disk thread, mini-FAT, and `nu_decision`. `shell_end` and `bank_code_end` are the symbols in `build/images/product/system.map`. |
-| `0xE000`–`0xE8FF` | The CCP image, used as the copy source for `cpm`. The disk stack is `0xE100`. The idle stack is `0xE500`. |
+| `0xE000`–`0xE8FF` | The CCP image held in the shell bank. `cpm` copies from bank 0, not from here. The disk stack is `0xE100`. The idle stack is `0xE500`. |
 | `0xE900`–`0xEFFF` | The BDOS stub. The base is `0xE900`. The standard entry is `0xE906`. The stub is `0x700` bytes and ends at `0xF000`. The shell stack is `0xE900`. |
 
 ### CP/M bank
@@ -275,7 +273,7 @@ The seated boot is sector 0, then the plan payload at physical `0x1000`.
 
 ## 3. Task life cycle
 
-A thread is a TCB plus a register image on a stack in its bank. The TCB fields are SP, BBR, I, priority, state, a one-byte syscall result flag, the result byte, and a list item (`src/kernel/z180.inc`). State is `READY` (0) or `BLOCKED` (1). The TCBs sit in the shell bank at `0x0200`. The clients are A through G. `pxCurrentTCB` in common memory points at the running one.
+A thread is a TCB plus a register image on a stack in its bank. The TCB fields are SP, BBR, I, priority, state, a one-byte syscall result flag, the result byte, and a list item (`src/kernel/z180.inc`). `I` is stored for the banked fault and kill path; `task_resume` forces `I = 0xFF` on every resume, so a task store to `I` does not survive. State is `READY` (0) or `BLOCKED` (1). The TCBs sit in the shell bank at `0x0200`. The clients are A through G. `pxCurrentTCB` in common memory points at the running one.
 
 Boot inserts the shell ready, with the disk server and idle. The seven client banks stay empty until `cpm`. `cpm` creates one client and returns to the prompt. A bank that has never mounted still starts. The product does not print `no drives`. The shell then blocks in `FN_CONIN`, so the disk thread and the clients run. `rmb` clears a client while the shell is at that prompt.
 
@@ -306,6 +304,8 @@ It rewrites `IL` to `0xE0` before the enable.
 The enable is `ei` / `ret` or `ei` / `reti`. A syscall return patches A in the image and uses `ret`. An interrupt return uses `reti`.
 The kernel loads `I` with `0xFF` and `IL` with `0xE0` before each enable.
 A task may change `I` while it runs. The next kernel enable restores the common table.
+
+A task canary or task SP fault runs `fault_task` (`src/kernel/nucleus.asm`). It records the caller's bank for the disk reaper, clears that task's port and chain claims, blocks it, and reschedules. The shell, the disk thread, and idle keep running. The kernel canary, an empty ready set, a blocked TCB on a ready list, nest depth, and a syscall from kernel mode still stop the machine in `nu_fail`.
 
 ### 3.3 Block and wake
 
@@ -358,9 +358,9 @@ The frame records interrupts enabled.
 Return from a syscall always enables.
 A program that entered with `DI` resumes with `EI`.
 
-`svc_dispatch` selects the disk, console, yield, pause, and kill calls. `shell_svc` selects `FN_CLIENT`, `FN_SHELL`, and `FN_RELEASE`. The product image also selects `FN_LOOK`, `FN_CLEAR`, `FN_BIND`, `FN_DLOCK`, `FN_DUNLOCK`, and `FN_PWAIT`. The product does not dispatch `FN_COM`. Any other function stops in `fail_svc`.
+`svc_dispatch` selects the disk, console, yield, pause, and kill calls. `shell_svc` selects `FN_CLIENT`, `FN_SHELL`, and `FN_RELEASE`. The product image also selects `FN_LOOK`, `FN_CLEAR`, `FN_BIND`, and `FN_PWAIT`. `FN_DLOCK` and `FN_DUNLOCK` are removed. The product does not dispatch `FN_COM`. Any other function resumes the caller with `A = 0xFF`.
 
-A caller that is not the disk thread gets `A = 0xFF` from `FN_ACCEPT`, `FN_PAUSE`, and `FN_DONE`.
+A caller that is not the disk thread gets `A = 0xFF` from `FN_ACCEPT`, `FN_PAUSE`, and `FN_DONE`. A privileged call from any other caller, and any unknown function, also resumes that caller with `A = 0xFF`; the machine keeps running.
 The proof image still has `FN_COM`. That call returns `A = 0xFF` unless banks B and C are blocked and off every waiter chain. A zero-filled TCB is not blocked, so that call is refused.
 
 A result returns through `return_a`, which stores the byte in the TCB and resumes that same thread, or through `return_switch`, which stores the byte and calls `nu_decision` so another ready thread can run. On resume the byte is written into the stacked A (`src/kernel/nucleus.asm:1612–1615`).
@@ -395,9 +395,9 @@ A kernel enable runs only after the kernel stack is the live stack and `in_kerne
 
 ## 6. Disk path
 
-One disk thread owns the BDOS filesystem. Its body is `disk_thread` in `src/disk/disk.asm`. It is priority 2. A ready monitor at priority 3 runs first. A ready disk thread runs before a client at priority 1. This thread is the only caller of the mini-FAT. It runs one request at a time, and it does not take record locks. A product shell file command submits one job to this thread. The shell does not call the card itself and does not take `FN_DLOCK` for that job. Open (function 15) and read (function 20) refuse when another bank holds that file. They do not take a claim.
+One disk thread owns the BDOS filesystem. Its body is `disk_thread` in `src/disk/disk.asm`. It is priority 2. A ready monitor at priority 3 runs first. A ready disk thread runs before a client at priority 1. This thread is the only caller of the mini-FAT. It runs one request at a time, and it does not take record locks. A product shell file command submits one job to this thread. The shell does not call the card itself; there is no card hold. Open (function 15) and read (function 20) refuse when another bank holds that file. They do not take a claim.
 
-A zero FCB drive byte means the current drive. `ow_id` writes that letter back into the FCB. A later close names the same directory. The reap table holds one byte for each of the seven clients. A full table does not overwrite a recorded bank. `rmb` records that bank so the disk thread drops its write claims.
+A zero FCB drive byte means the current drive. `ow_id` writes that letter back into the FCB. A later close names the same directory. The reap table holds one byte for each of the seven client banks and one for the shell bank, eight slots in all. A full table does not overwrite a recorded bank. A bank is cleared from the table when it is created again, so a stale entry cannot release a new client's claims. `rmb` records that bank so the disk thread drops its write claims.
 
 ### 6.1 From the user bank
 

@@ -191,12 +191,6 @@ SHELL_WAIT:
         defs 1
 CLIENT_HAVE:
         defs 7
-; disk_hold counts shell card owners. disk_want is 1 while the shell
-; is blocked until the disk thread grants that hold.
-disk_hold:
-        defs 1
-disk_want:
-        defs 1
 ; $ here is the offset from KDATA, not the absolute address.
         defs (CODE_ORIGIN - KDATA) - $
         ELSE
@@ -399,8 +393,8 @@ install_ei:
         out0 (BBR), a
 ; Shell page zero. The disk thread and idle share this bank.
 ; ITC bit 7 kills the current task. JP 0 while the shell is current
-; drops the card hold, reloads the shell stack, and restarts the
-; command loop. JP 0 in the disk thread or idle kills that task.
+; reloads the shell stack, and restarts the command loop.
+; JP 0 in the disk thread or idle kills that task.
         ld a, 0xC3
         ld (0x0000), a
         ld hl, shell_trap

@@ -33,7 +33,7 @@ The kernel has no RAM bank. The table is the client map. The shell is the high b
 
 The shell window ends at physical `0xFEFFF`. Common RAM starts at `0xFF000`. The two regions meet and do not overlap.
 
-Common RAM holds interrupt entry, `serve`, and `task_resume`. The kernel has no RAM bank. The shell is a client. The disk thread and idle share the shell bank's page zero. A TRAP kills the current task. A TRAP in the disk thread kills the disk thread. A TRAP in the shell kills the shell. There is no recovery task when the shell is killed. `JP 0` while the shell is current drops the card hold, reloads the shell stack, and restarts the command loop. `JP 0` in the disk thread or idle kills that task.
+Common RAM holds interrupt entry, `serve`, and `task_resume`. The kernel has no RAM bank. The shell is a client. The disk thread and idle share the shell bank's page zero. A TRAP kills the current task. A TRAP in the disk thread kills the disk thread. A TRAP in the shell kills the shell. There is no recovery task when the shell is killed. `JP 0` while the shell is current reloads the shell stack and restarts the command loop. `JP 0` in the disk thread or idle kills that task.
 
 The shell uses `BBR` `0xF0`. `proof_main` copies physical `0x00000` for `0xF000` bytes into that bank, then clears `0x0200` through `0x03FF`. The bank holds the shell, the disk task, idle, and `nu_decision`. The ASCI rings are in common RAM. Interrupt entry, `serve`, and `task_resume` stay in common RAM. ASCI service does not write `BBR`. The product PRT path in `serve` maps the shell bank, drives the orange lamp, and restores `BBR`.
 
@@ -118,7 +118,7 @@ An expansion UART, a real-time clock, and I2C stay out of this image.
 
 ## Disk
 
-The disk thread is the only caller of the mini-FAT. A product shell file command submits one job and the disk thread runs it. The shell does not take `FN_DLOCK` for that job. Open (function 15) and read (function 20) refuse when another bank already holds that file. They do not take a claim. A write can still start during a read that is already in progress.
+The disk thread is the only caller of the mini-FAT. A product shell file command submits one job and the disk thread runs it. There is no card hold. Open (function 15) and read (function 20) refuse when another bank already holds that file. They do not take a claim. A write can still start during a read that is already in progress.
 
 The SC131 main disk is the SD card. The driver is the +scz180 CSI/O driver. A write of `0x0C` to port `0x0C` releases the card. A write of `0x08` selects socket 0. A write of `0x04` would select a second socket. That socket is empty on the SC131.
 
@@ -136,4 +136,4 @@ Logical `0x0066` is in the bank. The Z180 starts an NMI there. This image does n
 
 In a CP/M bank, `plant_page0` writes `JP` at 0 to `cpm_bios_wboot` (`0xFF03`). The word at `0x0006` is `_cpm_bdos_fbase` (`0xE906`). The word at `0x0035` is `_cpm_ccp_data_tail`. In this image that value is `0xE900`. The product does not load `SP` from `0x0035`.
 
-TRAP enters at logical `0x0000` of the bank that is mapped. The client entry is the BIOS warm slot at `0xFF03`. That body reads ITC bit 7. A set bit clears the bit and kills that client. A clear bit rebuilds `C` and enters the CCP. The shell bank jumps to `shell_trap`. A set bit kills the current task. The disk thread and idle share that page zero, so a TRAP in the disk thread kills the disk thread. A clear bit while the shell is current drops the card hold, reloads the shell stack, and restarts the command loop. A clear bit in the disk thread or idle kills that task. There is no recovery task when the shell itself is killed. NMI does not use that path.
+TRAP enters at logical `0x0000` of the bank that is mapped. The client entry is the BIOS warm slot at `0xFF03`. That body reads ITC bit 7. A set bit clears the bit and kills that client. A clear bit rebuilds `C` and enters the CCP. The shell bank jumps to `shell_trap`. A set bit kills the current task. The disk thread and idle share that page zero, so a TRAP in the disk thread kills the disk thread. A clear bit while the shell is current reloads the shell stack and restarts the command loop. A clear bit in the disk thread or idle kills that task. There is no recovery task when the shell itself is killed. NMI does not use that path.

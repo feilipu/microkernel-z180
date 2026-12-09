@@ -76,7 +76,8 @@ common = syms.get("common_code_end")
 need(common is not None and common <= 0xFB00, f"common_code_end {common}")
 rst = syms.get("rst_idle")
 need(rst is not None and rst >= 0xF000, f"rst_idle {rst}")
-need(syms.get("REAP_N") is not None and syms.get("REAP_N") == syms.get("CLIENT_N"),
+need(syms.get("REAP_N") is not None
+     and syms.get("REAP_N") == (syms.get("CLIENT_N") or 0) + 1,
      f"REAP_N {syms.get('REAP_N')} CLIENT_N {syms.get('CLIENT_N')}")
 need("shell_turn" in syms, "shell_turn missing")
 # Product assembly of the shell. IFNDEF PRODUCT is skipped because this
@@ -377,6 +378,327 @@ if fail:
     print("\n".join(fail))
     raise SystemExit(1)
 print("product restart PASS")
+PY
+
+# ------------------------------------------------------------------
+# Kernel fault containment and fail-closed coverage.
+#
+# These scenarios run on the shipped product image and its armed task
+# canaries. Symbols come from the linked map so a code change cannot
+# leave a stale probe address behind.
+# ------------------------------------------------------------------
+eval "$(python3 - "$BUILD/system.map" << 'PY'
+import pathlib, sys
+syms = {}
+for line in pathlib.Path(sys.argv[1]).read_text().splitlines():
+    parts = line.split()
+    if len(parts) >= 3 and parts[1] == "=" and parts[2].startswith("$"):
+        syms[parts[0]] = int(parts[2][1:], 16)
+def phys_common(name):
+    return 0xFF000 + (syms[name] & 0xFFF)
+for name, var in (
+    ("syscall", "K_SYSCALL"),
+    ("ccp", "K_CCP"),
+    ("TCB_DISK", "K_TCB_DISK"),
+    ("TCB_A", "K_TCB_A"),
+    ("TCB_B", "K_TCB_B"),
+    ("TCB_C", "K_TCB_C"),
+    ("TCB_D", "K_TCB_D"),
+    ("TCB_E", "K_TCB_E"),
+    ("TCB_F", "K_TCB_F"),
+    ("TCB_G", "K_TCB_G"),
+    ("TCB_SHELL", "K_TCB_SHELL"),
+    ("TCB_IDLE", "K_TCB_IDLE"),
+):
+    print(f"{var}={syms[name]:X}")
+for name, var in (("cq0_head", "K_CQ0"),):
+    print(f"{var}={0xF0000 + syms[name]:X}")
+for name, var in (("svc_slot", "K_SLOT"), ("pxCurrentTCB", "K_PX")):
+    print(f"{var}={phys_common(name):X}")
+PY
+)"
+
+# FRGN.COM calls every privileged or unknown syscall from a client bank
+# and checks that each one resumes the caller with A = 0xFF. A halt
+# anywhere in the list stops the run.
+python3 - "$PROOF" "$K_SYSCALL" "$K_CCP" << 'PY'
+import pathlib, sys
+proof, syscall, ccp = sys.argv[1], sys.argv[2], sys.argv[3]
+canary = int(ccp, 16) - 0x81
+pathlib.Path(proof, "frgn.asm").write_text(f"""        org 0x100
+SYSCALL equ 0x{syscall}
+start:
+        ld hl, table
+next:
+        ld a, (hl)
+        or a
+        jr z, ok
+        ld c, a
+        inc hl
+        ld e, (hl)
+        inc hl
+        push hl
+        ld d, 0
+        ld b, 0
+        call SYSCALL
+        pop hl
+        cp 0xFF
+        jr nz, bad
+        jr next
+ok:
+        ld c, 9
+        ld de, okmsg
+        call 5
+        ret
+bad:
+        ld c, 9
+        ld de, badmsg
+        call 5
+        ret
+table:
+        defb 15, 0
+        defb 16, 0
+        defb 17, 0xFF
+        defb 18, 0
+        defb 19, 0
+        defb 14, 0
+        defb 13, 0
+        defb 1, 0
+        defb 3, 0
+        defb 9, 0
+        defb 11, 0
+        defb 0x2F, 0
+        defb 0, 0
+okmsg:  defb "FRGN OK",13,10,'$'
+badmsg: defb "FRGN BAD",13,10,'$'
+""")
+pathlib.Path(proof, "crash.asm").write_text(f"""        org 0x100
+CANARY equ 0x{canary:X}
+start:
+        xor a
+        ld (CANARY), a
+        ld c, 9
+        ld de, msg
+        call 5
+        ret
+msg:    defb "CRASH SURVIVED",13,10,'$'
+""")
+PY
+( cd "$PROOF" && z88dk-z80asm -b frgn.asm && z88dk-z80asm -b crash.asm )
+
+FAULTFAT="$PROOF/fault-fat16.bin"
+rm -rf "$PROOF/fault-src"
+mkdir -p "$PROOF/fault-src/A" "$PROOF/fault-src/B"
+cp "$PROOF/frgn.bin" "$PROOF/fault-src/A/FRGN.COM"
+cp "$PROOF/crash.bin" "$PROOF/fault-src/A/CRASH.COM"
+python3 - "$PROOF/fault-src" << 'PY'
+import pathlib, sys
+src = pathlib.Path(sys.argv[1])
+(src / "A" / "SRC_A.TXT").write_bytes(bytes([0x41]) * 128)
+(src / "B" / "SRC_B.TXT").write_bytes(bytes([0x42]) * 128)
+PY
+python3 "$REPO/tests/fixtures/mkfat_system.py" "$FAULTFAT" --src "$PROOF/fault-src"
+python3 - "$FAULTFAT" << 'PY'
+import struct, sys
+from pathlib import Path
+path = Path(sys.argv[1])
+image = bytearray(path.read_bytes())
+bps = struct.unpack_from("<H", image, 11)[0]
+reserved = struct.unpack_from("<H", image, 14)[0]
+fats = image[16]
+spf = struct.unpack_from("<H", image, 22)[0]
+root = (reserved + fats * spf) * bps
+def plant(off, letter, cluster):
+    image[off:off + 11] = letter.encode() + b" " * 10
+    image[off + 11] = 0x10
+    for i in range(12, 32):
+        image[off + i] = 0
+    struct.pack_into("<H", image, off + 26, cluster & 0xFFFF)
+    struct.pack_into("<H", image, off + 20, (cluster >> 16) & 0xFFFF)
+plant(root, "A", 2)
+plant(root + 32, "B", 6)
+path.write_bytes(image)
+PY
+
+fault_run() {
+    name=$1
+    lines=$2
+    shift 2
+    rm -f "$PROOF/$name-banner.txt" "$PROOF/$name-ticks.err"
+    set +e
+    env MK_PRODUCT_SHELL=1 \
+        MK_PRODUCT_LINES="$lines" \
+        MK_DRIVES_CONSOLES_PROOF="$PROOF/$name-host-io.txt" \
+        MK_DRIVES_CONSOLES_FAT="$FAULTFAT" \
+        "$@" \
+        "$TICKS" -mz180 -x "$BUILD/system.map" -end proof_done \
+        -int 128 -lua "$REPO/tests/models/storage-system.lua" \
+        -counter 90000000 "$BUILD/system-raw.bin" \
+        >"$PROOF/$name-banner.txt" 2>"$PROOF/$name-ticks.err"
+    rc=$?
+    set -e
+    echo "ticks_exit=$rc" >>"$PROOF/$name-ticks.err"
+}
+
+# F4. A client calls FN_LOOK, FN_CLEAR, FN_BIND, the removed hold calls,
+# FN_CLIENT, FN_RELEASE, FN_ACCEPT, FN_DONE, FN_PAUSE, FN_COM, and an
+# unknown number. Every call must return 0xFF and the machine must live.
+fault_run foreign 'cpm . 1|^1D|A:FRGN|exit'
+python3 - "$PROOF/foreign-banner.txt" "$PROOF/foreign-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+if "FRGN OK" not in text:
+    fail.append("foreign caller did not get 0xFF from every call")
+if "FRGN BAD" in text:
+    fail.append("a foreign call was accepted")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("fail text")
+if "Exiting CP/M" not in text or "\n> " not in text:
+    fail.append("client or shell did not survive the foreign calls")
+if "ticks_exit=0" not in err:
+    fail.append("run did not finish cleanly:\n" + err[-1200:])
+if fail:
+    print(text[-3000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product foreign PASS")
+PY
+
+# F5. A client smashes its own task canary. Only that client is killed;
+# the shell gets the port back and the disk thread still answers.
+fault_run crash 'cpm . 1|^1D|A:CRASH|banks|ls|halt'
+python3 - "$PROOF/crash-banner.txt" "$PROOF/crash-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+if "A:CRASH" not in text:
+    fail.append("crash program did not run")
+at = text.find("A:CRASH")
+after = text[at:] if at >= 0 else ""
+if "\n1 cold" not in after or "0 shell" not in after:
+    fail.append("shell did not survive the client canary fault")
+if "D---- 0  A" not in after:
+    fail.append("disk thread did not answer after the fault")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("task fault stopped the board")
+if "HALT" not in after:
+    fail.append("shell did not reach halt after the fault")
+if fail:
+    print(after[-3000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product crash PASS")
+PY
+
+# F15. A READY non-owner node sits at the head of the console chain.
+# wake_port must unlink it and reach the blocked shell behind it instead
+# of spinning on the same node.
+fault_run chain-ready 'banks|halt' \
+    MK_CHAIN_MODE=ready MK_CHAIN_AT=1 \
+    MK_CHAIN_CQ0="$K_CQ0" MK_CHAIN_HEAD="$K_TCB_G" \
+    MK_CHAIN_TAIL="$K_TCB_SHELL" MK_CHAIN_LINK=0xA
+python3 - "$PROOF/chain-ready-banner.txt" "$PROOF/chain-ready-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+if "\n0 shell\n" not in text:
+    fail.append("shell did not run banks behind the READY chain node")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("wake_port stopped the board")
+if "HALT" not in text:
+    fail.append("run did not reach halt")
+if fail:
+    print(text[-3000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product chain ready PASS")
+PY
+
+# F9. An absent kill search over a full chain. The chain is seven nodes
+# plus the closing edge back to the head, so the bounded search sees
+# eight nodes and must return "absent" instead of stopping in fail_queue.
+fault_run chain-kill 'cpm . 7|rmb 7|banks|halt' \
+    MK_CHAIN_MODE=kill MK_CHAIN_CQ0="$K_CQ0" \
+    MK_CHAIN_HEAD="$K_TCB_DISK" \
+    MK_CHAIN_LIST="$K_TCB_A,$K_TCB_B,$K_TCB_C,$K_TCB_D,$K_TCB_E,$K_TCB_F,$K_TCB_DISK" \
+    MK_CHAIN_LINK=0xA MK_CHAIN_SLOT="$K_SLOT"
+python3 - "$PROOF/chain-kill-banner.txt" "$PROOF/chain-kill-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+if "Deleted Bank: 7" not in text:
+    fail.append("kill did not complete")
+if "\n0 shell\n" not in text:
+    fail.append("shell did not survive the full-chain kill search")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("absent chain search stopped the board")
+if fail:
+    print(text[-3000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product chain kill PASS")
+PY
+
+# F8. Fill the reap table with all seven client banks, kill them, then
+# run a disk request. The eight-slot table must take every bank and the
+# disk thread must release them without losing the shell.
+fault_run reap 'cpm . 1|cpm . 2|cpm . 3|cpm . 4|cpm . 5|cpm . 6|cpm . 7|rmb 1|rmb 2|rmb 3|rmb 4|rmb 5|rmb 6|rmb 7|banks|ls|halt'
+python3 - "$PROOF/reap-banner.txt" "$PROOF/reap-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+if text.count("Deleted Bank:") != 7:
+    fail.append("not every client bank was recorded and cleared")
+if "\n0 shell\n" not in text:
+    fail.append("shell did not survive the reap run")
+if "D---- 0  A" not in text:
+    fail.append("disk thread did not answer after the reaps")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("reap table stopped the board")
+if fail:
+    print(text[-3000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product reap PASS")
+PY
+
+# F11. Stack high-water on the armed product kernel. The model records
+# the lowest byte each task writes in its own stack window while that
+# task is current. mkcpm, ls, and format are the deepest monitor and
+# disk paths the shipped image reaches without a card image.
+rm -f "$PROOF/stack.txt"
+fault_run stack 'ls|mkcpm M|ls|format yes|halt' \
+    MK_STACK_LOG="$PROOF/stack.txt" MK_STACK_PX="$K_PX" \
+    MK_STACK_CFG="shell:$K_TCB_SHELL:E900;disk:$K_TCB_DISK:E100;idle:$K_TCB_IDLE:E500"
+python3 - "$PROOF/stack.txt" "$PROOF/stack-banner.txt" << 'PY'
+import pathlib, sys
+log = pathlib.Path(sys.argv[1])
+text = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+used = {}
+if log.is_file():
+    for line in log.read_text().splitlines():
+        part = line.split()
+        if part and "=" in part[0]:
+            used[part[0].split("=", 1)[0]] = int(part[0].split("=", 1)[1])
+for name in ("shell", "disk", "idle"):
+    if name not in used:
+        fail.append(f"{name} stack was not measured")
+    elif not 22 < used[name] < 128:
+        fail.append(f"{name} stack high-water {used[name]} outside the budget")
+if "FAIL" in text:
+    fail.append("fail text")
+if fail:
+    print(log.read_text() if log.is_file() else "missing stack log")
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product stack PASS shell={shell} disk={disk} idle={idle}".format(**used))
 PY
 
 # A file past 64 KB. Each 512-byte chunk programs one byte. The rest

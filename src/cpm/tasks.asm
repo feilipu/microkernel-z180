@@ -1256,28 +1256,24 @@ shell_svc:
         jp z, sys_clear
         cp FN_BIND
         jp z, sys_bind
-        cp FN_DLOCK
-        jp z, sys_dlock
-        cp FN_DUNLOCK
-        jp z, sys_dunlock
         cp FN_PWAIT
         jp z, sys_pwait
         ENDIF
-        jp fail_svc
+        jp refuse_a
 
 ; sys_client. Create one client task. The monitor is the only caller.
-; E is 0, 1, or 2. A second create of the same bank stops in fail_svc.
-; Call. System bank mapped. Return. A = 0.
+; E is 0, 1, or 2. A second create of the same bank resumes with
+; A = 0xFF. Call. System bank mapped. Return. A = 0.
 sys_client:
         ld hl, (pxCurrentTCB)
         ld de, TCB_SHELL
         or a
         sbc hl, de
-        jp nz, fail_svc
+        jp nz, refuse_a
         ld a, (svc_arg)
         IF PRODUCT
         cp CLIENT_N
-        jp nc, fail_svc
+        jp nc, refuse_a
         ld e, a
         ld d, 0
         ld hl, cl_pc_tab
@@ -1305,7 +1301,7 @@ sys_client:
         cp 1
         jr z, client_b
         cp 2
-        jp nz, fail_svc
+        jp nz, refuse_a
         ld hl, task_c
         ld (frame_pc), hl
         ld c, BBR_C
@@ -1341,11 +1337,13 @@ client_new:
         IF PRODUCT
         jp nz, client_busy
         ELSE
-        jp nz, fail_svc
+        jp nz, refuse_a
         ENDIF
         di
         IF PRODUCT
         push bc
+        ld a, c
+        call reap_forget
         call client_load
         pop bc
         ENDIF
@@ -1430,7 +1428,7 @@ sys_release:
         ld de, TCB_SHELL
         or a
         sbc hl, de
-        jp nz, fail_svc
+        jp nz, refuse_a
         IF PRODUCT
         ld a, 1
         ld (SHELL_WAIT), a
@@ -1654,7 +1652,7 @@ sys_look:
         ld de, TCB_SHELL
         or a
         sbc hl, de
-        jp nz, fail_svc
+        jp nz, refuse_a
         ld a, (svc_arg)
         cp 10
         jp nc, look_none
@@ -1730,7 +1728,7 @@ sys_clear:
         ld de, TCB_SHELL
         or a
         sbc hl, de
-        jp nz, fail_svc
+        jp nz, refuse_a
         ld a, (svc_arg)
         cp CLIENT_N
         jp nc, clear_none
@@ -1783,7 +1781,7 @@ sys_only_shell:
         or a
         sbc hl, de
         ret z
-        jp fail_svc
+        jp refuse_a
 
 ; port_clear_hl. Remove HL from either port binding.
 ; A freed port returns to the shell when the shell holds neither
@@ -2411,8 +2409,11 @@ port_give:
         jp nu_decision
 
 ; port_wake_old. Wake a console waiter that lost its port.
-; A disk waiter is left blocked. Call. HL holds the old owner.
-; Return. Woken, or left as it was. Clobber. AF, BC, DE, HL, IX.
+; A disk waiter is left blocked. The task is unlinked from every console
+; chain even when its state is not BLOCKED, so wake_port always makes
+; progress. Only a BLOCKED task is woken. Call. HL holds the old owner.
+; Return. Woken, unlinked, or left as it was.
+; Clobber. AF, BC, DE, HL, IX.
 port_wake_old:
         call port_is_disk
         ret z
@@ -2421,8 +2422,7 @@ port_wake_old:
         add hl, de
         ld a, (hl)
         pop hl
-        cp STATE_BLOCKED
-        ret nz
+        push af
         push hl
         pop ix
         di
@@ -2435,6 +2435,9 @@ port_wake_old:
         ld hl, wait_tx1
         call dc_chain
         ei
+        pop af
+        cp STATE_BLOCKED
+        ret nz
         push ix
         pop hl
         xor a
@@ -2528,79 +2531,6 @@ port_wake_new:
 pwn_stay:
         ei
         ret
-
-; sys_dlock. Take the card for the shell. A nested call only counts.
-; Call. Shell bank mapped. Return. A is 0, or the shell stays blocked
-; until the disk thread grants the hold.
-sys_dlock:
-        call sys_only_shell
-        ld a, (disk_hold)
-        or a
-        jr z, dl_first
-        inc a
-        ld (disk_hold), a
-        xor a
-        jp return_a
-
-dl_first:
-        ld hl, (disk_waiter)
-        ld a, h
-        or l
-        jr nz, dl_wait
-        ld a, (q_count)
-        or a
-        jr nz, dl_wait
-        ld a, (TCB_DISK + TCB_STATE)
-        cp STATE_BLOCKED
-        jr nz, dl_wait
-        ld a, 1
-        ld (disk_hold), a
-        xor a
-        jp return_a
-
-dl_wait:
-        ld a, 1
-        ld (disk_want), a
-        ld a, (TCB_DISK + TCB_STATE)
-        cp STATE_BLOCKED
-        jr nz, dl_block
-        xor a
-        ld hl, TCB_DISK
-        call set_result
-        ld hl, TCB_DISK
-        call wake_ready
-
-dl_block:
-        call mark_blocked
-        jp nu_decision
-
-; sys_dunlock. Drop one shell card hold. The last drop wakes the disk
-; thread. Call. Shell bank mapped. Return. A is 0.
-sys_dunlock:
-        call sys_only_shell
-        ld a, (disk_hold)
-        or a
-        jp z, return_a
-        dec a
-        ld (disk_hold), a
-        or a
-        jr z, du_wake
-        xor a
-        jp return_a
-
-du_wake:
-        ld a, (TCB_DISK + TCB_STATE)
-        cp STATE_BLOCKED
-        jr nz, du_done
-        xor a
-        ld hl, TCB_DISK
-        call set_result
-        ld hl, TCB_DISK
-        call wake_ready
-
-du_done:
-        xor a
-        jp return_a
 
 ; sys_pwait. Block until the caller owns a port. A task that already
 ; owns one returns at once. Call. Shell bank mapped. Return. A is 0.

@@ -225,11 +225,6 @@ defc FN_CLEAR           = 16
 ; Ctrl-[ (0x1B) and Ctrl-] (0x1D) move that port across the shell
 ; and the started clients. The key is not delivered.
 defc FN_BIND            = 17
-; Monitor only. Hold the card until FN_DUNLOCK. The disk thread does
-; not start a request while the hold is set. A nested call counts.
-defc FN_DLOCK           = 18
-; Monitor only. Drop one disk hold. The last drop wakes the disk thread.
-defc FN_DUNLOCK         = 19
 ; Block until this task owns a serial port. The client BIOS does
 ; not call this. A client with no port yields and stays ready.
 defc FN_PWAIT           = 20

@@ -33,7 +33,7 @@ If the bench sheet is **NO-GO**, do not erase a device. Fill `docs/handoff/repor
 
 ## Host proofs
 
-`make check` is the host proof suite. It does not program a device. Run it when you have `z88dk-ticks` and you want the host line beside the silicon line. It is not required before `flash`. Success lines, in order: `PASS` (boot-loader), `PASS` (kernel-switch), `PASS` (kernel-interrupt), `PASS` (kernel-tick), `PASS` (io-console), `PASS` (io-personality), `MINIFAT_READ_OK`, `INC9_OK`, `BANK_SWITCH_OK`, `ROAM_OK`.
+`make check` is the host proof suite. It does not program a device. Run it when you have `z88dk-ticks` and you want the host line beside the silicon line. It is not required before `flash`. Success lines, in order: `PASS` (boot-loader), `PASS` (kernel-switch), `PASS` (kernel-interrupt), `PASS` (kernel-tick), `PASS` (io-console), `PASS` (io-personality), `MINIFAT_READ_OK`, `INC9_OK`, `BANK_SWITCH_OK`, `ROAM_OK`, `product DIR PASS` (the storage-product case prints more `PASS` lines before it), `lifecycle PASS`, and `PASS` (boot-rom). `make monitor-check` prints `PASS` and `make flash-check` prints `shell flash PASS`.
 
 The packing machine's host run printed these cycle lines. They are emulator counts, not the board. Paste yours if you run the suite. A difference is a report. It is not a reason to edit the image by hand.
 

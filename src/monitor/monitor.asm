@@ -190,9 +190,6 @@ mon_prompt:
         ld hl, s_prompt
         call put_str
 mp_wait:
-        IF PRODUCT
-        call sh_dunlock
-        ENDIF
         call getline
         call dispatch
         jr mon_prompt
@@ -336,8 +333,8 @@ s_fmtno:
 ; shell_trap. Page zero of the shell bank. The disk thread and idle
 ; share it. ITC bit 7 kills the current task. There is no recovery
 ; task when that task is the shell. JP 0 while the shell is current
-; drops the card hold, reloads the shell stack, and restarts the
-; command loop. JP 0 in the disk thread or idle kills that task.
+; reloads the shell stack, and restarts the command loop.
+; JP 0 in the disk thread or idle kills that task.
 ; Call. JP 0 or TRAP with this bank mapped. Return. Never.
 shell_trap:
         di
@@ -362,24 +359,6 @@ st_shell:
         xor a
         ld (in_kernel), a
         ld (nest_depth), a
-        ld a, (disk_hold)
-        ld b, a
-        xor a
-        ld (disk_hold), a
-        ld (disk_want), a
-        ld a, b
-        or a
-        jr z, st_sp
-        ld a, (TCB_DISK + TCB_STATE)
-        cp STATE_BLOCKED
-        jr nz, st_sp
-        xor a
-        ld hl, TCB_DISK
-        call set_result
-        ld hl, TCB_DISK
-        call wake_ready
-
-st_sp:
         ld sp, CCP_ORG
         ei
         jp shell_task
@@ -425,25 +404,6 @@ sh_putc:
         pop bc
         ret
 
-; acc_hold. Disk accept sees the shell card hold. The shell bank is
-; mapped. Z means the queue can be taken. NZ means sleep.
-; Call. Disk thread. Return. Z or NZ. Clobber. AF, DE, HL.
-acc_hold:
-        ld a, (disk_hold)
-        or a
-        ret nz
-        ld a, (disk_want)
-        or a
-        ret z
-        ld (disk_hold), a
-        xor a
-        ld (disk_want), a
-        ld hl, TCB_SHELL
-        call set_result
-        ld hl, TCB_SHELL
-        call wake_ready
-        or 1
-        ret
         ELSE
 defc PUT_SPIN           = 0x8000
 sh_putc:
@@ -5721,20 +5681,6 @@ ccp_busy:
         jp put_str
 s_clbusy:
         defm "busy", 10, 0
-
-; sh_dlock. Hold the card across one shell command.
-; Call. Shell. Return. Held. Clobber. AF, BC.
-sh_dlock:
-        ld c, FN_DLOCK
-        call syscall
-        ret
-
-; sh_dunlock. Drop one card hold. A hold of 0 returns at once.
-; Call. Shell. Return. Dropped. Clobber. AF, BC.
-sh_dunlock:
-        ld c, FN_DUNLOCK
-        call syscall
-        ret
 
 go_rm:
         jp do_rm

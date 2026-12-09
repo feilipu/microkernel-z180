@@ -208,6 +208,85 @@ local sst_high = 0
 local sector0 = nil
 local flash_dumped = false
 
+-- Kernel-fault probes for the product proofs. All are unset in the
+-- ordinary storage and product runs.
+--   MK_CHAIN_MODE=kill   build an 8-node console chain at the FN_CLEAR
+--                        syscall, then let the kill search it.
+--   MK_CHAIN_MODE=ready  put a READY non-owner node at the head of the
+--                        console chain just before product line
+--                        MK_CHAIN_AT, to prove wake_port makes progress.
+--   MK_STACK_LOG=path    track the lowest stack byte written per task
+--                        and write the high-water mark to that file.
+local probe = {
+    mode = os.getenv("MK_CHAIN_MODE") or "",
+    at = tonumber(os.getenv("MK_CHAIN_AT") or "", 10) or 0,
+    head = tonumber(os.getenv("MK_CHAIN_HEAD") or "", 16),
+    tail = tonumber(os.getenv("MK_CHAIN_TAIL") or "", 16),
+    list = os.getenv("MK_CHAIN_LIST") or "",
+    cq0 = tonumber(os.getenv("MK_CHAIN_CQ0") or "", 16),
+    slot = tonumber(os.getenv("MK_CHAIN_SLOT") or "", 16),
+    link = tonumber(os.getenv("MK_CHAIN_LINK") or "", 16) or 10,
+    done = false,
+    armed = false,
+    log = os.getenv("MK_STACK_LOG") or "",
+    px = tonumber(os.getenv("MK_STACK_PX") or "", 16),
+    tcb = {},
+    top = {},
+    low = {},
+}
+for part in string.gmatch(os.getenv("MK_STACK_CFG") or "", "[^;]+") do
+    local name, tcb, top = string.match(part, "([^:]+):([^:]+):([^:]+)")
+    if name ~= nil then
+        probe.tcb[name] = tonumber(tcb, 16)
+        probe.top[name] = tonumber(top, 16)
+    end
+end
+
+local function probe_w16(phys, value)
+    mem[phys] = value & 255
+    mem[phys + 1] = (value >> 8) & 255
+end
+
+local function probe_stack_flush()
+    if probe.log == "" then
+        return
+    end
+    local f = io.open(probe.log, "w")
+    if f == nil then
+        return
+    end
+    for name, top in pairs(probe.top) do
+        local low = probe.low[name]
+        if low ~= nil then
+            f:write(string.format("%s=%d top=%04X low=%04X\n",
+                name, top - low, top, low))
+        end
+    end
+    f:close()
+end
+
+local function probe_chain_kill()
+    if probe.cq0 == nil or probe.head == nil then
+        return
+    end
+    probe_w16(probe.cq0, probe.head)
+    local node = probe.head
+    for item in string.gmatch(probe.list, "[^,]+") do
+        local nxt = tonumber(item, 16) or 0
+        probe_w16(0xF0000 + node + probe.link, nxt)
+        node = nxt
+    end
+end
+
+local function probe_chain_ready()
+    if probe.cq0 == nil or probe.head == nil or probe.tail == nil then
+        return
+    end
+    probe_w16(probe.cq0, probe.head)
+    probe_w16(0xF0000 + probe.head + probe.link, probe.tail)
+    mem[0xF0000 + probe.head + 5] = 0
+end
+
 if flash_on then
     local image = os.getenv("MK_FLASH_IMAGE") or ""
     local rawf = io.open(image, "rb")
@@ -961,6 +1040,12 @@ function memory_read(addr, typ, cycles)
     if typ == ticks.MEM_TYPE_PHYSICAL then
         return mem_byte(addr)
     end
+    if probe.mode == "kill" and probe.armed and not probe.done
+            and typ ~= ticks.MEM_TYPE_INST and probe.cq0 ~= nil
+            and (addr & 0xFFFF) == ((probe.cq0 - 0xF0000) & 0xFFFF) then
+        probe.done = true
+        probe_chain_kill()
+    end
     local phys = translate(addr)
     if flash_on and sst == "id" then
         if phys == 0 then
@@ -980,6 +1065,24 @@ function memory_write(addr, value, typ, cycles)
         return 0
     end
     local phys = translate(addr & 0xFFFF)
+    if probe.mode == "kill" and not probe.done and probe.slot ~= nil
+            and phys == probe.slot and value == 16 then
+        probe.armed = true
+    end
+    if probe.log ~= "" and phys >= 0xFE000 and phys < 0xFF000 then
+        local logical = phys - 0xF0000
+        local cur = (mem[probe.px] or 0) | ((mem[probe.px + 1] or 0) << 8)
+        for name, tcb in pairs(probe.tcb) do
+            local top = probe.top[name]
+            if cur == tcb and logical >= top - 128 and logical <= top - 23 then
+                local low = probe.low[name]
+                if low == nil or logical < low then
+                    probe.low[name] = logical
+                    probe_stack_flush()
+                end
+            end
+        end
+    end
     -- Product bank 0 is flash. A stack push there does not stick.
     -- The flash proof accepts an SST command and still drops the rest.
     if flash_on and cpu_fetch and phys < 0x80000 then
@@ -1438,6 +1541,10 @@ local product_keys = (function()
                 prod_next = cycles
             end
             return
+        end
+        if probe.mode == "ready" and not probe.done and prod_i == probe.at then
+            probe.done = true
+            probe_chain_ready()
         end
         while prod_i <= #prod_items and prod_items[prod_i].side do
             local item = prod_items[prod_i]

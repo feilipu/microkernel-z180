@@ -950,10 +950,12 @@ orb_step:
 
 ow_rel_bbr:     defb 0
 
-; reap_tab. One slot per client bank. The kernel records a killed
-; task's BBR here; disk_reap releases that bank's claims before the
-; next request, so ow_tab keeps a single writer, the disk thread.
-defc REAP_N            = CLIENT_N
+; reap_tab. One slot per killable bank: the seven client banks plus
+; the shell bank that the shell, the disk thread, and idle share.
+; The kernel records a killed task's BBR here; disk_reap releases that
+; bank's claims before the next request, so ow_tab keeps a single
+; writer, the disk thread.
+defc REAP_N            = CLIENT_N + 1
 reap_tab:       defs REAP_N, 0
 
 ; A = BBR of a killed bank. reap_add records it for disk_reap.
@@ -977,6 +979,30 @@ ra_lp:
 ra_store:
         ld a, e
         ld (hl), a
+        ret
+
+; reap_forget. A bank is being re-created. Drop a stale kill record for
+; it so disk_reap cannot release the new client's claims under the old
+; entry. Call. A holds the BBR. Interrupts off. Return. That entry is
+; clear, or no entry matched. DE and BC are kept. Clobber. AF, HL.
+reap_forget:
+        push de
+        push bc
+        ld e, a
+        ld hl, reap_tab
+        ld b, REAP_N
+rf_lp:
+        ld a, (hl)
+        cp e
+        jr nz, rf_next
+        ld (hl), 0
+        jr rf_done
+rf_next:
+        inc hl
+        djnz rf_lp
+rf_done:
+        pop bc
+        pop de
         ret
 
 ; Release claims owned by banks the kernel killed. Runs at the top of

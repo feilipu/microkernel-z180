@@ -139,12 +139,16 @@ task_join:
 ; Call. Image on the task stack, BBR holds the task bank. Return. Never
 ; returns; falls into serve or entry_syscall. Clobber. AF, BC, DE, HL.
 task_entry:
-        call task_canary_check
+        ; The SP test runs before any call. An invalid task SP must not
+        ; get a return address pushed into common RAM.
         ld hl, 0
         add hl, sp
         ld a, h
         cp 0xF0
         jp nc, fail_sp
+        call task_canary_check
+        ld hl, 0
+        add hl, sp
         in0 a, (BBR)
         ld c, a
 
@@ -336,8 +340,8 @@ entry_syscall:
         out0 (IL), a
         ei
 ; svc_dispatch. Syscall fan-out. Reads svc_slot and jumps to the sys_
-; handler. Unknown functions stop in fail_svc. Call. Enabled, svc_slot
-; holds the FN_ code. Return. Never returns. Clobber. AF.
+; handler. Unknown functions resume the caller with A = 0xFF. Call.
+; Enabled, svc_slot holds the FN_ code. Return. Never returns. Clobber. AF.
 svc_dispatch:
         ld a, (svc_slot)
         cp FN_ACCEPT
@@ -394,12 +398,6 @@ only_disk:
 ; that is not the disk thread resumes with A = 0xFF.
 sys_accept:
         call only_disk
-        IF PRODUCT
-; A shell hold owns the card. acc_hold grants a waiting shell, or
-; asks for sleep, before any queued client is taken.
-        call acc_hold
-        jr nz, accept_sleep
-        ENDIF
         ld a, (q_count)
         or a
         jr z, accept_sleep
@@ -518,7 +516,7 @@ kill_block:
 ; and frames both at 0x0100. Both targets must already be blocked and
 ; off every waiter list. DMA runs enabled; the frame build runs under
 ; DI. Call. Enabled dispatch. Return. A = 0. A live target resumes
-; with A = 0xFF. A spawn refusal stops in fail_svc.
+; with A = 0xFF. A spawn refusal resumes with A = 0xFF.
 sys_com:
         di
         ld ix, TCB_B
@@ -533,13 +531,13 @@ sys_com:
         ld de, com_end - com_image
         call spawn_image
         or a
-        jp nz, fail_svc
+        jp nz, refuse_a
         ld c, BBR_C
         ld hl, com_image
         ld de, com_end - com_image
         call spawn_image
         or a
-        jp nz, fail_svc
+        jp nz, refuse_a
         di
         ld hl, 0x0100
         ld (frame_pc), hl
@@ -805,15 +803,10 @@ disk_mark_pair:
         ld a, 1
         ld (pair_seen), a
 ; disk_enq. Queue this disk caller. The slot test above already passed.
-; A shell hold owns the card buffer. Leave the caller queued until
-; the shell drops the hold and wakes this thread.
+; The disk thread is woken for the request. There is no shell card
+; hold until a design uses one.
 disk_enq:
         call enqueue_waiter
-        IF PRODUCT
-        ld a, (disk_hold)
-        or a
-        jr nz, disk_block
-        ENDIF
         ld hl, TCB_DISK
         ld de, TCB_STATE
         add hl, de
@@ -1014,12 +1007,13 @@ wq_zero_link:
 
 ; wq_find_ix. Search one chain. Call. HL holds the head word. IX holds
 ; the TCB. Return. NZ when IX is on the chain. Z when it is absent.
-; HL is preserved. A chain that does not end stops in fail_queue.
+; HL is preserved. The search is bounded: a chain that does not end
+; inside the bound is treated as "absent", never as a machine stop.
 wq_find_ix:
         push hl
         push de
         push bc
-        ld a, 8
+        ld a, CLIENT_N + 1
 wf_loop:
         ld e, (hl+)
         ld d, (hl-)
@@ -1046,7 +1040,7 @@ wf_diff:
         pop af
         pop hl
         dec a
-        jp z, fail_queue
+        jr z, wf_absent
         ex de, hl
         ld bc, TCB_LINK
         add hl, bc
@@ -1054,6 +1048,7 @@ wf_diff:
 
 wf_no:
         pop af
+wf_absent:
         xor a
         jr wf_out
 
@@ -1066,8 +1061,9 @@ wf_out:
         ret
 
 ; wq_append. Hang IX on the chain. A task already on it is left there.
-; Call. HL holds the head word. IX holds the TCB. Return. Linked.
-; Clobber. AF, BC, DE.
+; Call. HL holds the head word. IX holds the TCB. Return. Linked, or
+; unchanged when the chain does not end inside the bound. Clobber.
+; AF, BC, DE.
 wq_append:
         call wq_find_ix
         ret nz
@@ -1076,7 +1072,7 @@ wq_append:
         ld a, d
         or e
         jr z, wa_store
-        ld a, 8
+        ld a, CLIENT_N + 1
 wa_walk:
         ld e, (hl+)
         ld d, (hl-)
@@ -1086,11 +1082,14 @@ wa_walk:
         jr z, wa_store_af
         pop af
         dec a
-        jp z, fail_queue
+        jr z, wa_full
         ex de, hl
         ld bc, TCB_LINK
         add hl, bc
         jr wa_walk
+
+wa_full:
+        ret
 
 wa_store_af:
         pop af
@@ -1123,10 +1122,11 @@ wq_pop:
 
 ; wq_unlink. Remove IX from the chain, wherever it sits. Call. HL holds
 ; the head word. IX holds the TCB. Return. Unlinked, or unchanged when
-; IX was absent. HL is preserved. Clobber. AF, BC, DE.
+; IX was absent or the chain does not end inside the bound. HL is
+; preserved. Clobber. AF, BC, DE.
 wq_unlink:
         push hl
-        ld a, 8
+        ld a, CLIENT_N + 1
 wu_loop:
         ld e, (hl+)
         ld d, (hl-)
@@ -1148,7 +1148,7 @@ wu_next:
         pop hl
         ld a, c
         dec a
-        jp z, fail_queue
+        jr z, wu_done
         ex de, hl
         ld bc, TCB_LINK
         add hl, bc
@@ -2032,6 +2032,49 @@ dequeue_waiter:
         dec (hl)
         ret
 
+; refuse_a. Fail-closed syscall refusal. A privileged or unknown call
+; from a caller that does not hold the privilege resumes that caller
+; with A = 0xFF; the machine keeps running. Call. Enabled dispatch.
+; Return. Never; ends in task_resume.
+refuse_a:
+        ld a, 0xFF
+        jp return_a
+
+; fault_task. Contain a task fault. Records the current task's bank for
+; the disk reaper, clears its port and chain claims, blocks it, and
+; reschedules. The shell, the disk thread, and idle keep running. Only
+; a kernel canary, an empty ready set, a blocked TCB on a ready list,
+; or a kernel-mode syscall still reaches nu_fail.
+; Call. IFF may be either, in_kernel may be either, BBR may be any
+; bank, and SP may be invalid. Return. Never.
+fault_task:
+        di
+        IF PRODUCT
+        ld a, BBR_SHELL
+        ELSE
+        ld a, BBR_SYSTEM
+        ENDIF
+        out0 (BBR), a
+        ld sp, STACK_TOP
+        ld a, 1
+        ld (in_kernel), a
+        ld hl, (pxCurrentTCB)
+        inc hl
+        inc hl
+        ld a, (hl)
+        call reap_add
+        IF PRODUCT
+        call kill_clear_have
+        ld hl, (pxCurrentTCB)
+        call port_clear_hl
+        ENDIF
+        ld hl, (pxCurrentTCB)
+        push hl
+        pop ix
+        call detach_chains
+        call mark_blocked
+        jp nu_decision
+
 ; nu_fail. Proof stop. Prints FAIL plus the letter in E, raises PORT_STOP,
 ; and ends at proof_done. Call. E holds the reason letter. Return. Never.
 nu_fail:
@@ -2051,36 +2094,29 @@ nu_fail:
         out (PORT_STOP), a
         jp proof_done
 
-; fail_canary_task. Task stack smashed its canary. Stops with 'C'.
+; fail_canary_task. Task stack smashed its canary. Kills only that task.
 fail_canary_task:
-        ld e, 'C'
-        jp nu_fail
+        jp fault_task
 
 ; fail_canary_kernel. Kernel stack smashed its canary. Stops with 'K'.
 fail_canary_kernel:
         ld e, 'K'
         jp nu_fail
 
-; fail_sp. Task SP reached common memory. Stops with 'S'.
+; fail_sp. A task SP reached common memory. Kills only that task.
 fail_sp:
-        ld e, 'S'
-        jp nu_fail
+        jp fault_task
 
 ; fail_nest. Nest depth hit NEST_LIMIT, or resume saw depth set. 'N'.
 fail_nest:
         ld e, 'N'
         jp nu_fail
 
-; fail_svc. Unknown syscall, syscall from kernel mode, or dead
-; sys_done with no waiter. Stops with 'V'.
+; fail_svc. A genuine kernel invariant: a syscall from kernel mode, a
+; dead sys_done with no waiter, or an empty pop on a chain already
+; tested non-empty. Client-reachable paths resume with A = 0xFF.
 fail_svc:
         ld e, 'V'
-        jp nu_fail
-
-; fail_queue. A waiter chain did not end. Stops with 'Q'.
-; A full disk queue does not come here. It returns A = 0xFF.
-fail_queue:
-        ld e, 'Q'
         jp nu_fail
 
 ; fail_empty. No ready thread. Stops with 'E'.
