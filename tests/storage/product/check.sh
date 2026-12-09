@@ -30,7 +30,7 @@
 # Ctrl-] (0x1D) moves port 0 onto that client. DIR then runs there.
 # A byte on port 1 is not echoed.
 # kern.bin is the linked image. It is not a burn file.
-# 0x1ff7e and 0xc350 in targets.md are the built socket.
+# 0x1ff7e and 0xf719 in targets.md are the built socket.
 set -eu
 
 HERE=$(dirname "$(readlink -f "$0")")
@@ -58,7 +58,7 @@ def need(cond, msg):
 need(kern == img, "kern.bin is not the linked image")
 need(img[0x1003:0x1007] != b"SCB1", "linked image carries a plan header")
 need("0x1ff7e" in doc, "built length 0x1ff7e missing from targets.md")
-need("0xc350" in doc, "built crc 0xc350 missing from targets.md")
+need("0xf719" in doc, "built crc 0xf719 missing from targets.md")
 syms = {}
 for line in text.splitlines():
     parts = line.split()
@@ -416,7 +416,8 @@ for name, var in (("cq0_head", "K_CQ0"),):
 print(f"K_READY1_INDEX={0xF0000 + syms['READY1'] + 2:X}")
 print(f"K_ITEM_A={syms['TCB_A'] + 8:X}")
 print(f"K_ITEM_B={syms['TCB_B'] + 8:X}")
-for name, var in (("svc_slot", "K_SLOT"), ("pxCurrentTCB", "K_PX")):
+for name, var in (("svc_slot", "K_SLOT"), ("pxCurrentTCB", "K_PX"),
+                 ("in_kernel", "K_KERN")):
     print(f"{var}={phys_common(name):X}")
 PY
 )"
@@ -427,7 +428,6 @@ PY
 python3 - "$PROOF" "$K_SYSCALL" "$K_CCP" << 'PY'
 import pathlib, sys
 proof, syscall, ccp = sys.argv[1], sys.argv[2], sys.argv[3]
-canary = int(ccp, 16) - 0x81
 pathlib.Path(proof, "frgn.asm").write_text(f"""        org 0x100
 SYSCALL equ 0x{syscall}
 start:
@@ -475,16 +475,21 @@ table:
 okmsg:  defb "FRGN OK",13,10,'$'
 badmsg: defb "FRGN BAD",13,10,'$'
 """)
-pathlib.Path(proof, "crash.asm").write_text(f"""        org 0x100
-CANARY equ 0x{canary:X}
+pathlib.Path(proof, "deep.asm").write_text("""        org 0x100
 start:
-        xor a
-        ld (CANARY), a
+        ld hl, (6)
+        ld l, 0
+        ld sp, hl
+        ld hl, 0
+        ld b, 80
+burn:
+        push hl
+        djnz burn
         ld c, 9
         ld de, msg
         call 5
-        ret
-msg:    defb "CRASH SURVIVED",13,10,'$'
+        jp 0
+msg:    defb "DEEP OK",13,10,'$'
 """)
 for name, fn in (("spin1", 5), ("spin2", 8)):
     pathlib.Path(proof, name + ".asm").write_text(f"""        org 0x100
@@ -504,14 +509,14 @@ burst:
         jr start
 """)
 PY
-( cd "$PROOF" && z88dk-z80asm -b frgn.asm && z88dk-z80asm -b crash.asm && \
+( cd "$PROOF" && z88dk-z80asm -b frgn.asm && z88dk-z80asm -b deep.asm && \
   z88dk-z80asm -b spin1.asm && z88dk-z80asm -b spin2.asm )
 
 FAULTFAT="$PROOF/fault-fat16.bin"
 rm -rf "$PROOF/fault-src"
 mkdir -p "$PROOF/fault-src/A" "$PROOF/fault-src/B"
 cp "$PROOF/frgn.bin" "$PROOF/fault-src/A/FRGN.COM"
-cp "$PROOF/crash.bin" "$PROOF/fault-src/A/CRASH.COM"
+cp "$PROOF/deep.bin" "$PROOF/fault-src/A/DEEP.COM"
 cp "$PROOF/spin1.bin" "$PROOF/fault-src/A/SPIN1.COM"
 cp "$PROOF/spin2.bin" "$PROOF/fault-src/A/SPIN2.COM"
 python3 - "$PROOF/fault-src" << 'PY'
@@ -589,31 +594,32 @@ if fail:
 print("product foreign PASS")
 PY
 
-# F5. A client smashes its own task canary. Only that client is killed;
-# the shell gets the port back and the disk thread still answers.
-fault_run crash 'cpm . 1|^1D|A:CRASH|banks|ls|halt'
-python3 - "$PROOF/crash-banner.txt" "$PROOF/crash-ticks.err" << 'PY'
+# F5. A client sets SP at the BDOS page and pushes 160 bytes, through
+# the old canary address. TE does this. The client must print, warm-boot,
+# and stay warm. The shell still runs.
+fault_run deep 'cpm . 1|^1D|A:DEEP|^1B|banks|halt'
+python3 - "$PROOF/deep-banner.txt" "$PROOF/deep-ticks.err" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
 err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
 fail = []
-if "A:CRASH" not in text:
-    fail.append("crash program did not run")
-at = text.find("A:CRASH")
+if "DEEP OK" not in text:
+    fail.append("deep stack program did not print")
+at = text.find("DEEP OK")
 after = text[at:] if at >= 0 else ""
-if "\n1 cold" not in after or "0 shell" not in after:
-    fail.append("shell did not survive the client canary fault")
-if "D---- 0  A" not in after:
-    fail.append("disk thread did not answer after the fault")
+if "\n1 cold" in after:
+    fail.append("client was killed for a TPA stack store")
+if "\n1 warm" not in after or "0 shell" not in after:
+    fail.append("shell did not see the client still warm")
 if "FAIL" in text or "FAIL" in err:
     fail.append("task fault stopped the board")
 if "HALT" not in after:
-    fail.append("shell did not reach halt after the fault")
+    fail.append("shell did not reach halt")
 if fail:
     print(after[-3000:])
     print("\n".join(fail))
     raise SystemExit(1)
-print("product crash PASS")
+print("product deep PASS")
 PY
 
 # F15. A READY non-owner node sits at the head of the console chain.
@@ -622,7 +628,8 @@ PY
 fault_run chain-ready 'banks|halt' \
     MK_CHAIN_MODE=ready MK_CHAIN_AT=1 \
     MK_CHAIN_CQ0="$K_CQ0" MK_CHAIN_HEAD="$K_TCB_G" \
-    MK_CHAIN_TAIL="$K_TCB_SHELL" MK_CHAIN_LINK=0xA
+    MK_CHAIN_TAIL="$K_TCB_SHELL" MK_CHAIN_LINK=0xA \
+    MK_CHAIN_PX="$K_PX" MK_CHAIN_KERN="$K_KERN"
 python3 - "$PROOF/chain-ready-banner.txt" "$PROOF/chain-ready-ticks.err" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
@@ -641,13 +648,14 @@ if fail:
 print("product chain ready PASS")
 PY
 
-# F9. An absent kill search over a full chain. The chain is seven nodes
-# plus the closing edge back to the head, so the bounded search sees
-# eight nodes and must return "absent" instead of stopping in fail_queue.
+# F9. An absent kill search over a cyclic chain. The six cold client
+# TCBs have never been on a ready list. The disk TCB is not in the
+# chain: it may still be ready while rmb runs, and the chain link is
+# the ready-list link. The bounded search must return absent.
 fault_run chain-kill 'cpm . 7|rmb 7|banks|halt' \
     MK_CHAIN_MODE=kill MK_CHAIN_CQ0="$K_CQ0" \
-    MK_CHAIN_HEAD="$K_TCB_DISK" \
-    MK_CHAIN_LIST="$K_TCB_A,$K_TCB_B,$K_TCB_C,$K_TCB_D,$K_TCB_E,$K_TCB_F,$K_TCB_DISK" \
+    MK_CHAIN_HEAD="$K_TCB_A" \
+    MK_CHAIN_LIST="$K_TCB_B,$K_TCB_C,$K_TCB_D,$K_TCB_E,$K_TCB_F,$K_TCB_A" \
     MK_CHAIN_LINK=0xA MK_CHAIN_SLOT="$K_SLOT"
 python3 - "$PROOF/chain-kill-banner.txt" "$PROOF/chain-kill-ticks.err" << 'PY'
 import pathlib, sys

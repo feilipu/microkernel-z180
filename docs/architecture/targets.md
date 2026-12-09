@@ -45,7 +45,7 @@ The shell command loop is `shell_task` in that bank. It is not kernel code.
 
 ## Flash image
 
-`make plan` runs `tools/pack_plan.py` and writes `build/images/plan/socket.bin`. The file is 524288 bytes. Sector 0 is the boot ROM. The payload header starts at `0x1000`. The payload length is `0x1FF7E`. The CRC is `0xC350`. The seated record is `docs/bench/board-test.md`.
+`make plan` runs `tools/pack_plan.py` and writes `build/images/plan/socket.bin`. The file is 524288 bytes. Sector 0 is the boot ROM. The payload header starts at `0x1000`. The payload length is `0x1FF7E`. The CRC is `0xF719`. The seated record is `docs/bench/board-test.md`.
 
 The boot ROM and the burner accept a payload length below `0x7EB00`. The burner's 128-byte chunk and scratch sit at physical `0xFFB00` and `0xFFC00`, so a longer image would overwrite them. A longer header is refused before the first erase. The plan length `0x1FF7E` is below that limit.
 

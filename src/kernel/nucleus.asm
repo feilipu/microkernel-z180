@@ -1968,10 +1968,29 @@ canary_idle:
         ld hl, CCP_ORG - 0x400 - STACK_BYTES - 1
         ret
 
-; Fail when the canary byte is not CANARY_TASK. A probe sets
-; canary_expect, smashes the byte, and calls here; the byte is
-; restored and ovf_ok is set instead of stopping the machine.
+; Fail when the canary byte is not CANARY_TASK. A CP/M client owns
+; the TPA, including the byte 129 below CCP_ORG. TE sets SP to that
+; page and uses more than 128 bytes. That store must not kill the
+; client. Shell, disk, and idle still have a canary under their
+; fixed stacks. A probe sets canary_expect, smashes the byte, and
+; calls here; the byte is restored and ovf_ok is set instead of
+; stopping the machine.
+; Call. Task bank mapped. Return. Canary intact, or ovf_ok set.
+; A client returns at once. Clobber. AF, DE, HL.
 task_canary_check:
+        IF PRODUCT
+        ld hl, (pxCurrentTCB)
+        ld de, TCB_A
+        or a
+        sbc hl, de
+        jr c, tcc_body
+        ld hl, (pxCurrentTCB)
+        ld de, TCB_IDLE
+        or a
+        sbc hl, de
+        jr c, tcc_client
+        ENDIF
+tcc_body:
         call task_canary_addr
         ld a, (hl)
         cp CANARY_TASK
@@ -1985,6 +2004,12 @@ task_canary_check:
         ld a, 1
         ld (ovf_ok), a
         ret
+
+        IF PRODUCT
+; tcc_client. A client TCB. The TPA byte is the program's stack.
+tcc_client:
+        ret
+        ENDIF
 
 ; enqueue_waiter. Queue the current thread for disk. Appends pxCurrentTCB
 ; to q_waiters; Q_SLOTS is 2, so the index mask is 1.

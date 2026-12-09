@@ -156,7 +156,7 @@ Those sizes are the constants in `tools/adapt/cpm_personality.py`.
 The kernel stack is 128 bytes and grows down from `0xFFDE`.
 `STACK_LIMIT` is `0xFF5E`.
 The kernel canary is `0x5A` at `0xFF5D`.
-A task canary is `0xA5`.
+A task canary is `0xA5`. A CP/M client is not failed for that byte. The byte 129 below `CCP_ORG` is in the TPA, and a program may set its stack there. The shell, the disk thread, and idle still check the canary under their own stacks.
 
 `NEST_LIMIT` is 5.
 Five frames are 120 bytes.
@@ -305,7 +305,7 @@ The enable is `ei` / `ret` or `ei` / `reti`. A syscall return patches A in the i
 The kernel loads `I` with `0xFF` and `IL` with `0xE0` before each enable.
 A task may change `I` while it runs. The next kernel enable restores the common table.
 
-A task canary or task SP fault runs `fault_task` (`src/kernel/nucleus.asm`). It records the caller's bank for the disk reaper, clears that task's port and chain claims, blocks it, and reschedules. The shell, the disk thread, and idle keep running. The kernel canary, an empty ready set, a blocked TCB on a ready list, nest depth, and a syscall from kernel mode still stop the machine in `nu_fail`.
+A shell, disk, or idle canary fault, or a task SP fault, runs `fault_task` (`src/kernel/nucleus.asm`). A CP/M client that stores through the TPA does not. `fault_task` records the caller's bank for the disk reaper, clears that task's port and chain claims, blocks it, and reschedules. The shell, the disk thread, and idle keep running. The kernel canary, an empty ready set, a blocked TCB on a ready list, nest depth, and a syscall from kernel mode still stop the machine in `nu_fail`.
 
 ### 3.3 Block and wake
 

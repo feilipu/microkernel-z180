@@ -210,11 +210,16 @@ local flash_dumped = false
 
 -- Kernel-fault probes for the product proofs. All are unset in the
 -- ordinary storage and product runs.
---   MK_CHAIN_MODE=kill   build an 8-node console chain at the FN_CLEAR
---                        syscall, then let the kill search it.
+--   MK_CHAIN_MODE=kill   build a cyclic console chain of cold client
+--                        TCBs at the FN_CLEAR syscall, then let the
+--                        kill search it. Do not name a TCB that can
+--                        still be on a ready list.
 --   MK_CHAIN_MODE=ready  put a READY non-owner node at the head of the
 --                        console chain just before product line
---                        MK_CHAIN_AT, to prove wake_port makes progress.
+--                        MK_CHAIN_AT. The shell must already be the
+--                        blocked head, the scheduler must have left
+--                        it, and in_kernel must be clear. MK_CHAIN_PX
+--                        and MK_CHAIN_KERN are those two words.
 --   MK_STACK_LOG=path    track the lowest stack byte written per task
 --                        and write the high-water mark to that file.
 local probe = {
@@ -226,6 +231,8 @@ local probe = {
     cq0 = tonumber(os.getenv("MK_CHAIN_CQ0") or "", 16),
     slot = tonumber(os.getenv("MK_CHAIN_SLOT") or "", 16),
     link = tonumber(os.getenv("MK_CHAIN_LINK") or "", 16) or 10,
+    cur = tonumber(os.getenv("MK_CHAIN_PX") or "", 16),
+    kern = tonumber(os.getenv("MK_CHAIN_KERN") or "", 16),
     done = false,
     armed = false,
     log = os.getenv("MK_STACK_LOG") or "",
@@ -1589,6 +1596,26 @@ local product_keys = (function()
             return
         end
         if probe.mode == "ready" and not probe.done and prod_i == probe.at then
+            -- The shell's state byte is BLOCKED and it is the chain
+            -- head as soon as arm_conin returns, still inside the
+            -- syscall. Planting then nests the key into that syscall
+            -- and the shell restarts. Wait until the scheduler has
+            -- left the shell and in_kernel is clear.
+            local tail = probe.tail or 0
+            local state = mem[0xF0000 + tail + 5] or 0
+            local cq = probe.cq0 or 0
+            local head = (mem[cq] or 0) + 256 * (mem[cq + 1] or 0)
+            local cur = 0
+            local kern = 1
+            if probe.cur ~= nil then
+                cur = (mem[probe.cur] or 0) + 256 * (mem[probe.cur + 1] or 0)
+            end
+            if probe.kern ~= nil then
+                kern = mem[probe.kern] or 0
+            end
+            if state ~= 1 or head ~= tail or kern ~= 0 or cur == tail then
+                return
+            end
             probe.done = true
             probe_chain_ready()
         end
