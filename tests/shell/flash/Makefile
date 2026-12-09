@@ -23,12 +23,18 @@
 # Standalone flash proof. The shell model carries an SST39SF040.
 
 HERE := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
+REPO := $(abspath $(HERE)/../../..)
+BUILD_ROOT ?= $(REPO)/build
+MONITOR := $(BUILD_ROOT)/images/monitor/monitor.bin
 
 .PHONY: all check clean
 
 all: check
 
-check:
+$(MONITOR):
+	$(MAKE) -C $(REPO)/src/monitor
+
+check: $(MONITOR)
 	$(HERE)check.sh
 
 clean:

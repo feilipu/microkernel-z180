@@ -1601,9 +1601,6 @@ do_rmb:
         ld hl, bank_lock
         add hl, de
         ld (hl), 0
-        ld hl, cpm_have
-        add hl, de
-        ld (hl), 0
         ld a, (bank_run)
         cp e
         jr nz, rmb_stk

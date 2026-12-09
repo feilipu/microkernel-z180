@@ -106,6 +106,9 @@ defc PRIO_SHELL         = 3
 IFNDEF PRODUCT
         defc PRODUCT    = 0
 ENDIF
+; Seven client banks. The task table and the disk reap table are
+; sized from this count in both images.
+defc CLIENT_N           = 7
         IF PRODUCT
 ; Shell client bank. Physical 0xF0000-0xFEFFF. Common RAM stays
 ; at 0xFF000. A stack frame in the ROM window does not stick.
@@ -119,7 +122,6 @@ defc BBR_CL3            = 0xB0
 defc BBR_CL4            = 0xC0
 defc BBR_CL5            = 0xD0
 defc BBR_CL6            = 0xE0
-defc CLIENT_N           = 7
 ; CP/M image in the socket file. Page 0x20 is physical 0x20000.
 defc CPM_SRC_BBR        = 0x20
 defc CPM_DST            = 0xE000

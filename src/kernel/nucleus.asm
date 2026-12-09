@@ -1463,12 +1463,14 @@ wp_cmp:
         or a
         sbc hl, de
         jr z, wp_take
+        IF PRODUCT
         push de
         pop hl
         call port_wake_old
         pop hl
         pop de
         jr wp_loop
+        ENDIF
 
 wp_take:
         call port_getc
