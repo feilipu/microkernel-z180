@@ -30,7 +30,7 @@
 # Ctrl-] (0x1D) moves port 0 onto that client. DIR then runs there.
 # A byte on port 1 is not echoed.
 # kern.bin is the linked image. It is not a burn file.
-# 0x1ff7e and 0x8cbc in targets.md are the built socket.
+# 0x1ff7e and 0xc350 in targets.md are the built socket.
 set -eu
 
 HERE=$(dirname "$(readlink -f "$0")")
@@ -58,7 +58,7 @@ def need(cond, msg):
 need(kern == img, "kern.bin is not the linked image")
 need(img[0x1003:0x1007] != b"SCB1", "linked image carries a plan header")
 need("0x1ff7e" in doc, "built length 0x1ff7e missing from targets.md")
-need("0x8cbc" in doc, "built crc 0x8cbc missing from targets.md")
+need("0xc350" in doc, "built crc 0xc350 missing from targets.md")
 syms = {}
 for line in text.splitlines():
     parts = line.split()
@@ -153,6 +153,7 @@ needles = [
     "SC131 yash",
     "SC131 yash - SC131 shell",
     "1 cold",
+    "0 shell",
     "Bank 0 refused",
     "1 cold",
     "Bank 0 refused",
@@ -319,7 +320,7 @@ err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
 fail = []
 at = text.rfind("\n1 ")
 row = text[at:text.find("\n", at + 1)] if at >= 0 else ""
-if row != "\n1 warm":
+if row != "\n1 warm /":
     fail.append(f"bank 1 row {row!r}")
 if "1 stopped" in text:
     fail.append("detached client printed stopped")
@@ -364,7 +365,7 @@ elif text.find("Bank 1", second + 1) >= 0:
     fail.append("third Bank 1")
 at = text.rfind("\n1 ")
 row = text[at:text.find("\n", at + 1)] if at >= 0 else ""
-if row != "\n1 warm":
+if row != "\n1 warm /":
     fail.append(f"bank 1 row {row!r}")
 if "busy" in text:
     fail.append("restart printed busy")

@@ -206,13 +206,11 @@ s_yright:
 s_hint:
         defm "Type help for commands.", 10
         IF !PRODUCT
-        defm "Ctrl-[ lower bank, Ctrl-] higher bank, Ctrl-\\ detaches, JP 0 resets", 10, 0
-        ELSE
-        defm "Ctrl-[ lower client, Ctrl-] higher client, JP 0 resets", 10, 0
+        defm "Ctrl-[ lower bank, Ctrl-] higher bank, Ctrl-\\ detaches, JP 0 resets", 10
         ENDIF
+        defb 0
 s_help_head:
         defm "SC131 yash - SC131 shell", 10
-        defm "Commands:", 10
         defm 10, "System:", 10
         defm "  disk - show card sectors and bytes", 10
         IF PRODUCT
@@ -245,7 +243,7 @@ s_help_head:
         ELSE
         defm "  cpm n - enter bank n with its saved drives", 10
         ENDIF
-        defm "  banks - list each bank as cold, warm, stopped, or running", 10
+        defm "  banks - cold, warm, stopped, or running, and a live directory", 10
         IF !PRODUCT
         defm "  Ctrl-[ - lower warm bank, shell included", 10
         defm "  Ctrl-] - higher warm bank, shell included", 10
@@ -253,7 +251,7 @@ s_help_head:
         ENDIF
         defm "  rmb n - clear task n", 10, 0
 s_led:
-        defm "Hardware:", 10
+        defm 10, "Hardware:", 10
         defm "  LED on - shell, off - bank, slow - disk read, fast - disk write", 10, 0
 s_prompt:
         defm 10, "> ", 0
@@ -1227,14 +1225,15 @@ ph_bad:
         or a
         ret
 
-; do_help. help command. Prints the command groups, the machine line,
-; the copyright line, and the LED line. Call. Shell. Return. Printed.
+; do_help. help command. Prints the machine line and the copyright
+; line, then the command groups, then the LED line. Call. Shell.
+; Return. Printed.
 do_help:
-        ld hl, s_help_head
-        call put_str
         ld hl, s_hw
         call put_str
         ld hl, s_yright
+        call put_str
+        ld hl, s_help_head
         call put_str
         ld hl, s_led
         jp put_str
@@ -1246,11 +1245,13 @@ do_halt:
         call put_str
         jp mon_done
 
-; do_banks. banks command. Lists banks 1-7.
+; do_banks. banks command. Lists banks 1-7, then the shell row.
+; The shell row is the port digit, then shell. On ASCI0 it is 0 shell.
 ; cold has no task. warm is a live client that is not current.
 ; A live client with no port is warm. stopped is blocked and holds
 ; a port. running is the current task.
-; A saved tree also prints its directory.
+; A warm, stopped, or running bank also prints its filesystem root.
+; A cold bank does not. The standalone row prints a saved tree too.
 do_banks:
         IF PRODUCT
         ld b, 1
@@ -1319,7 +1320,13 @@ dbk_rdy:
         jr z, dbk_p
         ld hl, s_stwarm
 dbk_p:
+        push hl
         call put_str
+        pop hl
+        ld de, s_cold
+        or a
+        sbc hl, de
+        call nz, db_root
         push bc
         ld a, b
         dec a
@@ -1360,14 +1367,59 @@ dbk_ae:
         ld a, b
         cp 8
         jp c, dbk_l
-        ld hl, s_shellp
-        call put_str
         call sh_port
         ld a, b
         add a, '0'
         call sh_putc
+        ld a, ' '
+        call sh_putc
+        ld hl, s_shellp
+        call put_str
         ld a, 0x0A
         jp sh_putc
+
+; db_root. Filesystem root of a live bank. Same shape as the
+; standalone row: a space, then / or /NAME. Nothing when this bank
+; has no saved tree. Call. B is the bank. Return. Printed. B is kept.
+; Clobber. AF, DE, HL.
+db_root:
+        push bc
+        ld e, b
+        ld d, 0
+        ld hl, cpm_have
+        add hl, de
+        ld a, (hl)
+        or a
+        jr z, dbr_no
+        ld hl, 0
+        ld b, CPM_PATH_N
+dbr_mul:
+        add hl, de
+        djnz dbr_mul
+        ld de, cpm_root
+        add hl, de
+        ld a, ' '
+        call sh_putc
+        ld a, (hl)
+        or a
+        jr z, dbr_rt
+        ld b, a
+        inc hl
+dbr_nm:
+        push bc
+        ld a, '/'
+        call sh_putc
+        call pw_name
+        pop bc
+        djnz dbr_nm
+        jr dbr_no
+
+dbr_rt:
+        ld a, '/'
+        call sh_putc
+dbr_no:
+        pop bc
+        ret
         ENDIF
         IF !PRODUCT
         ld b, 1
@@ -2851,11 +2903,25 @@ cpm_snap:
 
 ; cpm_store. Write bd_rec to CPM_PATH in the selected bank.
 ; The product client image occupies that address. client_load
-; replaces the page, so the product keeps the snapshot in bd_rec.
+; replaces the page, so the product keeps the snapshot in cpm_root.
 ; Call. cpm_bbr set. cpm_snap has run. Return. Stored.
 ; Clobber. AF, BC, DE, HL.
 cpm_store:
         IF PRODUCT
+        ld a, (cpm_bank)
+        ld e, a
+        ld d, 0
+        ld hl, 0
+        ld b, CPM_PATH_N
+cst_mul:
+        add hl, de
+        djnz cst_mul
+        ld de, cpm_root
+        add hl, de
+        ex de, hl
+        ld hl, bd_rec
+        ld bc, CPM_PATH_N
+        ldir
         ret
         ELSE
         ld hl, CPM_PATH_N
@@ -5707,7 +5773,7 @@ go_xget:
         jp do_xget
 
 s_shellp:
-        defm "shell ", 0
+        defm "shell", 0
         ELSE
         di
         ld sp, STACK_TOP
@@ -6313,6 +6379,12 @@ cwd_clus:       defs 4
 cwd_depth:      defb 0
 cwd_path:       defs 88
 cpm_have:       defs 8
+; cpm_root. One directory snapshot per bank. Slot 0 is unused.
+; Banks 1-7. Each slot is CPM_PATH_N bytes. The client page does
+; not keep this copy.
+        IF PRODUCT
+cpm_root:       defs 8*89
+        ENDIF
 ls_any:         defb 0
 ls_fok:         defb 0
 fsi_dirty:      defb 0

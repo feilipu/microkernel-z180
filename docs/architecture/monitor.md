@@ -100,7 +100,7 @@ Sector 0 is the boot ROM. The plan payload at physical `0x1000` copies the kerne
 
 `cpm` copies the CCP and the BDOS stub from the flash window at `BBR` 0, starting at the CCP head, for the span up to `0xF000`. It then plants page zero in the asked bank. `JP` at `0x0000` is BIOS WBOOT `0xFF03`. `JP` at `0x0005` lands on `0xE906`. Address `0x0066` stays inside the FCB. NMI is not handled. The TPA runs from `0x0100` to `0xE900`. The copy does not fill the TPA below the CCP.
 
-The shell prints `Bank N` and returns to the prompt. The client runs while the shell waits for the next command. A client with no serial port stays scheduled. Its console output is kept until a port arrives. Console input yields until a port is bound, then waits for a byte. `banks` names that client warm. `cpm n` on a client that is still held gives this port to that bank. The shell then waits with no port. A refused bind prints `busy`.
+The shell prints `Bank N` and returns to the prompt. The client runs while the shell waits for the next command. A client with no serial port stays scheduled. Its console output is kept until a port arrives. Console input yields until a port is bound, then waits for a byte. `banks` names that client warm and prints the directory `cpm` mounted, in the same form as the yash row (`1 warm /SYS`). A stopped or running row names that directory too. A cold row does not. The shell row is the port digit, a space, and `shell`. While the shell holds ASCI0 that row is `0 shell`. `cpm n` on a client that is still held gives this port to that bank. The shell then waits with no port. A refused bind prints `busy`.
 
 A command with no bank takes the lowest bank from 1 to 7 whose drive set is empty. When all seven have a drive set, the shell prints `no bank`. `cpm name n` mounts when that bank has no client. A live client prints `warm bank N` and keeps its drives. Exit clears the warm lock and leaves the bank cold, so the same command starts it again. A missing `A` prints `A: not mounted` and stays at the prompt. `cpm n` on a bank that has never mounted still starts that client. It does not print `no drives`.
 
@@ -136,7 +136,7 @@ These rows are the standalone command set. The operating commands are the sectio
 | `xget name` | Receive one file into the working directory by XMODEM-128 CRC. A name may contain digits. |
 | `banks` | Print banks 1–7 as cold, warm, stopped, or running. A saved tree also prints its directory. |
 | `halt` | Print `HALT` and stop. |
-| `help` | Print the commands, the machine line, the copyright line, and the LED line. |
+| `help` | Print the machine line and the copyright line, then System, Disk, and Client, then the LED line. |
 | `mkcpm name` | Make CP/M drive tree `name/A`–`name/P`. Prints `Initialised CP/M: name`, or `exists` when the name is taken, or usage with no name. |
 | `flash name [hhhhh]` | Program a working directory file into the chip at a 4096-byte hex offset. No offset starts at address 0. Retype `yes` before an erase. |
 
@@ -217,7 +217,7 @@ The nucleus links the z80 copy.
 The `f_write` loop starts near line 4127.
 `ensure_vol` in `src/monitor/disk.asm` is the path-pointer fix and is not a mini-FAT change.
 
-`help` prints the commands in System, Disk, and Client groups, the machine line, the copyright line, and the LED line.
+`help` prints the machine line and the copyright line first, then System, Disk, and Client. A blank line precedes Hardware, as it does the other groups.
 The copyright line is `Microkernel Z180, Copyright 2026 feilipu, MIT`.
 The machine line is `36.864 MHz`, one memory wait, three I/O waits, `ASCI0` at 115200 8N2, `ASCI1` at 115200 8N2, and `CSI/O` for the SD card.
 The LED line is `on - shell, off - bank, slow - disk read, fast - disk write`.
@@ -227,7 +227,7 @@ A card read blinks slowly.
 A card write blinks quickly.
 The shell still prints each fault when the command runs.
 `help` does not list those faults.
-The startup banner is `SC131 yash`, that machine line, the copyright line, and a `Type help` hint.
+The product startup banner is `SC131 yash`, that machine line, the copyright line, and a `Type help` hint. The yash file adds a Ctrl-[ line after that hint.
 The help heading is `SC131 yash - SC131 shell`.
 
 The shell prints each byte on ASCI0 and on ASCI1.
