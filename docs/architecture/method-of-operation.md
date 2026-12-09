@@ -48,7 +48,7 @@ The product map is `src/kernel/z180.inc`. The same table is in `docs/architectur
 | 6 | `0xD0` | CP/M client 5. |
 | 7 | `0xE0` | CP/M client 6. |
 
-The microkernel lives in common RAM. The shell is a task. The disk thread and idle run in the shell bank and share its page zero. A TRAP kills the task that is current. There is no recovery task when that task is the shell. `JP 0` while the shell is current reloads the shell stack and restarts the command loop. `JP 0` in the disk thread or in idle kills that task. The scheduler walk lives in the shell bank. A client cannot fetch it. The scheduler maps that bank before the walk.
+The microkernel lives in common RAM. The shell is a task. The disk thread and idle run in the shell bank and share its page zero. A TRAP kills the task that is current. There is no recovery task when that task is the shell. `JP 0` while the shell is current reloads the shell stack and restarts the command loop. `JP 0` in the disk thread or in idle kills that task. The scheduler walk lives in the shell bank and the scheduler maps that bank before the walk; a client that writes `BBR` can map it too — clients are trusted CP/M programs (see §7).
 
 The shell bank holds the shell program and the 512-byte disk buffer. The ASCI rings are in common RAM at `0xFB00`–`0xFE7F`. Serve does not switch `BBR` to touch them. Boot copies the disk server into the shell bank. A client calls the disk through the common syscall. A shell file command submits one job to that same thread. There is no card hold; `FN_DLOCK` and `FN_DUNLOCK` are not defined.
 

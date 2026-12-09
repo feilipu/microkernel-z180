@@ -413,6 +413,9 @@ for name, var in (
     print(f"{var}={syms[name]:X}")
 for name, var in (("cq0_head", "K_CQ0"),):
     print(f"{var}={0xF0000 + syms[name]:X}")
+print(f"K_READY1_INDEX={0xF0000 + syms['READY1'] + 2:X}")
+print(f"K_ITEM_A={syms['TCB_A'] + 8:X}")
+print(f"K_ITEM_B={syms['TCB_B'] + 8:X}")
 for name, var in (("svc_slot", "K_SLOT"), ("pxCurrentTCB", "K_PX")):
     print(f"{var}={phys_common(name):X}")
 PY
@@ -483,14 +486,34 @@ start:
         ret
 msg:    defb "CRASH SURVIVED",13,10,'$'
 """)
+for name, fn in (("spin1", 5), ("spin2", 8)):
+    pathlib.Path(proof, name + ".asm").write_text(f"""        org 0x100
+SYSCALL equ 0x{syscall}
+start:
+        ld bc, 0x8000
+burst:
+        dec bc
+        ld a, b
+        or c
+        jr nz, burst
+        ld c, {fn}
+        ld e, 0
+        ld d, 0
+        ld b, 0
+        call SYSCALL
+        jr start
+""")
 PY
-( cd "$PROOF" && z88dk-z80asm -b frgn.asm && z88dk-z80asm -b crash.asm )
+( cd "$PROOF" && z88dk-z80asm -b frgn.asm && z88dk-z80asm -b crash.asm && \
+  z88dk-z80asm -b spin1.asm && z88dk-z80asm -b spin2.asm )
 
 FAULTFAT="$PROOF/fault-fat16.bin"
 rm -rf "$PROOF/fault-src"
 mkdir -p "$PROOF/fault-src/A" "$PROOF/fault-src/B"
 cp "$PROOF/frgn.bin" "$PROOF/fault-src/A/FRGN.COM"
 cp "$PROOF/crash.bin" "$PROOF/fault-src/A/CRASH.COM"
+cp "$PROOF/spin1.bin" "$PROOF/fault-src/A/SPIN1.COM"
+cp "$PROOF/spin2.bin" "$PROOF/fault-src/A/SPIN2.COM"
 python3 - "$PROOF/fault-src" << 'PY'
 import pathlib, sys
 src = pathlib.Path(sys.argv[1])
@@ -666,6 +689,54 @@ if fail:
     print("\n".join(fail))
     raise SystemExit(1)
 print("product reap PASS")
+PY
+
+# F10. Sustained compute-bound fairness on the shipped kernel. Two
+# clients run a long compute burst between syscalls: client 1 calls
+# FN_CONIN (port-less after the handoff, so it returns at once and the
+# task stays ready) and client 2 calls FN_YIELD. The model counts every
+# write to the READY1 round-robin index, which is one count per
+# select_next selection. This is the index-write measure from the
+# review, not the aliasing per-tick pxCurrentTCB sample.
+#
+# `^413A5350494E310D1D` is "A:SPIN1" + CR + Ctrl-]. The Ctrl-] is read
+# by SPIN1's first FN_CONIN and moves port 0 to client 2, which then
+# runs A:SPIN2. The shell keeps no port and stays parked.
+rm -f "$PROOF/fair.txt"
+fault_run fair 'cpm . 1|cpm . 2|^1D|^413A5350494E310D1D|A:SPIN2' \
+    MK_FAIR_LOG="$PROOF/fair.txt" MK_FAIR_INDEX="$K_READY1_INDEX" \
+    MK_FAIR_ITEMS="$K_ITEM_A,$K_ITEM_B" MK_FAIR_ARM=5
+python3 - "$PROOF/fair.txt" "$PROOF/fair-banner.txt" << 'PY'
+import pathlib, sys
+log = pathlib.Path(sys.argv[1])
+text = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+counts = {}
+if log.is_file():
+    for line in log.read_text().splitlines():
+        if "=" in line:
+            key, val = line.split("=", 1)
+            counts[key] = int(val)
+a = counts.get("0242")
+b = counts.get("0254")
+if a is None or b is None:
+    fail.append("READY1 selection counts missing")
+    a = b = 0
+total = a + b
+if total < 1000:
+    fail.append(f"fairness run too short: {a}+{b}")
+elif abs(a - b) > max(2, total // 50):
+    fail.append(f"round robin unequal: {a} vs {b}")
+if "A:SPIN1" not in text or "A:SPIN2" not in text:
+    fail.append("compute-bound clients did not both start")
+if "FAIL" in text:
+    fail.append("fail text")
+if fail:
+    print(log.read_text() if log.is_file() else "missing fair log")
+    print(text[-3000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print(f"product fair PASS client1={a} client2={b} total={total}")
 PY
 
 # F11. Stack high-water on the armed product kernel. The model records

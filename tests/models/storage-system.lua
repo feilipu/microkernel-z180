@@ -233,12 +233,24 @@ local probe = {
     tcb = {},
     top = {},
     low = {},
+    fair_log = os.getenv("MK_FAIR_LOG") or "",
+    fair_index = tonumber(os.getenv("MK_FAIR_INDEX") or "", 16),
+    fair_arm_at = tonumber(os.getenv("MK_FAIR_ARM") or "", 10) or 0,
+    fair_lo = 0,
+    fair_armed = false,
+    fair_items = {},
 }
 for part in string.gmatch(os.getenv("MK_STACK_CFG") or "", "[^;]+") do
     local name, tcb, top = string.match(part, "([^:]+):([^:]+):([^:]+)")
     if name ~= nil then
         probe.tcb[name] = tonumber(tcb, 16)
         probe.top[name] = tonumber(top, 16)
+    end
+end
+for item in string.gmatch(os.getenv("MK_FAIR_ITEMS") or "", "[^,]+") do
+    local addr = tonumber(item, 16)
+    if addr ~= nil then
+        probe.fair_items[#probe.fair_items + 1] = { addr = addr, count = 0 }
     end
 end
 
@@ -263,6 +275,33 @@ local function probe_stack_flush()
         end
     end
     f:close()
+end
+
+local function probe_fair_flush()
+    if probe.fair_log == "" then
+        return
+    end
+    local f = io.open(probe.fair_log, "w")
+    if f == nil then
+        return
+    end
+    for _, item in ipairs(probe.fair_items) do
+        f:write(string.format("%04X=%d\n", item.addr, item.count))
+    end
+    f:close()
+end
+
+local function probe_fair_word(word)
+    if not probe.fair_armed then
+        return
+    end
+    for _, item in ipairs(probe.fair_items) do
+        if item.addr == word then
+            item.count = item.count + 1
+            probe_fair_flush()
+            return
+        end
+    end
 end
 
 local function probe_chain_kill()
@@ -1065,6 +1104,13 @@ function memory_write(addr, value, typ, cycles)
         return 0
     end
     local phys = translate(addr & 0xFFFF)
+    if probe.fair_log ~= "" and probe.fair_index ~= nil then
+        if phys == probe.fair_index then
+            probe.fair_lo = value
+        elseif phys == probe.fair_index + 1 then
+            probe_fair_word(((value & 255) << 8) | probe.fair_lo)
+        end
+    end
     if probe.mode == "kill" and not probe.done and probe.slot ~= nil
             and phys == probe.slot and value == 16 then
         probe.armed = true
@@ -1545,6 +1591,11 @@ local product_keys = (function()
         if probe.mode == "ready" and not probe.done and prod_i == probe.at then
             probe.done = true
             probe_chain_ready()
+        end
+        if probe.fair_log ~= "" and not probe.fair_armed
+                and probe.fair_arm_at > 0 and prod_i == probe.fair_arm_at then
+            probe.fair_armed = true
+            probe_fair_flush()
         end
         while prod_i <= #prod_items and prod_items[prod_i].side do
             local item = prod_items[prod_i]
