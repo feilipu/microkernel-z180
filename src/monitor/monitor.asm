@@ -31,7 +31,8 @@
 ; Ctrl-] (0x1D) steps to the higher warm bank.
 ; The shell is in that ring. A step onto the shell prints Returned.
 ; cpm with no bank takes the next free bank and prints Bank N.
-; cpm n enters saved drives. cpm name n remounts a cold bank.
+; cpm n starts that bank. A running bank takes this port.
+; cpm name n remounts a cold bank.
 ; cpm enters through ccp_warm. That reload copies the CCP.
 ; exit returns here.
 ; Transmit is polled on ASCI0 and ASCI1. asm_asci0_putc is not used.
@@ -182,8 +183,13 @@ mon_prompt:
         call led_hold
         ei
         ENDIF
+        IF PRODUCT
+        call sh_owned
+        jr nz, mp_wait
+        ENDIF
         ld hl, s_prompt
         call put_str
+mp_wait:
         IF PRODUCT
         call sh_dunlock
         ENDIF
@@ -233,7 +239,7 @@ s_help_head:
         defm "  cpm - mount A-P on the next free bank and start that task", 10
         defm "  cpm path [n] - mount that directory, . is here and .. is the parent", 10
         IF PRODUCT
-        defm "  cpm n - start bank n. The shell stays at this prompt", 10
+        defm "  cpm n - start bank n, or take this port when it is running", 10
         defm "  Ctrl-[ - lower client on this port, shell included", 10
         defm "  Ctrl-] - higher client on this port, shell included", 10
         ELSE
@@ -390,6 +396,20 @@ sh_port:
         ld b, 0
         ret z
         ld b, 1
+        ret
+
+; sh_owned. Z when the shell holds ASCI0 or ASCI1.
+; Call. Shell bank mapped. Return. Z when a port names the shell.
+; Clobber. AF, DE, HL.
+sh_owned:
+        ld hl, (PORT_TASK0)
+        ld de, TCB_SHELL
+        or a
+        sbc hl, de
+        ret z
+        ld hl, (PORT_TASK1)
+        or a
+        sbc hl, de
         ret
 
 sh_putc:
@@ -1227,14 +1247,16 @@ do_halt:
         jp mon_done
 
 ; do_banks. banks command. Lists banks 1-7.
-; cold has no task. warm is ready and is not the current task.
-; stopped is blocked. running is the current task.
+; cold has no task. warm is a live client that is not current.
+; A live client with no port is warm. stopped is blocked and holds
+; a port. running is the current task.
 ; A saved tree also prints its directory.
 do_banks:
         IF PRODUCT
         ld b, 1
-; dbk_l. One row from FN_LOOK. 0xFF is cold. Blocked is stopped.
-; Ready and current is running. Ready and not current is warm.
+; dbk_l. One row from FN_LOOK. 0xFF is cold. Blocked with no port
+; is warm. Blocked with a port is stopped. Ready and current is
+; running. Ready and not current is warm.
 dbk_l:
         ld a, b
         add a, '0'
@@ -1252,8 +1274,32 @@ dbk_l:
         ld hl, s_cold
         jr z, dbk_p
         cp STATE_BLOCKED
+        jr nz, dbk_rdy
+        push bc
+        ld a, b
+        dec a
+        ld e, a
+        ld d, 0
+        ld hl, cl_tcb_tab
+        add hl, de
+        add hl, de
+        ld e, (hl)
+        inc hl
+        ld d, (hl)
+        ld hl, (PORT_TASK0)
+        or a
+        sbc hl, de
+        jr z, dbk_held
+        ld hl, (PORT_TASK1)
+        or a
+        sbc hl, de
+dbk_held:
+        pop bc
         ld hl, s_stop
         jr z, dbk_p
+        ld hl, s_stwarm
+        jr dbk_p
+dbk_rdy:
         push bc
         ld a, b
         dec a
@@ -1313,7 +1359,7 @@ dbk_ae:
         inc b
         ld a, b
         cp 8
-        jr c, dbk_l
+        jp c, dbk_l
         ld hl, s_shellp
         call put_str
         call sh_port
@@ -2562,10 +2608,12 @@ wp_ok:
 ; No token mounts the working directory on the next free bank.
 ; A bare digit enters that bank on its saved drives.
 ; A name with no bank mounts that directory on the next free bank.
-; A name and a bank mounts only when that bank is cold.
+; A name and a bank mounts only when that bank has no client.
+; A bare digit on a running bank gives this port to that bank.
 ; The warm lock is tested before the drive row is written.
 ; It is tested again before the bank is entered.
-; A warm bank prints warm bank N and keeps its drives.
+; A live client prints warm bank N and keeps its drives.
+; A lock with no client is cold. Exit leaves that lock clear.
 ; Free is the lowest bank 1-7 whose cpm_have byte is zero.
 ; Every entry prints Bank N. ccp_warm does not print it.
 ; A missing A: does not enter. Call. line holds the text.
@@ -2687,8 +2735,8 @@ cpm_cwd:
         call dir_use_cwd
 ; cpm_go. Stage A-P, then store the row and enter.
 ; The warm lock is read before the row is stored, and again before
-; the CCP starts. A warm result leaves the old row in place when the
-; lock was already set, and does not enter.
+; the CCP starts. A live client leaves the old row in place and
+; does not enter. No client is mounted.
 ; Call. dir_clus staged, or the working directory for a bare cpm.
 ; Return. On refusal, or not at all when the bank is entered.
 cpm_go:
@@ -2740,6 +2788,23 @@ cpm_old:
         ld a, (cpm_bbr)
         call bank_back
         jr cpm_enter
+        ENDIF
+
+; ccp_attach. The named client is already running. Give it this port.
+; cpm_enter has printed Bank N. The command loop then waits with no port.
+; Call. E holds the client, 0 through 6. Return. Attached, or busy
+; when the bind is refused. Clobber. AF, BC, DE, HL.
+        IF PRODUCT
+ccp_attach:
+        push de
+        call led_bank
+        call sh_port
+        pop de
+        ld c, FN_BIND
+        call syscall
+        cp 0xFF
+        jp z, ccp_busy
+        ret
         ENDIF
 
 ; cpm_commit. Store the staged drive row. xm_pkt holds 16 clusters.
@@ -3038,9 +3103,13 @@ bw_warm:
         ret
         ENDIF
 
-; cpm_cold. Carry when the warm lock is clear. A warm bank prints
-; warm bank N and returns clear, so the caller does not remount.
-; Call. cpm_bank set. Return. Carry set when cold. Clobber. AF, DE, HL.
+; cpm_cold. Carry when this bank may be mounted.
+; A clear lock is cold. On the product, FN_LOOK names a lock
+; with no client cold as well. A live client prints warm bank N
+; and returns clear, so the caller does not remount.
+; The standalone image uses the lock alone.
+; Call. cpm_bank set. Return. Carry set when cold.
+; Clobber. AF, BC, DE, HL.
 cpm_cold:
         ld a, (cpm_bank)
         ld e, a
@@ -3050,6 +3119,13 @@ cpm_cold:
         ld a, (hl)
         or a
         jr z, cc_yes
+        IF PRODUCT
+        ld b, 0
+        ld c, FN_LOOK
+        call syscall
+        cp 0xFF
+        jr z, cc_yes
+        ENDIF
         ld hl, s_warm
         call put_str
         ld a, (cpm_bank)
@@ -5555,10 +5631,11 @@ ccp_warm:
         ENDIF
         IF PRODUCT
 ; ccp_client. Start one kernel client. cpm_bank is 1 through 7.
-; Client 0 is bank 1. A second start prints busy. The shell stays
-; in the command loop. The client runs with no serial port. Output
-; is kept until a port arrives. Input waits for that port.
-; Call. cpm_bank set. Return. Started, or after busy.
+; Client 0 is bank 1. A client that is already running takes this
+; port, and the shell waits with no port. A new client keeps its
+; output until a port arrives. Input waits for that port.
+; A refused bind prints busy.
+; Call. cpm_bank set. Return. Started, attached, or after busy.
 ccp_client:
         ld a, (cpm_bank)
         or a
@@ -5569,7 +5646,7 @@ ccp_client:
         ld c, FN_CLIENT
         call syscall
         cp 0xFF
-        jr z, ccp_busy
+        jp z, ccp_attach
         ; The slot is held. A second create must be refused.
         ld c, FN_CLIENT
         call syscall

@@ -203,10 +203,12 @@ defc FN_RELEASE         = 13
 ; The product accepts 0 through 6 for banks 0x80 through 0xE0.
 ; The proof binds bank A to ASCI0 and bank B to ASCI1.
 ; The product binds ASCI0 to the shell in shell_bind and leaves
-; ASCI1 clear. cpm does not bind a port. Ctrl-[ and Ctrl-] move one.
+; ASCI1 clear. cpm n on a running client binds this port to it.
+; Ctrl-[ and Ctrl-] move one.
 ; port_wake_new readies a blocked task that gains the port, unless
-; it is the disk waiter or already on a console chain. FN_PWAIT
-; ignores that result and looks the port up again.
+; it is the disk waiter or already on a console chain. A client
+; with no port yields in BIOS CONIN and stays ready. The shell
+; with no port parks in the console gate.
 defc FN_CLIENT          = 14
 ; Monitor only. E selects disk, A, B, C, idle, or the monitor.
 ; A returns that task's state. A client that has not been created
@@ -226,8 +228,8 @@ defc FN_BIND            = 17
 defc FN_DLOCK           = 18
 ; Monitor only. Drop one disk hold. The last drop wakes the disk thread.
 defc FN_DUNLOCK         = 19
-; Block until this task owns a serial port. A waiting console call
-; uses this instead of reading another bank's port.
+; Block until this task owns a serial port. The client BIOS does
+; not call this. A client with no port yields and stays ready.
 defc FN_PWAIT           = 20
 
 defc FRAME_BYTES        = 22

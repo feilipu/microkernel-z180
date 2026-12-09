@@ -30,7 +30,7 @@
 # Ctrl-] (0x1D) moves port 0 onto that client. DIR then runs there.
 # A byte on port 1 is not echoed.
 # kern.bin is the linked image. It is not a burn file.
-# 0x1ff7e and 0xbb15 in targets.md are the built socket.
+# 0x1ff7e and 0x8cbc in targets.md are the built socket.
 set -eu
 
 HERE=$(dirname "$(readlink -f "$0")")
@@ -58,7 +58,7 @@ def need(cond, msg):
 need(kern == img, "kern.bin is not the linked image")
 need(img[0x1003:0x1007] != b"SCB1", "linked image carries a plan header")
 need("0x1ff7e" in doc, "built length 0x1ff7e missing from targets.md")
-need("0xbb15" in doc, "built crc 0xbb15 missing from targets.md")
+need("0x8cbc" in doc, "built crc 0x8cbc missing from targets.md")
 syms = {}
 for line in text.splitlines():
     parts = line.split()
@@ -260,6 +260,122 @@ if fail:
     print("\n".join(fail))
     raise SystemExit(1)
 print("product DIR PASS")
+PY
+
+# cpm n on a live client binds this port. It must not print busy.
+set +e
+MK_PRODUCT_SHELL=1 \
+MK_PRODUCT_LINES='cpm . 1|cpm 1' \
+MK_DRIVES_CONSOLES_PROOF="$PROOF/attach-host-io.txt" \
+MK_DRIVES_CONSOLES_FAT="$DIRFAT" \
+    "$TICKS" -mz180 -x "$BUILD/system.map" -end proof_done \
+    -int 128 -lua "$REPO/tests/models/storage-system.lua" \
+    -counter 80000000 "$BUILD/system-raw.bin" >"$PROOF/attach-banner.txt" 2>"$PROOF/attach-ticks.err"
+rc=$?
+set -e
+echo "ticks_exit=$rc" >>"$PROOF/attach-ticks.err"
+
+python3 - "$PROOF/attach-banner.txt" "$PROOF/attach-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+first = text.find("Bank 1")
+second = text.find("Bank 1", first + 1) if first >= 0 else -1
+if first < 0 or second < 0:
+    fail.append("two Bank 1 lines missing")
+elif "A>" not in text[second:]:
+    fail.append("attached client did not print A>")
+if "busy" in text:
+    fail.append("live cpm 1 printed busy")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("fail text")
+if fail:
+    print(text)
+    print(err)
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product attach PASS")
+PY
+
+# Leaving the client must not stop it. Ctrl-] attaches, Ctrl-[ returns
+# the port to the shell, and banks names that client warm.
+set +e
+MK_PRODUCT_SHELL=1 \
+MK_PRODUCT_LINES='cpm . 1|^1D|^1B|banks' \
+MK_DRIVES_CONSOLES_PROOF="$PROOF/warm-host-io.txt" \
+MK_DRIVES_CONSOLES_FAT="$DIRFAT" \
+    "$TICKS" -mz180 -x "$BUILD/system.map" -end proof_done \
+    -int 128 -lua "$REPO/tests/models/storage-system.lua" \
+    -counter 80000000 "$BUILD/system-raw.bin" >"$PROOF/warm-banner.txt" 2>"$PROOF/warm-ticks.err"
+rc=$?
+set -e
+echo "ticks_exit=$rc" >>"$PROOF/warm-ticks.err"
+
+python3 - "$PROOF/warm-banner.txt" "$PROOF/warm-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+at = text.rfind("\n1 ")
+row = text[at:text.find("\n", at + 1)] if at >= 0 else ""
+if row != "\n1 warm":
+    fail.append(f"bank 1 row {row!r}")
+if "1 stopped" in text:
+    fail.append("detached client printed stopped")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("fail text")
+if fail:
+    print(text)
+    print(err)
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product warm PASS")
+PY
+
+# A live client keeps its drives. Exit clears the warm lock, so the
+# same mount starts the bank again and banks names it warm.
+set +e
+MK_PRODUCT_SHELL=1 \
+MK_PRODUCT_LINES='cpm . 1|cpm . 1|^1D|exit|cpm . 1|banks' \
+MK_DRIVES_CONSOLES_PROOF="$PROOF/restart-host-io.txt" \
+MK_DRIVES_CONSOLES_FAT="$DIRFAT" \
+    "$TICKS" -mz180 -x "$BUILD/system.map" -end proof_done \
+    -int 128 -lua "$REPO/tests/models/storage-system.lua" \
+    -counter 80000000 "$BUILD/system-raw.bin" >"$PROOF/restart-banner.txt" 2>"$PROOF/restart-ticks.err"
+rc=$?
+set -e
+echo "ticks_exit=$rc" >>"$PROOF/restart-ticks.err"
+
+python3 - "$PROOF/restart-banner.txt" "$PROOF/restart-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+first = text.find("Bank 1")
+warm = text.find("warm bank 1")
+exiting = text.find("Exiting CP/M")
+second = text.find("Bank 1", first + 1) if first >= 0 else -1
+if first < 0 or warm < 0 or exiting < 0 or second < 0:
+    fail.append("restart markers missing")
+elif not (first < warm < exiting < second):
+    fail.append("restart order wrong")
+elif text.find("Bank 1", second + 1) >= 0:
+    fail.append("third Bank 1")
+at = text.rfind("\n1 ")
+row = text[at:text.find("\n", at + 1)] if at >= 0 else ""
+if row != "\n1 warm":
+    fail.append(f"bank 1 row {row!r}")
+if "busy" in text:
+    fail.append("restart printed busy")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("fail text")
+if fail:
+    print(text)
+    print(err)
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product restart PASS")
 PY
 
 # A file past 64 KB. Each 512-byte chunk programs one byte. The rest

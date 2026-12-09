@@ -1435,8 +1435,10 @@ wake_consoles:
         ld de, asci1_rx_wake
         jp wake_port
 
-; wake_port. Give queued readers the bytes already in the ring. Call.
-; HL holds the head word. DE holds the rx_wake flag. conin_port is set.
+; wake_port. Give queued readers the bytes already in the ring.
+; A waiter that does not own this port is woken with no byte. The
+; ring is left for the task that owns the port. Call. HL holds the
+; head word. DE holds the rx_wake flag. conin_port is set.
 ; Return. That port is drained or out of waiters. Clobber. AF, BC, HL.
 wake_port:
 wp_loop:
@@ -1445,6 +1447,30 @@ wp_loop:
         ret z
         push de
         push hl
+        ld e, (hl)
+        inc hl
+        ld d, (hl)
+        ld a, (conin_port)
+        or a
+        jr nz, wp_p1
+        ld hl, (PORT_TASK0)
+        jr wp_cmp
+
+wp_p1:
+        ld hl, (PORT_TASK1)
+
+wp_cmp:
+        or a
+        sbc hl, de
+        jr z, wp_take
+        push de
+        pop hl
+        call port_wake_old
+        pop hl
+        pop de
+        jr wp_loop
+
+wp_take:
         call port_getc
         jr c, wp_got
         pop hl

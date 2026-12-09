@@ -852,9 +852,10 @@ cpm_bios_none:
         xor a
         ret
 
-; cpm_bios_conin_body. BIOS CONIN. Waits until this task owns a port,
-; then reads that port. A port change means the returned byte was
-; not taken from the ring. The wait runs again on the new port.
+; cpm_bios_conin_body. BIOS CONIN. Yields until this task owns a port,
+; then reads that port. The client stays ready, so a port switch does
+; not stop the bank. A port change means the returned byte was not
+; taken from the ring. The wait runs again on the new port.
 ; D holds the function across that wait. Call. BIOS CONIN.
 ; Return. A holds the byte. Clobber. AF, BC, D, HL.
 cpm_bios_conin_body:
@@ -882,15 +883,17 @@ cpm_bios_conout_body:
         call syscall
         ret
 
-; cpm_io_wait. Block until this task owns a port. The wait syscall
-; overwrites C. D still holds the function. Call. D holds the function.
+; cpm_io_wait. Stay ready until this task owns a port. FN_YIELD
+; leaves the client on its ready list. FN_PWAIT would block it, and
+; banks would name that block stopped. The yield overwrites C.
+; D still holds the function. Call. D holds the function.
 ; Return. B holds 0 or 1. DE is kept. Clobber. AF, BC, HL.
 cpm_io_wait:
         call cpm_bios_port
         ld a, b
         inc a
         ret nz
-        ld c, FN_PWAIT
+        ld c, FN_YIELD
         call syscall
         jr cpm_io_wait
 

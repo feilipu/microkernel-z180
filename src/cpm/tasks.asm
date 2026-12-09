@@ -1682,9 +1682,10 @@ look_none:
 
 ; kill_clear_have. Drop the have-byte of the task being killed.
 ; Walks the client TCB table. A shell or disk kill matches nothing.
-; Call. pxCurrentTCB set, BBR 0 so this bank image is the table.
-; Interrupts off. Return. That byte is clear, or no client matched.
-; Clobber. AF, BC, DE, HL.
+; The product also clears that bank's warm lock. The drive row stays.
+; Bank 1 is lock slot 1. Call. pxCurrentTCB set. Product has the
+; shell bank mapped. Interrupts off. Return. That byte is clear,
+; or no client matched. Clobber. AF, BC, DE, HL.
 kill_clear_have:
         ld hl, (pxCurrentTCB)
         ld de, cl_tcb_tab
@@ -1711,6 +1712,13 @@ kch_hit:
         ld d, 0
         add hl, de
         ld (hl), 0
+        IF PRODUCT
+        inc a
+        ld e, a
+        ld hl, bank_lock
+        add hl, de
+        ld (hl), 0
+        ENDIF
         ret
 
 ; sys_clear. Unlink one client and forget it. The monitor is the
@@ -1854,13 +1862,20 @@ pch_wake:
         pop hl
         ret
 
-; conin_gate. Product FN_CONIN. A caller that does not own svc_port
-; blocks off the receive chain. It does not take a ring byte.
-; FN_BIND readies that task. Call. Shell bank mapped. Return. Never.
+; conin_gate. Product FN_CONIN. A caller that owns svc_port reads it.
+; The shell with no port parks, so a client can run. A client with
+; no port returns 0 and stays ready. The BIOS yields and tries again.
+; Call. Shell bank mapped. Return. Never.
 conin_gate:
         call port_owned
         jp z, sys_conin
-        jp gate_block
+        ld hl, (pxCurrentTCB)
+        ld de, TCB_SHELL
+        or a
+        sbc hl, de
+        jp z, gate_block
+        xor a
+        jp return_a
 
 ; conout_gate. Product FN_CONOUT. A caller that owns svc_port queues
 ; the byte. Any other caller stores it and stays ready. Compute and
