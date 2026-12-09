@@ -30,7 +30,7 @@
 # Ctrl-] (0x1D) moves port 0 onto that client. DIR then runs there.
 # A byte on port 1 is not echoed.
 # kern.bin is the linked image. It is not a burn file.
-# 0x1ff7e and 0xf719 in targets.md are the built socket.
+# 0x1ff7e and 0xd8d7 in targets.md are the built socket.
 set -eu
 
 HERE=$(dirname "$(readlink -f "$0")")
@@ -58,7 +58,7 @@ def need(cond, msg):
 need(kern == img, "kern.bin is not the linked image")
 need(img[0x1003:0x1007] != b"SCB1", "linked image carries a plan header")
 need("0x1ff7e" in doc, "built length 0x1ff7e missing from targets.md")
-need("0xf719" in doc, "built crc 0xf719 missing from targets.md")
+need("0xd8d7" in doc, "built crc 0xd8d7 missing from targets.md")
 syms = {}
 for line in text.splitlines():
     parts = line.split()
@@ -73,7 +73,7 @@ disk = syms.get("DISK_STACK")
 need(tail is not None and disk is not None and tail < disk,
      f"bank tail {tail} disk stack {disk}")
 common = syms.get("common_code_end")
-need(common is not None and common <= 0xFB00, f"common_code_end {common}")
+need(common is not None and common <= 0xFB80, f"common_code_end {common}")
 rst = syms.get("rst_idle")
 need(rst is not None and rst >= 0xF000, f"rst_idle {rst}")
 need(syms.get("REAP_N") is not None
@@ -123,6 +123,142 @@ for gone in ("bank_walk", "bank_go", "bd_gate", "mon_break", "bank_key",
              "ccp_patch", "bank_hold", "do_md", "sys_com", "com_image"):
     need(gone not in syms, f"{gone} still in the product image")
 need("copy_to_bank" in syms, "copy_to_bank missing")
+
+# F5. The 24-byte initial frame is pushed inside the CCP's own 32-byte
+# stack reserve. Pin the symbols so a CCP rebuild fails here first.
+ccp_org = syms.get("CCP_ORG")
+ccp_stack = syms.get("CCPSTACK")
+ccp_tail = syms.get("_cpm_ccp_data_tail")
+need(ccp_org is not None and ccp_stack == ccp_org,
+     f"CCPSTACK {ccp_stack} CCP_ORG {ccp_org}")
+need(ccp_tail == ccp_stack, f"CCP data tail {ccp_tail} stack {ccp_stack}")
+need(ccp_org is not None and ccp_org - 24 >= ccp_stack - 32,
+     f"initial frame below CCPSTACK-32: {ccp_org - 24} < {ccp_stack - 32}")
+
+# B/D budget and ring heads. The reloader and record helper live below
+# the shrunk ASCI0 receive ring.
+reload_end = syms.get("ccp_reload_end")
+need(reload_end is not None and reload_end <= 0xFB80,
+     f"ccp_reload_end {reload_end}")
+need(syms.get("dma_rec") is not None, "dma_rec missing")
+need(syms.get("dma_span_burst") is not None, "dma_span_burst missing")
+for name, addr in (("__data_asci0_rx_head", 0xFB80),
+                   ("__data_asci0_tx_head", 0xFC00),
+                   ("__data_asci1_rx_head", 0xFD00),
+                   ("__data_asci1_tx_head", 0xFE00)):
+    need(syms.get(name) == addr, f"{name} {syms.get(name)}")
+
+# E4. Closed allowlist for product-runtime DMA0 bank-byte writers, plus
+# the burst order rule. Product-live lines only; boot and the standalone
+# monitor build are outside this gate. dma_span and dma_run are the
+# cycle-steal helpers; dma_run is linked but its only caller is in the
+# proof-only bd_gate region. ldir_window writes no bank bytes.
+import re
+repo = pathlib.Path(sys.argv[4]).resolve().parents[2]
+RUNTIME = [repo / "src/kernel/system.asm",
+           repo / "src/disk/disk.asm",
+           repo / "src/monitor/monitor.asm",
+           repo / "src/monitor/dma.asm"]
+BURST = {"ccp_reload": "ccp_reload_end",
+         "dma_rec": "dma_rec_end",
+         "dma_span_burst": "dma_span_burst_end"}
+HELPER = {"dma_span": "dma_span_end", "dma_run": "dma_run_end"}
+SPANS = dict(BURST)
+SPANS.update(HELPER)
+
+def live_lines(path):
+    out = []
+    cond = [True]
+    kind = []
+    for n, line in enumerate(path.read_text().splitlines(), 1):
+        raw = line.split(";", 1)[0].strip()
+        up = raw.upper()
+        if up.startswith("IFNDEF "):
+            expr = raw[7:].strip()
+            parent = cond[-1]
+            cond.append(False if expr == "PRODUCT" else parent)
+            kind.append("n" if expr == "PRODUCT" else "u")
+        elif up.startswith("IFDEF "):
+            expr = raw[6:].strip()
+            parent = cond[-1]
+            cond.append(False if expr == "PRODUCT" else parent)
+            kind.append("u")
+        elif up.startswith("IF "):
+            expr = raw[3:].strip()
+            parent = cond[-1]
+            if expr == "PRODUCT":
+                cond.append(parent)
+                kind.append("p")
+            elif expr == "!PRODUCT":
+                cond.append(False)
+                kind.append("n")
+            else:
+                cond.append(parent)
+                kind.append("u")
+        elif up == "ELSE" and len(cond) >= 2:
+            parent = cond[-2]
+            if kind[-1] == "p":
+                cond[-1] = False
+                kind[-1] = "n"
+            elif kind[-1] == "n":
+                cond[-1] = parent
+                kind[-1] = "p"
+        elif up.startswith("ENDIF") and len(cond) > 1:
+            cond.pop()
+            kind.pop()
+        else:
+            out.append((n, line, cond[-1]))
+    return out
+
+labels = {}
+live = {}
+for path in RUNTIME:
+    live[path] = live_lines(path)
+    for n, line, on in live[path]:
+        if not on:
+            continue
+        code = line.split(";", 1)[0].strip()
+        m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*):", code)
+        if m:
+            labels[(path, m.group(1))] = n
+span_at = {}
+for name, end in SPANS.items():
+    for path in RUNTIME:
+        start = labels.get((path, name))
+        stop = labels.get((path, end))
+        if start is not None and stop is not None:
+            span_at[(path, start, stop)] = name
+for path in RUNTIME:
+    for n, line, on in live[path]:
+        if on and ("out0 (SAR0B)" in line or "out0 (DAR0B)" in line):
+            hit = [name for (p, s, e), name in span_at.items()
+                   if p == path and s <= n <= e]
+            need(len(hit) == 1,
+                 f"unlisted DMA bank-byte writer {path.name}:{n}")
+
+for name in BURST:
+    path = repo / "src/kernel/system.asm"
+    start = labels.get((path, name))
+    stop = labels.get((path, SPANS[name]))
+    need(start is not None and stop is not None, f"{name} span missing")
+    if start is None or stop is None:
+        continue
+    body = [(n, line.split(";", 1)[0].strip())
+            for n, line, on in live[path] if on and start <= n <= stop]
+    def first(pred):
+        for n, code in body:
+            if pred(code):
+                return n
+        return None
+    di = first(lambda c: c == "di")
+    bank = first(lambda c: "out0 (SAR0B)" in c or "out0 (DAR0B)" in c)
+    dmod = first(lambda c: "DMODE_MMOD" in c)
+    dstat = first(lambda c: "out0 (DSTAT)" in c)
+    need(di is not None and bank is not None and di < bank,
+         f"{name}: bank bytes before di")
+    need(dmod is not None and dstat is not None and dmod < dstat,
+         f"{name}: DSTAT before burst")
+
 if fail:
     print("\n".join(fail))
     raise SystemExit(1)
@@ -228,11 +364,13 @@ rc=$?
 set -e
 echo "ticks_exit=$rc" >>"$PROOF/dir-ticks.err"
 
-python3 - "$PROOF/dir-banner.txt" "$PROOF/dir-ticks.err" "$PROOF/dir-tx1.bin" << 'PY'
+python3 - "$PROOF/dir-banner.txt" "$PROOF/dir-ticks.err" "$PROOF/dir-tx1.bin" \
+    "$PROOF/progress.txt" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
 err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
 side = pathlib.Path(sys.argv[3])
+prog = pathlib.Path(sys.argv[4]).read_text(errors="replace")
 needles = [
     "D---- 0  A",
     "D---- 0  B",
@@ -254,6 +392,15 @@ if "client 0" in text:
     fail.append("print client ran")
 if side.exists() and b"Q" in side.read_bytes():
     fail.append("port 1 echoed the unbound probe")
+counts = {}
+for tok in prog.split():
+    if "=" in tok:
+        key, val = tok.split("=", 1)
+        counts[key] = val
+if int(counts.get("burst", "0")) <= 0:
+    fail.append("no DMA0 burst transfer")
+if int(counts.get("dbad", "1")) != 0:
+    fail.append("a DMA0 transfer used a non-burst mode")
 if "FAIL" in text or "FAIL" in err:
     fail.append("fail text")
 if fail:
@@ -508,17 +655,341 @@ burst:
         call SYSCALL
         jr start
 """)
+pathlib.Path(proof, "canary.asm").write_text("""        org 0x100
+        ld a, (0xE87F)
+        cp 0xA5
+        jr z, a5
+        ld c, 9
+        ld de, ok
+        call 5
+        ret
+a5:     ld c, 9
+        ld de, bad
+        call 5
+        ret
+ok:     defb "CANARY=NO",13,10,'$'
+bad:    defb "CANARY=A5",13,10,'$'
+""")
+pathlib.Path(proof, "spfail.asm").write_text(f"""        org 0x100
+SYSCALL equ 0x{syscall}
+        ld sp, 0xF100
+        ld c, 5
+        ld e, 0
+        ld d, 0
+        ld b, 0
+        jp SYSCALL
+""")
+pathlib.Path(proof, "alv.asm").write_text("""        org 0x100
+        ld hl, 0xDE00
+        ld de, 0xDE01
+        ld bc, 0x01FF
+        ld (hl), 0xAA
+        ldir
+        ld c, 27
+        ld de, 0
+        call 5
+        ld a, h
+        and l
+        inc a
+        jr nz, bad
+        ld hl, 0xDE00
+        ld bc, 0x0200
+chk:    ld a, (hl)
+        cp 0xAA
+        jr nz, clob
+        inc hl
+        dec bc
+        ld a, b
+        or c
+        jr nz, chk
+        ld c, 9
+        ld de, ok
+        call 5
+        ret
+bad:    ld c, 9
+        ld de, badh
+        call 5
+        ret
+clob:   ld c, 9
+        ld de, cl
+        call 5
+        ret
+ok:     defb "ALV=KEPT",13,10,'$'
+badh:   defb "ALV=BADHL",13,10,'$'
+cl:     defb "ALV=CLOBBERED",13,10,'$'
+""")
+pathlib.Path(proof, "ret.asm").write_text("""        org 0x100
+        ld hl, 0xE000
+        ld de, 0xE001
+        ld bc, 0x0759
+        ld (hl), 0
+        ldir
+        ld hl, 0xE75D
+        ld de, 0xE75E
+        ld bc, 0x01A2
+        ld (hl), 0
+        ldir
+        ld c, 9
+        ld de, msg
+        call 5
+        jp 0xE751
+msg:    defb "RET=OK",13,10,'$'
+""")
+pathlib.Path(proof, "wboot.asm").write_text("""        org 0x100
+        ld hl, 0xE000
+        ld de, 0xE001
+        ld bc, 0x08FF
+        ld (hl), 0
+        ldir
+        ld c, 9
+        ld de, msg
+        call 5
+        ld c, 0
+        call 5
+msg:    defb "WBOOT=OK",13,10,'$'
+""")
+pathlib.Path(proof, "jp0.asm").write_text("""        org 0x100
+        ld hl, 0xE000
+        ld de, 0xE001
+        ld bc, 0x08FF
+        ld (hl), 0
+        ldir
+        ld c, 9
+        ld de, msg
+        call 5
+        jp 0
+msg:    defb "JP0=OK",13,10,'$'
+""")
+for name, ch, tail in (("stream1", "a", "        ret\n"),
+                       ("stream2", "b", "        jp 0\n")):
+    marker = "RET=OK" if name == "stream1" else "JP0=OK"
+    pathlib.Path(proof, name + ".asm").write_text(f"""        org 0x100
+        ld b, 255
+lp:     push bc
+        ld e, '{ch}'
+        ld c, 2
+        call 5
+        pop bc
+        djnz lp
+        ld c, 9
+        ld de, msg
+        call 5
+{tail}msg:    defb "{marker}",13,10,'$'
+""")
+for name, size in (("capok", 0xDE00), ("capno", 0xE706)):
+    pathlib.Path(proof, name + ".asm").write_text(f"""        org 0x100
+        ld c, 9
+        ld de, msg
+        call 5
+        ret
+msg:    defb "CAP=OK",13,10,'$'
+        defs 0x{size - 0x100:04X} - ($ - 0x100), 0
+""")
+pathlib.Path(proof, "bios.asm").write_text("""        org 0x100
+        ld de, 0x0080
+        call 0xFF24
+        ld bc, 0
+        call 0xFF1B
+        call 0xFF27
+        cp 1
+        jr nz, bad
+        ld c, 9
+        ld de, ok
+        call 5
+        ret
+bad:    ld c, 9
+        ld de, badm
+        call 5
+        ret
+ok:     defb "BIOS=OK",13,10,'$'
+badm:   defb "BIOS=BAD",13,10,'$'
+""")
+pathlib.Path(proof, "rand.asm").write_text("""        org 0x100
+        ld c, 19
+        ld de, fcb
+        call 5
+        ld c, 22
+        ld de, fcb
+        call 5
+        inc a
+        jp z, bad
+        ld hl, 0x0080
+        ld de, 0x0081
+        ld bc, 0x007F
+        ld (hl), 0x11
+        ldir
+        ld c, 21
+        ld de, fcb
+        call 5
+        or a
+        jp nz, bad
+        ld hl, 10
+        ld (fcb+33), hl
+        xor a
+        ld (fcb+35), a
+        ld hl, 0x0080
+        ld de, 0x0081
+        ld bc, 0x007F
+        ld (hl), 0x22
+        ldir
+        ld c, 40
+        ld de, fcb
+        call 5
+        or a
+        jp nz, bad
+        ld c, 16
+        ld de, fcb
+        call 5
+        ld c, 15
+        ld de, fcb
+        call 5
+        inc a
+        jp z, bad
+        ld a, 2
+        ld (fcb+12), a
+        ld a, 3
+        ld (fcb+32), a
+        xor a
+        ld (fcb+14), a
+        ld c, 36
+        ld de, fcb
+        call 5
+        ld a, (fcb+33)
+        cp 3
+        jp nz, bad
+        ld a, (fcb+34)
+        cp 1
+        jp nz, bad
+        ld hl, 5
+        ld (fcb+33), hl
+        xor a
+        ld (fcb+35), a
+        ld hl, 0x0080
+        ld de, 0x0081
+        ld bc, 0x007F
+        ld (hl), 0x55
+        ldir
+        ld c, 33
+        ld de, fcb
+        call 5
+        or a
+        jp nz, bad
+        ld hl, 0x0080
+        ld bc, 0x0080
+chkz:   ld a, (hl)
+        or a
+        jp nz, bad
+        inc hl
+        dec bc
+        ld a, b
+        or c
+        jr nz, chkz
+        ld hl, 10
+        ld (fcb+33), hl
+        xor a
+        ld (fcb+35), a
+        ld c, 33
+        ld de, fcb
+        call 5
+        or a
+        jp nz, bad
+        ld a, (0x0080)
+        cp 0x22
+        jp nz, bad
+        ld c, 9
+        ld de, ok
+        call 5
+        ret
+bad:    ld c, 9
+        ld de, badm
+        call 5
+        ret
+fcb:    defb 0, "RAND    DAT", 0, 0, 0, 0
+        defs 20, 0
+ok:     defb "RAND=OK",13,10,'$'
+badm:   defb "RAND=BAD",13,10,'$'
+""")
+pathlib.Path(proof, "rov.asm").write_text("""        org 0x100
+        ld c, 19
+        ld de, fcb
+        call 5
+        ld c, 22
+        ld de, fcb
+        call 5
+        inc a
+        jp z, bad
+        ld hl, 0x0080
+        ld de, 0x0081
+        ld bc, 0x007F
+        ld (hl), 0x33
+        ldir
+        ld c, 21
+        ld de, fcb
+        call 5
+        or a
+        jp nz, bad
+        ld c, 16
+        ld de, fcb
+        call 5
+        ld c, 28
+        ld de, fcb
+        call 5
+        inc a
+        jp z, bad
+        ld c, 29
+        ld de, fcb
+        call 5
+        ld a, h
+        or l
+        jp z, bad
+        ld a, l
+        and 1
+        jp z, bad
+        ld a, h
+        cp 0xFF
+        jr nz, rov_ok
+        ld a, l
+        cp 0xFF
+        jp z, bad
+rov_ok: ld a, (fcb+1)
+        or 0x80
+        ld (fcb+1), a
+        ld c, 30
+        ld de, fcb
+        call 5
+        inc a
+        jp z, bad
+        ld c, 9
+        ld de, ok
+        call 5
+        ret
+bad:    ld c, 9
+        ld de, badm
+        call 5
+        ret
+fcb:    defb 0, "ROV     DAT", 0, 0, 0, 0
+        defs 20, 0
+ok:     defb "ROV=OK",13,10,'$'
+badm:   defb "ROV=BAD",13,10,'$'
+""")
 PY
 ( cd "$PROOF" && z88dk-z80asm -b frgn.asm && z88dk-z80asm -b deep.asm && \
-  z88dk-z80asm -b spin1.asm && z88dk-z80asm -b spin2.asm )
+  z88dk-z80asm -b spin1.asm && z88dk-z80asm -b spin2.asm && \
+  z88dk-z80asm -b canary.asm && z88dk-z80asm -b spfail.asm && \
+  z88dk-z80asm -b alv.asm && z88dk-z80asm -b ret.asm && \
+  z88dk-z80asm -b wboot.asm && z88dk-z80asm -b jp0.asm && \
+  z88dk-z80asm -b rand.asm && z88dk-z80asm -b rov.asm && \
+  z88dk-z80asm -b stream1.asm && z88dk-z80asm -b stream2.asm && \
+  z88dk-z80asm -b bios.asm && z88dk-z80asm -b capok.asm && \
+  z88dk-z80asm -b capno.asm )
 
 FAULTFAT="$PROOF/fault-fat16.bin"
 rm -rf "$PROOF/fault-src"
 mkdir -p "$PROOF/fault-src/A" "$PROOF/fault-src/B"
-cp "$PROOF/frgn.bin" "$PROOF/fault-src/A/FRGN.COM"
-cp "$PROOF/deep.bin" "$PROOF/fault-src/A/DEEP.COM"
-cp "$PROOF/spin1.bin" "$PROOF/fault-src/A/SPIN1.COM"
-cp "$PROOF/spin2.bin" "$PROOF/fault-src/A/SPIN2.COM"
+for name in frgn deep spin1 spin2 canary spfail alv ret wboot jp0 rand rov \
+            stream1 stream2 bios; do
+    cp "$PROOF/$name.bin" "$PROOF/fault-src/A/$(printf '%s' "$name" | tr 'a-z' 'A-Z').COM"
+done
 python3 - "$PROOF/fault-src" << 'PY'
 import pathlib, sys
 src = pathlib.Path(sys.argv[1])
@@ -527,6 +998,36 @@ src = pathlib.Path(sys.argv[1])
 PY
 python3 "$REPO/tests/fixtures/mkfat_system.py" "$FAULTFAT" --src "$PROOF/fault-src"
 python3 - "$FAULTFAT" << 'PY'
+import struct, sys
+from pathlib import Path
+path = Path(sys.argv[1])
+image = bytearray(path.read_bytes())
+bps = struct.unpack_from("<H", image, 11)[0]
+reserved = struct.unpack_from("<H", image, 14)[0]
+fats = image[16]
+spf = struct.unpack_from("<H", image, 22)[0]
+root = (reserved + fats * spf) * bps
+def plant(off, letter, cluster):
+    image[off:off + 11] = letter.encode() + b" " * 10
+    image[off + 11] = 0x10
+    for i in range(12, 32):
+        image[off + i] = 0
+    struct.pack_into("<H", image, off + 26, cluster & 0xFFFF)
+    struct.pack_into("<H", image, off + 20, (cluster >> 16) & 0xFFFF)
+plant(root, "A", 2)
+plant(root + 32, "B", 6)
+path.write_bytes(image)
+PY
+
+# The loader-cap probes use a separate volume so their large files do not
+# change the free-space and directory shape the other faults run against.
+CAPFAT="$PROOF/cap-fat16.bin"
+rm -rf "$PROOF/cap-src"
+cp -r "$PROOF/fault-src" "$PROOF/cap-src"
+cp "$PROOF/capok.bin" "$PROOF/cap-src/A/CAPOK.COM"
+cp "$PROOF/capno.bin" "$PROOF/cap-src/A/CAPNO.COM"
+python3 "$REPO/tests/fixtures/mkfat_system.py" "$CAPFAT" --src "$PROOF/cap-src"
+python3 - "$CAPFAT" << 'PY'
 import struct, sys
 from pathlib import Path
 path = Path(sys.argv[1])
@@ -594,9 +1095,33 @@ if fail:
 print("product foreign PASS")
 PY
 
-# F5. A client sets SP at the BDOS page and pushes 160 bytes, through
-# the old canary address. TE does this. The client must print, warm-boot,
-# and stay warm. The shell still runs.
+# F5. The client TPA has no kernel canary. CANARY.COM reads 0xE87F and
+# must not find 0xA5; DEEP is a legal TPA stack user and must stay warm;
+# SPFAIL enters common RAM and must still die in fail_sp.
+fault_run canary 'cpm . 1|^1D|A:CANARY|^1B|banks|halt'
+python3 - "$PROOF/canary-banner.txt" "$PROOF/canary-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+if "CANARY=NO" not in text:
+    fail.append("client TPA still carries the kernel canary")
+if "CANARY=A5" in text:
+    fail.append("0xE87F still holds 0xA5")
+after = text[text.find("CANARY=NO"):] if "CANARY=NO" in text else ""
+if "\n1 warm" not in after or "0 shell" not in after:
+    fail.append("client did not stay warm after returning through the CCP door")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("task fault stopped the board")
+if "HALT" not in after:
+    fail.append("shell did not reach halt")
+if fail:
+    print(after[-3000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product canary PASS")
+PY
+
 fault_run deep 'cpm . 1|^1D|A:DEEP|^1B|banks|halt'
 python3 - "$PROOF/deep-banner.txt" "$PROOF/deep-ticks.err" << 'PY'
 import pathlib, sys
@@ -620,6 +1145,219 @@ if fail:
     print("\n".join(fail))
     raise SystemExit(1)
 print("product deep PASS")
+PY
+
+fault_run spfail 'cpm . 1|^1D|A:SPFAIL|banks|halt'
+python3 - "$PROOF/spfail-banner.txt" "$PROOF/spfail-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+if "\n1 warm" in text:
+    fail.append("common-stack client was not killed")
+if "1 stopped" not in text and "1 cold" not in text:
+    fail.append("banks did not name the killed client stopped or cold")
+if "0 shell" not in text:
+    fail.append("shell did not survive the common-stack kill")
+if " FAIL" in text or "FAIL" in err:
+    fail.append("task fault stopped the board")
+if "HALT" not in text:
+    fail.append("shell did not reach halt")
+if fail:
+    print(text[-3000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product spfail PASS")
+PY
+
+# B. The three CCP doors. Each program overwrites the CCP range, prints
+# a marker, and leaves through its door. The common reloader must copy
+# the CCP back, and the bank must stay warm.
+for pair in ret:RET=OK wboot:WBOOT=OK jp0:JP0=OK; do
+    door=${pair%%:*}
+    marker=${pair#*:}
+    fault_run "$door" "cpm . 1|^1D|A:$(printf '%s' "$door" | tr 'a-z' 'A-Z')|^1B|banks|halt"
+    python3 - "$PROOF/$door-banner.txt" "$PROOF/$door-ticks.err" "$marker" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+marker = sys.argv[3]
+fail = []
+if marker not in text:
+    fail.append(f"marker {marker} missing")
+after = text[text.find(marker):] if marker in text else text
+if "A>" not in after:
+    fail.append("CCP prompt missing after the reload")
+if "\n1 warm" not in after or "0 shell" not in after:
+    fail.append("bank did not stay warm after the reload")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("task fault stopped the board")
+if "HALT" not in after:
+    fail.append("shell did not reach halt")
+if fail:
+    print(after[-3000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print(f"product {marker} PASS")
+PY
+done
+
+# B. Two clients, both streaming, returning through different doors while
+# the other bank's console interrupt is live. Both must reach A> and stay
+# warm; this is the case that stresses the parked SP in ccp_reload.
+fault_run twoclient 'cpm . 1|cpm . 2|^1D|A:STREAM1|^1D|A:STREAM2|^1B1B|banks|halt'
+python3 - "$PROOF/twoclient-banner.txt" "$PROOF/twoclient-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+ret = text.find("RET=OK")
+jp0 = text.find("JP0=OK")
+if ret < 0 or jp0 < 0:
+    fail.append("streaming return markers missing")
+if ret >= 0 and "A>" not in text[ret:]:
+    fail.append("client 1 did not reach the CCP prompt")
+if jp0 >= 0 and "A>" not in text[jp0:]:
+    fail.append("client 2 did not reach the CCP prompt")
+if "\n1 warm" not in text or "\n2 warm" not in text:
+    fail.append("banks did not name both clients warm")
+if "0 shell" not in text:
+    fail.append("shell did not survive the two-client reloads")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("task fault stopped the board")
+if "HALT" not in text:
+    fail.append("shell did not reach halt")
+if fail:
+    print(text[-4000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product twoclient PASS")
+PY
+
+# F4. BIOS disk entries stay on BDOS. A direct BIOS READ returns A = 1
+# and the machine lives.
+fault_run bios 'cpm . 1|^1D|A:BIOS|exit|halt'
+python3 - "$PROOF/bios-banner.txt" "$PROOF/bios-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+if "BIOS=OK" not in text:
+    fail.append("BIOS READ did not return A = 1")
+if "BIOS=BAD" in text:
+    fail.append("BIOS READ returned a different status")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("fail text")
+if fail:
+    print(text[-3000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product BIOS PASS")
+PY
+
+# F1. The vendored CCP loader refuses a COM whose end reaches CBASE
+# (0xE000). A COM ending just below that cap loads; a COM that would reach
+# 0xE806 is refused with a normal error and does not run.
+CAP_SAVE=$FAULTFAT
+FAULTFAT=$CAPFAT
+fault_run capok 'cpm . 1|^1D|A:CAPOK|exit|halt'
+python3 - "$PROOF/capok-banner.txt" "$PROOF/capok-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+if "CAP=OK" not in text:
+    fail.append("COM ending just below the loader cap did not run")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("fail text")
+if fail:
+    print(text[-3000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product CAP-OK PASS")
+PY
+
+fault_run capno 'cpm . 1|^1D|A:CAPNO|exit|halt'
+python3 - "$PROOF/capno-banner.txt" "$PROOF/capno-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+if "CAP=OK" in text:
+    fail.append("COM past the loader cap ran")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("fail text")
+if "\n> " not in text and "A>" not in text:
+    fail.append("loader refusal did not return to a prompt")
+if fail:
+    print(text[-3000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product CAP-NO PASS")
+PY
+
+FAULTFAT=$CAP_SAVE
+
+# C2. Function 27 must not write the allocation bitmap into the TPA.
+fault_run alv 'cpm . 1|^1D|A:ALV|exit|halt'
+python3 - "$PROOF/alv-banner.txt" "$PROOF/alv-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+if "ALV=KEPT" not in text:
+    fail.append("function 27 wrote the TPA or returned a readable vector")
+if "ALV=CLOBBERED" in text or "ALV=BADHL" in text:
+    fail.append("allocation-vector probe failed")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("fail text")
+if fail:
+    print(text[-3000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product ALV PASS")
+PY
+
+# F2. Random record 36/40 and random read 33: the zero-filled gap reads
+# back as zeros, the written record reads back, and fn 36 computes r0..r2.
+fault_run rand 'cpm . 1|^1D|A:RAND|exit|halt'
+python3 - "$PROOF/rand-banner.txt" "$PROOF/rand-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+if "RAND=OK" not in text:
+    fail.append("random I/O probe failed")
+if "RAND=BAD" in text:
+    fail.append("random I/O returned an error or wrong data")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("fail text")
+if fail:
+    print(text[-3000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product RAND PASS")
+PY
+
+# F3. Functions 28/29/30: fn 28 sets the drive R/O bit, fn 29 returns it,
+# fn 30 applies the file attributes. The vector must not be 0x00FF.
+fault_run rov 'cpm . 1|^1D|A:ROV|exit|halt'
+python3 - "$PROOF/rov-banner.txt" "$PROOF/rov-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+if "ROV=OK" not in text:
+    fail.append("R/O vector or attribute probe failed")
+if "ROV=BAD" in text:
+    fail.append("fn 28/29/30 returned an error")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("fail text")
+if fail:
+    print(text[-3000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product ROV PASS")
 PY
 
 # F15. A READY non-owner node sits at the head of the console chain.

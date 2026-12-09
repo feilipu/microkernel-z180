@@ -145,6 +145,7 @@ local dma_on = false
 local dma_runs = 0
 local dma_bytes = 0
 local dmode_bad = 0
+local dmode_burst = 0
 
 local cntr = 0
 local trdr = 0
@@ -867,10 +868,13 @@ local function arm_dma(value)
     local n = dma_len()
     dma_runs = dma_runs + 1
     dma_bytes = dma_bytes + n
-    if dmode ~= 0 then
+    -- Bit 1 is the Z180 memory-to-memory burst. The product uses it for
+    -- the exclusivity-sensitive copies; any other mode bit is a fault.
+    if (dmode & ~0x02) ~= 0 then
         dmode_bad = dmode_bad + 1
     end
     if (dmode & 0x02) ~= 0 then
+        dmode_burst = dmode_burst + 1
         dma_on = false
     else
         dma_on = true
@@ -885,8 +889,8 @@ local function note_progress(cycles)
         return
     end
     f:write(string.format(
-        "phase=%d cycles=%d flood=%d del0=%d dma_on=%s runs=%d bytes=%d ovrn0=%d prt=%d reads=%d writes=%d wait=%d inj=%s pc=%04X bbr=%02X\n",
-        phase, cycles, flood_i, delivered0, tostring(dma_on), dma_runs, dma_bytes, ovrn0, prt_delivered, disk_reads, disk_writes, wait_mask, tostring(injected), last_pc, bbr))
+        "phase=%d cycles=%d flood=%d del0=%d dma_on=%s runs=%d bytes=%d burst=%d dbad=%d ovrn0=%d prt=%d reads=%d writes=%d wait=%d inj=%s pc=%04X bbr=%02X\n",
+        phase, cycles, flood_i, delivered0, tostring(dma_on), dma_runs, dma_bytes, dmode_burst, dmode_bad, ovrn0, prt_delivered, disk_reads, disk_writes, wait_mask, tostring(injected), last_pc, bbr))
     f:close()
 end
 
@@ -1004,6 +1008,7 @@ local function write_proof()
     f:write(string.format("DMA_BYTES=%d\n", dma_bytes))
     f:write(string.format("DMODE=%d\n", dmode & 255))
     f:write(string.format("DMODE_BAD=%d\n", dmode_bad))
+    f:write(string.format("DMODE_BURST=%d\n", dmode_burst))
     f:write(string.format("PHASE=%d\n", phase))
     f:write(string.format("PRT_DELIVERED=%d\n", prt_delivered))
     f:write(string.format("PRT_EDGES=%d\n", prt_edges))
