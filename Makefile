@@ -27,6 +27,7 @@
 #   make / make check     DMA0 probe, nucleus proofs, then the product gate
 #   make -C src/monitor   write build/images/monitor/monitor.bin
 #   make monitor-check    build the shell and run its host check
+#   make flash-check      build the shell and run the standalone flash proof
 #   make check-<case>     run one nucleus proof case
 #   make image-<case>     build one nucleus image without its proof
 #   make plan             pack build/images/plan/socket.bin
@@ -42,7 +43,7 @@ export BUILD_ROOT PROOF_ROOT
 include $(HERE)tests/cases.mk
 
 .PHONY: all check $(addprefix check-,$(CASES)) $(addprefix image-,$(CASES)) \
-	check-dma-probe monitor-check plan verify clean list
+	check-dma-probe monitor-check flash-check plan verify clean list
 
 all: check
 
@@ -99,7 +100,10 @@ plan:
 monitor-check:
 	$(MAKE) -C $(HERE)tests/shell/monitor check
 
-verify: check monitor-check
+flash-check:
+	$(MAKE) -C $(HERE)tests/shell/flash check
+
+verify: check monitor-check flash-check
 	@echo "VERIFY PASS"
 
 clean:

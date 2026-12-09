@@ -171,7 +171,8 @@ prog = bytes(prog)
 (build / "prog.bin").write_bytes(prog)
 (build / "bare.bin").write_bytes(boot + b"\xFF" * (0x1000 - len(boot)))
 
-def run(name, image, end, counter, mode="boot", key="", payload="", pc=""):
+def run(name, image, end, counter, mode="boot", key="", payload="", pc="",
+        extra=None):
     out = proof / f"{name}.txt"
     err = proof / f"{name}.err"
     banner = proof / f"{name}.banner"
@@ -181,6 +182,8 @@ def run(name, image, end, counter, mode="boot", key="", payload="", pc=""):
     env["MK_BOOT_MODE"] = mode
     env["MK_BOOT_KEY"] = key
     env["MK_BOOT_PAYLOAD"] = str(payload) if payload else ""
+    if extra:
+        env.update(extra)
     cmd = [str(ticks), "-mz180", "-b", "lua", "-lua", str(model),
            "-end", end, "-no-cycles", "-counter", str(counter)]
     if pc:
@@ -235,16 +238,65 @@ need(fields.get("SAW_C") == "0", "badcrc entered the burner")
 need(fields.get("SAW_RAM") == "0", "badcrc ran from SRAM")
 need(fields.get("ERASES") == "0", "badcrc erased")
 
-fields, err = run("flash", build / "short.bin", burn_fail, 20000000, mode="can", pc="0003")
+def tx_text(fields):
+    return bytes.fromhex(fields.get("TX", "")).decode("latin-1")
+
+fields, err = run("flash", build / "short.bin", "100D", 20000000, mode="can", pc="0003")
 fields = clean(fields, err, "flash")
 need(int(fields.get("SAW_C", "0")) >= 1, "flash entry did not receive")
 need(fields.get("ERASES") == "0", "flash entry erased")
-need(int(fields.get("CYCLES", "999999999")) < 20000000, "flash entry did not reach the burner")
+need(fields.get("PROGRAMS") == "0", "flash entry programmed")
+need("flash: transfer cancelled" in tx_text(fields), "cancel message missing")
 
-fields, err = run("broken", build / "short.bin", burn_fail, 40000000, mode="bad", pc="0003")
+fields, err = run("broken", build / "short.bin", "100D", 40000000, mode="bad", pc="0003")
 fields = clean(fields, err, "broken")
 need(fields.get("ERASES") == "0", "broken transfer erased")
 need(fields.get("PROGRAMS") == "0", "broken transfer programmed")
+need("flash: transfer cancelled" in tx_text(fields), "broken message missing")
+
+fields, err = run("nosender", build / "short.bin", "100D", 80000000,
+                  mode="quiet", pc="0003")
+fields = clean(fields, err, "nosender")
+need(fields.get("ERASES") == "0", "no-image erased")
+need(fields.get("PROGRAMS") == "0", "no-image programmed")
+need(fields.get("SAW_C") == "8", f"no-image C count {fields.get('SAW_C')}")
+need("flash: no image" in tx_text(fields), "no-image message missing")
+
+fields, err = run("idbad", build / "short.bin", "100D", 80000000,
+                  mode="can", pc="0003",
+                  extra={"MK_BOOT_ID_M": "00", "MK_BOOT_ID_D": "00"})
+fields = clean(fields, err, "idbad")
+need(fields.get("ERASES") == "0", "wrong id erased")
+need(fields.get("PROGRAMS") == "0", "wrong id programmed")
+need(fields.get("SAW_C") == "0", "wrong id entered receive")
+need("flash: id 0000, expected BFB7" in tx_text(fields), "id message missing")
+
+fields, err = run("retry", build / "short.bin", "0", 80000000,
+                  mode="xmodem", pc="0003", payload=build / "prog.bin",
+                  extra={"MK_BOOT_FAIL_PROG": "1005"})
+fields = clean(fields, err, "retry")
+need("flash: program at 0x01005" in tx_text(fields), "retry address missing")
+need("resend or reset" in tx_text(fields), "retry text missing")
+need(fields.get("FLASH256", "") == prog[:256].hex().upper(),
+     "retry image differs")
+need(fields.get("ERASES") == "2", f"retry erases {fields.get('ERASES')}")
+need(fields.get("BAD_PROG") == "0", "retry programmed outside the payload")
+need(fields.get("SECTOR0_DIFF") == "0", "retry changed sector 0")
+need(fields.get("SAW_RAM") == "1", "retry did not run from SRAM")
+
+large = bytearray(128)
+large[0:3] = bytes([0xC3, 0x0C, 0x10])
+large[3:7] = b"SCB1"
+large[7] = 0x00
+large[8] = 0xF0
+large[9] = 0x07
+(build / "large.bin").write_bytes(bytes(large))
+fields, err = run("large", build / "short.bin", "100D", 80000000,
+                  mode="xmodem", pc="0003", payload=build / "large.bin")
+fields = clean(fields, err, "large")
+need(fields.get("ERASES") == "0", "large image erased")
+need(fields.get("PROGRAMS") == "0", "large image programmed")
+need("flash: image check failed" in tx_text(fields), "large message missing")
 
 fields, err = run("xmodem", build / "short.bin", "0", 80000000,
                   mode="xmodem", pc="0003", payload=build / "prog.bin")
@@ -317,6 +369,7 @@ dd if=/dev/zero of="$PROOF/fat.bin" bs=512 count=2 status=none
 set +e
 MK_PRODUCT_SHELL=1 \
 MK_PLAN_IMAGE="$PROOF/plan.bin" \
+MK_DRIVES_CONSOLES_PROOF="$PROOF/plan-host-io.txt" \
 MK_DRIVES_CONSOLES_FAT="$PROOF/fat.bin" \
     "$TICKS" -mz180 -x "$REPO/build/images/product/system.map" -end proof_done \
     -int 128 -lua "$REPO/tests/models/storage-system.lua" \

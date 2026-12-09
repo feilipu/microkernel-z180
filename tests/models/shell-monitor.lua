@@ -40,6 +40,21 @@ local CBR = 0
 local CBAR = 0xF0
 local ICR = 0
 local mem = {}
+-- Standalone flash proof. The shell runs from flash at BBR 0, so a
+-- write below 0x80000 is an SST command or data byte. The monitor
+-- image supplies sector 0 and the shell; the test writes 0x10000.
+local flash_on = os.getenv("MK_MON_FLASH") == "1"
+local sst_state = "idle"
+local sst_erases = 0
+local sst_progs = 0
+local sst_erase_at = nil
+local sst_prog_lo = nil
+local sst_prog_hi = nil
+local flash_fail = tonumber(os.getenv("MK_MON_FLASH_FAIL") or "", 16)
+local flash_fail_used = false
+local flash_dump = os.getenv("MK_MON_FLASH_DUMP") or ""
+local flash_id_m = 0xBF
+local flash_id_d = 0xB7
 local sar_l, sar_h, sar_b = 0, 0, 0
 local dar_l, dar_h, dar_b = 0, 0, 0
 local bcr_l, bcr_h = 0, 0
@@ -152,6 +167,13 @@ local script = {
     "cpm SYS 2",
     "halt",
 }
+local script_env = os.getenv("MK_MON_SCRIPT")
+if script_env and script_env ~= "" then
+    script = {}
+    for line in string.gmatch(script_env, "[^|]+") do
+        script[#script + 1] = line
+    end
+end
 local script_i = 1
 local gpt_answers = { "", "no", "yes" }
 local gpt_ask = 0
@@ -249,6 +271,27 @@ for seq = 1, 4 do
     exact[seq] = packet_seq(table.concat(bytes), seq)
 end
 xfers[7] = exact
+-- A standalone flash proof supplies its own first transfer. An empty
+-- file is an empty list; the first C sends EOT.
+local xfer0 = os.getenv("MK_MON_XFER0")
+if xfer0 and xfer0 ~= "" then
+    local handle = io.open(xfer0, "rb")
+    if handle ~= nil then
+        local data = handle:read("*a")
+        handle:close()
+        if #data == 0 then
+            xfers[1] = {}
+        else
+            local list = {}
+            local seq = 1
+            for at = 1, #data, 128 do
+                list[#list + 1] = packet_seq(data:sub(at, at + 127), seq)
+                seq = seq + 1
+            end
+            xfers[1] = list
+        end
+    end
+end
 local xfer = nil
 local xfer_i = 1
 
@@ -428,6 +471,8 @@ local function note_tx(value)
         if tail_is("aborts.\n") then
             gpt_ask = gpt_ask + 1
             queue_line(gpt_answers[gpt_ask] or "")
+        elseif tail_is("chip.\n") then
+            queue_line(os.getenv("MK_MON_FLASH_ANSWER") or "yes")
         elseif tail_is("format aborted\n") then
             dump_card_abort()
         end
@@ -438,6 +483,11 @@ local function note_tx(value)
             and tail_is("Waiting for XMODEM\nC") then
         xfer = xfers[xgot + 1] or xfers[1]
         xfer_i = 1
+        if #xfer == 0 then
+            push_rx(0x04)
+            xstate = "eot"
+            return
+        end
         local pkt = xfer[xfer_i]
         for i = 1, #pkt do
             push_rx(string.byte(pkt, i))
@@ -938,13 +988,93 @@ local function mem_store(phys, value)
     mem[phys & 1048575] = value & 255
 end
 
+local function flash_write_stats()
+    if flash_dump == "" then
+        return
+    end
+    local handle = io.open(flash_dump, "w")
+    if handle == nil then
+        return
+    end
+    handle:write(string.format("ERASES=%d\n", sst_erases))
+    handle:write(string.format("PROGS=%d\n", sst_progs))
+    if sst_erase_at ~= nil then
+        handle:write(string.format("ERASE_AT=%06X\n", sst_erase_at))
+    end
+    if sst_prog_lo ~= nil then
+        handle:write(string.format("PROG_LO=%06X\n", sst_prog_lo))
+        handle:write(string.format("PROG_HI=%06X\n", sst_prog_hi))
+    end
+    local base = sst_erase_at or 0x10000
+    local parts = {}
+    for i = 0, 0xFFF do
+        parts[#parts + 1] = string.format("%02X", mem[base + i] or 0)
+    end
+    handle:write("SECTOR=" .. table.concat(parts) .. "\n")
+    handle:close()
+end
+
+-- sst_write. The SST command set, driven by writes below 0x80000.
+local function sst_write(phys, value)
+    if sst_state == "idle" and phys == 0x5555 and value == 0xAA then
+        sst_state = "aa"
+    elseif sst_state == "aa" and phys == 0x2AAA and value == 0x55 then
+        sst_state = "55"
+    elseif sst_state == "55" and phys == 0x5555 and value == 0x80 then
+        sst_state = "e80"
+    elseif sst_state == "55" and phys == 0x5555 and value == 0xA0 then
+        sst_state = "prog"
+    elseif sst_state == "55" and phys == 0x5555 and value == 0x90 then
+        sst_state = "id"
+    elseif sst_state == "55" and phys == 0x5555 and value == 0xF0 then
+        sst_state = "idle"
+    elseif sst_state == "e80" and phys == 0x5555 and value == 0xAA then
+        sst_state = "e55"
+    elseif sst_state == "e55" and phys == 0x2AAA and value == 0x55 then
+        sst_state = "e30"
+    elseif sst_state == "e30" and value == 0x30 then
+        local sec = phys & ~0xFFF
+        for i = sec, sec + 0xFFF do
+            mem[i] = 0xFF
+        end
+        sst_erases = sst_erases + 1
+        sst_erase_at = sec
+        sst_state = "idle"
+        flash_write_stats()
+    elseif sst_state == "prog" then
+        if flash_fail ~= nil and phys == flash_fail and not flash_fail_used then
+            flash_fail_used = true
+        else
+            mem[phys] = value
+        end
+        sst_progs = sst_progs + 1
+        if sst_prog_lo == nil or phys < sst_prog_lo then
+            sst_prog_lo = phys
+        end
+        if sst_prog_hi == nil or phys > sst_prog_hi then
+            sst_prog_hi = phys
+        end
+        sst_state = "idle"
+        flash_write_stats()
+    elseif value == 0xF0 and phys == 0x5555 then
+        sst_state = "idle"
+    else
+        sst_state = "idle"
+    end
+end
+
 function memory_write(addr, value, typ, cycles)
     value = value & 255
     if typ == ticks.MEM_TYPE_INST or typ == ticks.MEM_TYPE_PHYSICAL then
         mem_store(addr, value)
         return 0
     end
-    mem_store(phys_of(addr), value)
+    local phys = phys_of(addr)
+    if flash_on and phys < 0x80000 then
+        sst_write(phys, value)
+        return 0
+    end
+    mem_store(phys, value)
     return 0
 end
 
@@ -952,6 +1082,14 @@ function memory_read(addr, typ, cycles)
     local p = addr
     if typ ~= ticks.MEM_TYPE_PHYSICAL then
         p = phys_of(addr)
+    end
+    if flash_on and sst_state == "id" and p < 0x80000 then
+        if p == 0 then
+            return flash_id_m
+        end
+        if p == 1 then
+            return flash_id_d
+        end
     end
     return mem[p & 1048575] or 0
 end

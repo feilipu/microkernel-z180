@@ -17,6 +17,10 @@ local image_path = os.getenv("MK_BOOT_IMAGE")
 local payload_path = os.getenv("MK_BOOT_PAYLOAD")
 local mode = os.getenv("MK_BOOT_MODE") or "boot"
 local key = os.getenv("MK_BOOT_KEY") or ""
+local id_m = tonumber(os.getenv("MK_BOOT_ID_M") or "BF", 16)
+local id_d = tonumber(os.getenv("MK_BOOT_ID_D") or "B7", 16)
+local fail_prog = tonumber(os.getenv("MK_BOOT_FAIL_PROG") or "", 16)
+local fail_used = false
 
 local CBAR = 0xF0
 local CBR = 0x00
@@ -104,6 +108,14 @@ local function crc16(bytes, init)
 end
 
 local function mem_byte(phys)
+    if sst_state == "id" then
+        if phys == 0 then
+            return id_m
+        end
+        if phys == 1 then
+            return id_d
+        end
+    end
     local value = mem[phys]
     if value ~= nil then
         return value
@@ -235,6 +247,11 @@ local function note_tx(byte)
     if byte == string.byte("C") then
         saw_c = saw_c + 1
         c_count = c_count + 1
+        if eot_sent then
+            -- A new receive starts after a program failure retry.
+            pkt_i = 1
+            eot_sent = false
+        end
         next_transfer()
     elseif byte == 0x06 and mode == "xmodem" then
         pkt_i = pkt_i + 1
@@ -250,6 +267,8 @@ local function sst(phys, value)
         sst_state = "e80"
     elseif sst_state == "55" and phys == 0x5555 and value == 0xA0 then
         sst_state = "prog"
+    elseif sst_state == "55" and phys == 0x5555 and value == 0x90 then
+        sst_state = "id"
     elseif sst_state == "55" and phys == 0x5555 and value == 0xF0 then
         sst_state = "idle"
     elseif sst_state == "e80" and phys == 0x5555 and value == 0xAA then
@@ -276,7 +295,11 @@ local function sst(phys, value)
         end
         sst_state = "idle"
     elseif sst_state == "prog" then
-        mem[phys] = value
+        if fail_prog ~= nil and phys == fail_prog and not fail_used then
+            fail_used = true
+        else
+            mem[phys] = value
+        end
         programs[#programs + 1] = phys
         if phys < 0x1000 or phys >= 0x80000 then
             bad_prog = bad_prog + 1
