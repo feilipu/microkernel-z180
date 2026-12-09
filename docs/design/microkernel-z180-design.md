@@ -305,8 +305,8 @@ One drawing, for every CP/M bank. Addresses inside the TPA wait for the link map
 | Logical | Use |
 | --- | --- |
 | `0x0000`–`0x00FF` | Page zero. `jp` at `0x0000` into the common TRAP and warm-boot handler. Address `0x0066` stays inside the default FCB. The built image does not write `retn`. IOBYTE at `0x0003`, BDOS jump at `0x0005`, BIOS word at `0x0001`, default FCB at `0x005C`, default DMA at `0x0080`. |
-| `0x0100` up to the TPA top | The COM file. The test program sets SP to the top of this region, below the CCP. |
-| Below the stub | The CCP, reloaded on warm boot. |
+| `0x0100` up to the BDOS entry | The TPA. The program sets SP from the word at `0006` and may overwrite the CCP. The kernel has no stack and no storage here. |
+| Below the stub | The CCP. A return from the program, BDOS function 0, and a warm boot copy it back from bank 0. |
 | Top of the 60KB window | Per-bank copy of the BDOS stub and the 611-byte block (`bdos_fcb` through `open_drv`). |
 | `0xF000`–`0xFFFF` | Common Area 1. One physical copy. Not part of the bank. |
 
@@ -383,7 +383,7 @@ YAZ180 is not a target. APU, I2C, PPIDE, and a 12-bank map are not part of this 
 
 ### CP/M 2.2 is the mandatory client
 
-A COM file is linked at `0x0100`. It finds BDOS through the jump at `0x0005` and the BIOS through the warm-boot vector at `0x0001`. It expects page zero to be writable: IOBYTE at `0x0003`, default FCB at `0x005C`, DMA at `0x0080`. It will move its stack to the top of the TPA and it will overwrite the CCP. Those behaviours fit a private image in a bank with a fixed `CBAR`. They do not fit a relocating loader. Page-relocatable MP/M PRL files are unnecessary while every bank has the same logical layout. The test program’s stack sits at the top of the TPA, below the CCP and below the per-bank stub, and below `0xF000`.
+A COM file is linked at `0x0100`. It finds BDOS through the jump at `0x0005` and the BIOS through the warm-boot vector at `0x0001`. It expects page zero to be writable: IOBYTE at `0x0003`, default FCB at `0x005C`, DMA at `0x0080`. It will move its stack to the top of the TPA and it will overwrite the CCP. Those behaviours fit a private image in a bank with a fixed `CBAR`. They do not fit a relocating loader. Page-relocatable MP/M PRL files are unnecessary while every bank has the same logical layout. The program’s stack sits at the top of the TPA and may run down through the CCP. The CCP is copied back before it is fetched again. The kernel owns nothing below the BDOS entry.
 
 The disk half is not reentrant. It walks mini-FAT globals (`fatwin`, `dir_ptr`, the volume). The nucleus never enters that half on two tasks at once. The disk thread is the single owner. FatFs, when it is ported, has the same shape of global window (`fs->win`) with `FF_FS_REENTRANT` left at 0, and the same single owner.
 
@@ -542,7 +542,7 @@ One structure, filled in per machine. The numbered map is `docs/architecture/tar
 11. **No protection.** `ICR` is `0xC0`, so a COM `in` or `out` of `0x38` does not hit `CBAR`. The kernel uses `in0` and `out0`. A program can still write `BBR` with `out0`.
 12. **Common-area budget.** The 4KB carries serial buffers, vectors, drivers, and the system stack. APU buffers are not reserved. Ready lists and the filesystem live in `BANK_0`. Only the switch, the ISR stubs, the two wake bytes, `in_kernel`, and `pxCurrentTCB` have to be in common memory. Growing Common Area 1 means a new `CBAR` and a shorter TPA. Avoid that. If the count is short, shrink the ASCI0 receive ring and rely on `/RTS`. Leave ASCI1 at 256/128. Do the shrink only after the count, not before.
 13. **`diskio_sd.c` timeouts.** `+200` and `+50` are 20 ms ticks. On the 256 Hz PRT they become `+1024` and `+256`. `wait_ready` needs a deadline. The `asm_sd_*` calls stay.
-14. **Stack canary.** It checks the common stack, once a second. Each CP/M stack also needs a check on the way out of the task, while that `BBR` is still mapped. The check runs before the `BBR` write.
+14. **Stack canary.** It checks the common stack, once a second. Shell, disk, and idle keep a check under their stacks in the shell bank, while that `BBR` is still mapped, before the `BBR` write. A client bank has no kernel canary. The TPA below the BDOS entry belongs to the program.
 15. **Stale `__CPU_CLOCK`.** The `+scz180` header says 18432000. The preamble has already switched PHI to 36864000. The PRT reload comes from 36864000, value 7199. The ASCI divisor in `asm_asci0_init.asm` is already for 36.864 MHz.
 16. **Clock doubler and `SLP`.** Idle is `HALT`. The image always writes the doubler. A 20 MHz part is not a target. A 70 ns flash that mis-fetches gets two memory waits. The doubler stays on.
 17. **ASCI1 has one client.** An expansion UART stays out of the nucleus.

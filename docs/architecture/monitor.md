@@ -98,7 +98,7 @@ Sector 0 is the boot ROM. The plan payload at physical `0x1000` copies the kerne
 
 ![Sector 0, the shell page, and a CP/M bank](../diagrams/shell-copy.svg)
 
-`cpm` copies the CCP and the BDOS stub from the flash window at `BBR` 0, starting at the CCP head, for the span up to `0xF000`. It then plants page zero in the asked bank. `JP` at `0x0000` is BIOS WBOOT `0xFF03`. `JP` at `0x0005` lands on `0xE906`. Address `0x0066` stays inside the FCB. NMI is not handled. The TPA runs from `0x0100` to `0xE900`. The copy does not fill the TPA below the CCP.
+`cpm` copies the CCP and the BDOS stub from the flash window at `BBR` 0, starting at the CCP head, for the span up to `0xF000`. It then plants page zero in the asked bank. `JP` at `0x0000` is BIOS WBOOT `0xFF03`. `JP` at `0x0005` lands on `0xE906`. Address `0x0066` stays inside the FCB. NMI is not handled. The TPA runs from `0x0100` up to the BDOS entry at `0xE906`. The CCP occupies the top of that area. A program may store there. The kernel keeps no stack and no storage in it. The create copy does not fill the TPA below the CCP. A return from the program, BDOS function 0, and a warm boot copy the CCP back from bank 0.
 
 The shell prints `Bank N` and returns to the prompt. The client runs while the shell waits for the next command. A client with no serial port stays scheduled. Up to 16 bytes of its console output are kept until a port arrives; further output overflows and is dropped while the client keeps running. Console input yields until a port is bound, then waits for a byte. `banks` names that client warm and prints the directory `cpm` mounted, in the same form as the yash row (`1 warm /SYS`). A stopped or running row names that directory too. A cold row does not. The shell row is the port digit, a space, and `shell`. While the shell holds ASCI0 that row is `0 shell`. `cpm n` on a client that is still held gives this port to that bank. The shell then waits with no port. A refused bind prints `busy`.
 
@@ -280,6 +280,10 @@ A number in the extent returns that extent only.
 The compiler drive has no `OPTIM.COM`, so a Hi-Tech run does not pass `-O`.
 
 Function 27 returns the allocation vector in HL.
+That vector stays with the disk server. It is not written into the TPA.
+The CP/M record buffer is `bdos_rec`, 128 bytes, inside the BDOS.
+The host sector buffer is `secbuf`, 512 bytes, in the disk server's bank or in common memory.
+A client read or write is a host disk call. DMA0 copies one 128-byte record out of `secbuf`.
 Function 31 returns the disk parameter block in HL.
 That block is `bdos_dpb` in the client bank. The block shift is 4.
 B returns the same high byte as H.
@@ -293,8 +297,9 @@ The BIOS jump table is at `0xFF00`.
 `cpm` stores the bank number in `cpm_bank` and the `BBR` value in `cpm_bbr`.
 On this image `ccp_warm` starts that client and returns to the prompt.
 `plant_page0` writes `JP` at `0x0000` to `0xFF03` and `JP` at `0x0005` to `0xE906`.
-BDOS function 0 enters `cpm_bios_wboot`. A TRAP kills the client. Otherwise the CCP restarts.
+A return from the program, BDOS function 0, and BIOS WBOOT copy the CCP back from bank 0, then enter it. A TRAP kills the client.
 `exit` returns to the shell prompt.
+The seated image jumps to the CCP already in the bank and does not copy. The code list is `docs/handoff/cpm-tpa.md`.
 
 `Ctrl-[` (`0x1B`) and `Ctrl-]` (`0x1D`) move the port that received the key.
 The shell is in that ring. The shell may hold neither port.
@@ -665,7 +670,7 @@ That `ls` runs after `disk` and before `format yes`, so the mount is the GPT vol
 
 Do not pass `-b lua`. Do not pass `-w`. `-w` makes ticks exit 1 after a run that reached `-end`. The checker wants exit 0 and no `counter limit` line.
 
-`tests/storage/product/check.sh` runs the shipped product image. Besides the shell, DIR, attach, warm, restart, and flash cases, it proves six kernel contracts: a client that calls every privileged or unknown syscall gets `A = 0xFF` and the board stays up; a client that sets its stack at the BDOS page and pushes through the old canary address stays warm while the shell keeps running; a READY non-owner node at the head of a console chain is unlinked so `wake_port` reaches the shell; an absent kill search over a full chain returns absent instead of stopping the board; all seven client banks can be killed into the eight-slot reap table without losing the shell; and two compute-bound clients share the `READY1` round robin within the tolerance (the model counts `select_next` index writes, not tick samples). It also records the shell, disk, and idle stack high-water marks for `ls`, `mkcpm M`, and `format yes`: `shell=54 disk=54 idle=28` bytes of the 128-byte task budget in the last measured run.
+`tests/storage/product/check.sh` runs the shipped product image. Besides the shell, DIR, attach, warm, restart, and flash cases, it proves these kernel cases: a client that calls every privileged or unknown syscall gets `A = 0xFF` and the board stays up; F5 currently expects a client that stores through `0xE87F` to stay warm. That expectation records the seated canary skip. The contract is `docs/handoff/cpm-tpa.md`. A READY non-owner node at the head of a console chain is unlinked so `wake_port` reaches the shell; an absent kill search over a full chain returns absent instead of stopping the board; all seven client banks can be killed into the eight-slot reap table without losing the shell; and two compute-bound clients share the `READY1` round robin within the tolerance (the model counts `select_next` index writes, not tick samples). It also records the shell, disk, and idle stack high-water marks for `ls`, `mkcpm M`, and `format yes`: `shell=54 disk=54 idle=28` bytes of the 128-byte task budget in the last measured run.
 
 `tests/shell/monitor/check.sh` does not run `flash`.
 `make flash-check` runs `tests/shell/flash/check.sh`, which adds an SST39SF040 model to the same shell image.

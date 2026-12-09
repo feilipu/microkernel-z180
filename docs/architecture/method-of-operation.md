@@ -50,13 +50,13 @@ The product map is `src/kernel/z180.inc`. The same table is in `docs/architectur
 
 The microkernel lives in common RAM. The shell is a task. The disk thread and idle run in the shell bank and share its page zero. A TRAP kills the task that is current. There is no recovery task when that task is the shell. `JP 0` while the shell is current reloads the shell stack and restarts the command loop. `JP 0` in the disk thread or in idle kills that task. The scheduler walk lives in the shell bank and the scheduler maps that bank before the walk; a client that writes `BBR` can map it too — clients are trusted CP/M programs (see §7).
 
-The shell bank holds the shell program and the 512-byte disk buffer. The ASCI rings are in common RAM at `0xFB00`–`0xFE7F`. Serve does not switch `BBR` to touch them. Boot copies the disk server into the shell bank. A client calls the disk through the common syscall. A shell file command submits one job to that same thread. There is no card hold; `FN_DLOCK` and `FN_DUNLOCK` are not defined.
+The shell bank holds the shell program and the disk server. The host sector buffer is `secbuf`, 512 bytes, at `0xA370` in that bank. The CP/M record buffer is `bdos_rec`, 128 bytes, inside the client BDOS stub. DMA0 copies one 128-byte record out of `secbuf`. The ASCI rings are in common RAM at `0xFB00`–`0xFE7F`. Serve does not switch `BBR` to touch them. Boot copies the disk server into the shell bank. A client calls the disk through the common syscall. A shell file command submits one job to that same thread. There is no card hold; `FN_DLOCK` and `FN_DUNLOCK` are not defined.
 
 Common RAM keeps the switch, the interrupt code, and the tick count. The ready lists and the TCBs stay at `0x0200` in the shell bank. They are not in common RAM.
 
 Boot loads the shell into `BBR` `0xF0`. It leaves banks `0x80` through `0xE0` empty. `cpm` copies one client into the asked bank and returns to the shell prompt. The kernel stays in common RAM.
 
-The CCP is linked at logical `0xE000`. The BDOS base is `0xE900`. The standard entry is the `JP` at `0xE906`. `cpm` DMA-copies `0x1000` bytes from the flash window at `BBR` 0, logical `0xE000`, into the asked bank. That window is not CP/M bank 0. `cpm 0` is refused. The task PC is the CCP. The task frame sits under `CCP_ORG`. That symbol is `0xE900` in `build/images/product/system.map`. The word at `0x0001` is the common BIOS warm slot at `0xFF03`. The word at `0x0006` is `0xE906`. Console programs enter the BIOS table. Disk calls use the BDOS.
+The CCP is linked at logical `0xE000`. The BDOS base is `0xE900`. The standard entry is the `JP` at `0xE906`. The word at `0x0006` is that entry. It is the lowest byte the system owns. The TPA is `0x0100` up to it. A program sets its own stack there and may overwrite the CCP. The kernel has no stack and no storage in that range. `cpm` DMA-copies `0x1000` bytes from the flash window at `BBR` 0, logical `0xE000`, into the asked bank. That window is not CP/M bank 0. `cpm 0` is refused. The task PC is the CCP. A return from the program, BDOS function 0, and a warm boot copy `0xE000`–`0xE8FF` back from bank 0 before the CCP runs. The word at `0x0001` is the common BIOS warm slot at `0xFF03`. Console programs enter the BIOS table. Disk calls use the BDOS. The seated image does not do this copy, and it still reserves a client stack under `0xE900`. The code list is `docs/handoff/cpm-tpa.md`.
 
 The product disk thread mounts the card on the first request. Boot copies the ROM window into the shell bank. The disk task and the idle task run in that bank. A frame built in flash returns to address 0.
 
@@ -156,7 +156,7 @@ Those sizes are the constants in `tools/adapt/cpm_personality.py`.
 The kernel stack is 128 bytes and grows down from `0xFFDE`.
 `STACK_LIMIT` is `0xFF5E`.
 The kernel canary is `0x5A` at `0xFF5D`.
-A task canary is `0xA5`. A CP/M client is not failed for that byte. The byte 129 below `CCP_ORG` is in the TPA, and a program may set its stack there. The shell, the disk thread, and idle still check the canary under their own stacks.
+A task canary is `0xA5`. The shell, the disk thread, and idle check that byte under their own stacks in the shell bank. A client bank has no kernel canary. Every byte below `0xE906` in that bank is the program's TPA.
 
 `NEST_LIMIT` is 5.
 Five frames are 120 bytes.
@@ -206,8 +206,8 @@ Boot leaves `0x80` through `0xE0` empty. `cpm` copies one bank from `BBR` 0, log
 | Logical range | Resident |
 | --- | --- |
 | `0x0000`–`0x00FF` | `JP` at 0 to BIOS WBOOT `0xFF03`. The word at `0x0006` is `0xE906`. Address `0x0066` stays inside the FCB. |
-| `0x0100`–`0xE8FF` | The TPA. The CCP is linked at `0xE000` and occupies the top of this area. |
-| `0xE900`–`0xEFFF` | That bank's BDOS stub. Callers enter at `0xE906`. |
+| `0x0100`–`0xE905` | The TPA. The CCP is linked at `0xE000` and occupies the top of this area. A program may store here. The kernel has no stack and no storage here. |
+| `0xE906`–`0xEFFF` | That bank's BDOS. Callers enter at `0xE906`. `bdos_rec` is the 128-byte record buffer in this stub. |
 
 A client bank does not hold the ready lists. A store at `0x0200` in a client is the program.
 
@@ -292,7 +292,7 @@ A yield from that task does not run the disk thread.
 
 `build_frame` (`src/kernel/system.asm:344`) maps the thread's bank, plants the task canary, and pushes a FreeRTOS Z180 register image: PC, AF, a synthesised IFF word, then the remaining registers. The IFF word is `ld a, 0x7F` / `inc a`, which sets the overflow flag. The restore treats overflow as "interrupts were enabled" (`src/kernel/nucleus.asm:29–32`). The list item is inserted at the tail of that priority's ready list.
 
-`cpm` is a placement into an existing TCB. `client_load` DMA-copies the CCP from bank 0 into the asked bank and calls `plant_page0`. `cpm 0` is refused. `JP 0` at the end of a program enters `cpm_bios_wboot` at `0xFF03`.
+`cpm` is a placement into an existing TCB. `client_load` DMA-copies the CCP from bank 0 into the asked bank and calls `plant_page0`. `cpm 0` is refused. `JP 0` at the end of a program enters `cpm_bios_wboot` at `0xFF03`. A warm boot and BDOS function 0 copy the CCP back from bank 0, then enter `_cpm_ccp_head`. The seated image jumps at the resident CCP and does not copy.
 
 ### 3.2 Run
 
@@ -305,7 +305,7 @@ The enable is `ei` / `ret` or `ei` / `reti`. A syscall return patches A in the i
 The kernel loads `I` with `0xFF` and `IL` with `0xE0` before each enable.
 A task may change `I` while it runs. The next kernel enable restores the common table.
 
-A shell, disk, or idle canary fault, or a task SP fault, runs `fault_task` (`src/kernel/nucleus.asm`). A CP/M client that stores through the TPA does not. `fault_task` records the caller's bank for the disk reaper, clears that task's port and chain claims, blocks it, and reschedules. The shell, the disk thread, and idle keep running. The kernel canary, an empty ready set, a blocked TCB on a ready list, nest depth, and a syscall from kernel mode still stop the machine in `nu_fail`.
+A shell, disk, or idle canary fault, or a task SP that has entered common RAM, runs `fault_task` (`src/kernel/nucleus.asm`). A store in the client TPA does not. The seated image also skips the client canary, which is itself a byte in that TPA. `fault_task` records the caller's bank for the disk reaper, clears that task's port and chain claims, blocks it, and reschedules. The shell, the disk thread, and idle keep running. The kernel canary, an empty ready set, a blocked TCB on a ready list, nest depth, and a syscall from kernel mode still stop the machine in `nu_fail`.
 
 ### 3.3 Block and wake
 
@@ -337,12 +337,12 @@ BDOS entry shape matches CPM-IDE 3.0 (and classic BDOS): 6 serial bytes at +0 (`
 
 | BDOS function | Where it runs |
 | --- | --- |
-| 0 warm boot | `cpm_bios_wboot` at `0xFF03`. A TRAP kills the task. Otherwise the CCP restarts. |
+| 0 warm boot | `cpm_bios_wboot` at `0xFF03`. A TRAP kills the task. Otherwise the CCP is copied back from bank 0 and restarted. The seated image restarts the resident CCP and does not copy. |
 | 1, 2, 11 console | `const`, `conin`, `conout` call `syscall` with `FN_CONST`, `FN_CONIN`, `FN_CONOUT`. |
 | 10 line editor | `go_line` calls the CPM-IDE `ed_line` in this bank (`src/cpm/bdos.asm:88–109`). |
 | 13–24 and 33–35 | `disk_go`. The disk thread runs the ROM. |
 | 25, 26, 32 | Stay in this bank: current drive, DMA address, user number (`src/cpm/bdos.asm`). |
-| 27 | `disk_go`. The disk thread paints the allocation bitmap in `fatwin` and copies it to `0xDE00`. |
+| 27 | `disk_go`. The disk thread paints the allocation bitmap in `fatwin`. The bitmap stays with that thread. The seated image copies 512 bytes to `0xDE00` in the client TPA. That store is `docs/handoff/cpm-tpa.md`. |
 | 31 | Stays in this bank. `getdpb` returns `bdos_dpb`. |
 | 28–30, 36–37, 40 | `not_ready`, status `0x00FF`. |
 | 38, 39 | Return the zero status the fbase stored. |
@@ -414,7 +414,7 @@ A zero FCB drive byte means the current drive. `ow_id` writes that letter back i
 
 ### 6.2 On the disk thread
 
-The thread clears the FAT work area and enters the accept loop. It does not mount at boot. `disk_ensure` starts the card, calls `fat_mount`, and counts free clusters into the volume record on the first request. That count is not written to the card. A missing card leaves the volume unmounted, and the next request tries again. Letter clusters come from the shell drive row. Function 27 paints the allocation bitmap in `fatwin` and copies those 512 bytes to `0xDE00` in the client bank. Function 31 does not enter this thread.
+The thread clears the FAT work area and enters the accept loop. It does not mount at boot. `disk_ensure` starts the card, calls `fat_mount`, and counts free clusters into the volume record on the first request. That count is not written to the card. A missing card leaves the volume unmounted, and the next request tries again. Letter clusters come from the shell drive row. A sector lands in `secbuf`. DMA0 copies one 128-byte record out of that buffer. Function 27 paints the allocation bitmap in `fatwin` and keeps it with this thread. Function 31 does not enter this thread. The seated image still copies the bitmap to `0xDE00`.
 
 The loop is `FN_ACCEPT`.
 
