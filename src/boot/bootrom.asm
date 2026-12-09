@@ -167,13 +167,105 @@ burn_enter:
 ram_go:
         ld sp, STACK
         call stub_plant
+        call check_id
+        jr nc, id_fail
         call xm_recv
-        jr nc, burn_fail
+        jr nc, recv_fail
         call check_ram
-        jr nc, burn_fail
+        jr nc, ram_fail
         call program
-        jr nc, burn_fail
+        jr nc, prog_fail
         jp fl_reset
+
+; id_fail. Wrong part. The chip was not erased. Cold-boot the intact image.
+id_fail:
+        ld hl, s_id
+        call puts
+        ld a, (id_m)
+        call put_hex8
+        ld a, (id_d)
+        call put_hex8
+        ld hl, s_id_exp
+        call puts
+        jp fl_reset
+
+; recv_fail. No erase yet. Print the receive reason and cold-boot.
+recv_fail:
+        ld a, (xm_err)
+        cp 2
+        ld hl, s_cancel
+        jr z, rf_print
+        cp 3
+        ld hl, s_crc
+        jr z, rf_print
+        cp 4
+        ld hl, s_long
+        jr z, rf_print
+        ld hl, s_noimg
+rf_print:
+        call puts
+        jp fl_reset
+
+; ram_fail. Header, length, or CRC failed before any erase.
+ram_fail:
+        ld hl, s_imgbad
+        call puts
+        jp fl_reset
+
+; prog_fail. The chip is partly erased. Name the failing address and
+; re-enter the burner so the operator can resend. Never cold-boot it.
+prog_fail:
+        ld a, (fail_reason)
+        cp 1
+        ld hl, s_erase
+        jr z, pf_print
+        cp 2
+        ld hl, s_prog
+        jr z, pf_print
+        ld hl, s_bounds
+pf_print:
+        call puts
+        call put_fail
+        ld hl, s_resend
+        call puts
+        jp 0x0003
+
+; puts. Polled ASCI0 string at HL. Call. Burner. Return at NUL.
+puts:
+        ld a, (hl)
+        or a
+        ret z
+        push hl
+        call putc
+        pop hl
+        inc hl
+        jr puts
+
+put_hex8:
+        push af
+        rrca
+        rrca
+        rrca
+        rrca
+        call put_nib
+        pop af
+put_nib:
+        and 0x0F
+        add a, '0'
+        cp '9'+1
+        jp c, putc
+        add a, 'A'-'0'-10
+        jp putc
+
+; put_fail. Five hex digits of the physical failure address.
+put_fail:
+        ld a, (fail_addr+2)
+        and 0x0F
+        call put_nib
+        ld a, (fail_addr+1)
+        call put_hex8
+        ld a, (fail_addr)
+        jp put_hex8
 
 ; burn_fail. Port 1 marks the stop for the host model. The halt is not fetched.
 burn_fail:
@@ -205,6 +297,39 @@ stub_plant:
         ld de, 0xF000
         ld bc, sst_end - sst_op
         ldir
+        ret
+
+; check_id. Read the SST id at physical 0 and 1. C when 0xBFB7.
+; Only the read-id command and 0xF0 are issued; no erase or program.
+; The part is back in read mode on either return. Call after stub_plant.
+check_id:
+        call fl_slow
+        ld a, 0x90
+        call unlock
+        ld b, 0
+        ld hl, 0
+        ld c, 0
+        call 0xF000
+        ld (id_m), a
+        ld b, 0
+        ld hl, 1
+        ld c, 0
+        call 0xF000
+        ld (id_d), a
+        ld a, 0xF0
+        call cmd_5555
+        call fl_fast
+        ld a, (id_m)
+        cp 0xBF
+        jr nz, ci_no
+        ld a, (id_d)
+        cp 0xB7
+        jr nz, ci_no
+        scf
+        ret
+
+ci_no:
+        or a
         ret
 
 ; check_flash. Header at physical 0x1000. BBR is 0.
@@ -281,6 +406,16 @@ chk_go:
         ld (LEFT), hl
         ld a, (0x1009)
         ld (LEFT+2), a
+; F3. The image starts at physical 0x81000. The burner's CHUNK and
+; scratch sit at 0xFFB00 and 0xFFC00, so a length at or above 0x7EB00
+; would overwrite them. Refuse it before any erase.
+        ld hl, (LEFT)
+        ld de, 0xEB00
+        or a
+        sbc hl, de
+        ld a, (LEFT+2)
+        sbc a, 0x07
+        jp nc, chk_no
         xor a
         ld (IDX), a
         ld (IDX+1), a
@@ -500,6 +635,8 @@ dma_wait:
 
 ; xm_recv. XMODEM-128 CRC into physical RAM at 0x81000. Carry on EOT.
 xm_recv:
+        xor a
+        ld (xm_err), a
         ld a, 0x81
         ld (dst_pg), a
         xor a
@@ -526,8 +663,14 @@ xm_c:
 
 xm_ctmo:
         djnz xm_c
+        ld a, 1
+        ld (xm_err), a
+        or a
+        ret
 
 xm_can:
+        ld a, 2
+        ld (xm_err), a
         or a
         ret
 
@@ -543,7 +686,7 @@ xm_soh:
         or a
         jr nz, xm_ack
         call xm_store
-        jr nc, xm_can
+        jr nc, xm_long
         ld a, (expect)
         inc a
         ld (expect), a
@@ -561,6 +704,14 @@ xm_nak:
         ld hl, nak_left
         dec (hl)
         jr nz, xm_c
+        ld a, 3
+        ld (xm_err), a
+        or a
+        ret
+
+xm_long:
+        ld a, 4
+        ld (xm_err), a
         or a
         ret
 
@@ -757,22 +908,40 @@ pr_sec:
         call idx_done
         jr c, pr_ok
         call page_off
-        jr nc, pr_bad
+        jr c, pr_sok
+        ld a, 3
+        ld (fail_reason), a
+        jr pr_bad
+
+pr_sok:
         ld (cur_page), a
         call erase_page
-        jr nc, pr_bad
+        jr c, pr_byte
+        ld a, 1
+        ld (fail_reason), a
+        jr pr_bad
 
 pr_byte:
         call idx_done
         jr c, pr_ok
         call page_off
-        jr nc, pr_bad
+        jr c, pr_bok
+        ld a, 3
+        ld (fail_reason), a
+        jr pr_bad
+
+pr_bok:
         ld hl, cur_page
         cp (hl)
         jr nz, pr_sec
         call src_byte
         call prog_byte
-        jr nc, pr_bad
+        jr c, pr_next
+        ld a, 2
+        ld (fail_reason), a
+        jr pr_bad
+
+pr_next:
         call idx_prog
         jr pr_byte
 
@@ -781,7 +950,15 @@ pr_ok:
         scf
         ret
 
+; pr_bad. Read mode, then record the physical address of prog_i.
 pr_bad:
+        ld hl, (prog_i)
+        ld de, 0x1000
+        add hl, de
+        ld (fail_addr), hl
+        ld a, (prog_i+2)
+        adc a, 0
+        ld (fail_addr+2), a
         ld a, 0xF0
         call cmd_5555
         call fl_fast
@@ -1048,6 +1225,18 @@ fl_fast:
         out0 (DCNTL), a
         ret
 
+s_noimg:  defm "flash: no image", 13, 10, 0
+s_cancel: defm "flash: transfer cancelled", 13, 10, 0
+s_crc:    defm "flash: image crc", 13, 10, 0
+s_long:   defm "flash: image length", 13, 10, 0
+s_imgbad: defm "flash: image check failed", 13, 10, 0
+s_id:     defm "flash: id ", 0
+s_id_exp: defm ", expected BFB7", 13, 10, 0
+s_erase:  defm "flash: erase at 0x", 0
+s_prog:   defm "flash: program at 0x", 0
+s_bounds: defm "flash: bounds at 0x", 0
+s_resend: defm "resend or reset", 13, 10, 0
+
 dst_pg:
         defb 0
 
@@ -1068,6 +1257,21 @@ prog_i:
 
 cur_page:
         defb 0
+
+id_m:
+        defb 0
+
+id_d:
+        defb 0
+
+xm_err:
+        defb 0
+
+fail_reason:
+        defb 0
+
+fail_addr:
+        defb 0, 0, 0
 
 save_buf:
         defs SAVE_MAX
