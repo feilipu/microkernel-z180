@@ -3240,7 +3240,12 @@ s_flno:    defm "program aborted", 10, 0
         jr nc, yf_zadr
         call yf_hex
         ret nc
-        jr yf_vol
+        call skip_sp
+        ld a, (hl)
+        or a
+        jr z, yf_vol
+        ld hl, s_fltok
+        jp put_str
 
 yf_zadr:
         ld hl, fl_addr
@@ -3251,7 +3256,11 @@ yf_vol:
         call file_open
         jp nc, cpm_miss
         call yf_zleft
-        jp z, yf_count
+        jr nz, yf_nonempty
+        ld hl, s_flempty
+        jp put_str
+
+yf_nonempty:
         call yf_fit
         ret nc
         call fl_hold
@@ -3279,15 +3288,24 @@ yf_vol:
         jr z, yf_s0
         ld hl, s_flkeep
         call put_str
-        jr yf_ask
+        jr yf_after
 
 yf_s0:
         call yf_zleft
-        jp z, yf_count
+        jr nz, yf_after
+        ld hl, s_flsame
+        jp put_str
+
+yf_after:
+        call yf_zleft
+        jr nz, yf_ask
+        ld hl, s_flnone
+        jp put_str
 
 yf_ask:
-        call yf_zleft
-        jp z, yf_count
+        call yf_bigchk
+        ret nc
+        call yf_partial
         ld hl, s_flask
         call put_str
         call getline
@@ -3301,71 +3319,60 @@ yf_ask:
 
 ; Stage the file, then program from common RAM. fl_commit does not return.
 ; The shell copy of this loop used to sit in a sector fl_erase can blank.
-; The product path programs each pulled chunk and then resets.
 yf_go:
         ld a, LED_FAST
         call led_enter
-        IF PRODUCT
-        call fl_run
-        ret nc
-        ld hl, s_flprog
-        call put_str
-        ld de, fl_wrote
-        call put_u32
-        ld hl, s_bytes
-        call put_str
-        jp fl_boot
-        ELSE
+        ld a, (bank_run)
+        cp 7
+        jr z, yf_b7
+        ld a, (bank_lock+7)
+        or a
+        jr z, yf_stage
+yf_b7:
+        ld hl, s_flb7
+        jp put_str
+yf_stage:
         call fl_stage
         ret nc
         jp fl_commit
-        ENDIF
 
-        IF PRODUCT
-; fl_run. Erase each 4 KB sector, pull 512-byte chunks, program them.
-; Call. File open, fl_addr at the first byte, shell bank. Return. Carry
-; set when every chunk verified. NC prints the reason.
-fl_run:
-        call yf_zleft
-        jr z, fr_ok
-        ld a, (fl_addr)
+; C when the staged bytes fit the 64 KB bank. NC prints the refusal.
+yf_bigchk:
+        ld a, (fl_left+3)
         or a
-        jr nz, fr_pull
-        ld a, (fl_addr+1)
-        and 0x0F
-        jr nz, fr_pull
-        call fl_erase_sec
-        jr nc, fr_rng
-fr_pull:
-        call file_pull
-        jr nc, fr_disk
-        ld hl, secbuf
-        call fl_prog_buf
-        jr nc, fr_vf
-        jr fl_run
-
-fr_ok:
+        jr nz, yf_big
+        ld a, (fl_left+2)
+        cp 2
+        jr nc, yf_big
+        cp 1
+        jr nz, yf_big_ok
+        ld a, (fl_left)
+        or a
+        jr nz, yf_big
+        ld a, (fl_left+1)
+        or a
+        jr nz, yf_big
+yf_big_ok:
         scf
         ret
-
-fr_disk:
-        ld hl, s_nodisk
+yf_big:
+        ld hl, s_flbig
         call put_str
         or a
         ret
 
-fr_rng:
-        ld hl, s_flrng
-        call put_str
+; Warn when the file does not fill its last 4096-byte sector. The
+; existing yes gate acknowledges it. The erase unit does not change.
+yf_partial:
+        ld a, (fl_left)
         or a
-        ret
-
-fr_vf:
-        ld hl, s_flvf
-        call put_str
-        or a
-        ret
-        ENDIF
+        jr nz, yf_part
+        ld a, (fl_left+1)
+        and 0x0F
+        ret z
+yf_part:
+        ld hl, s_flpart
+        jp put_str
 
         IF !PRODUCT
 ; Copy the open file to SRAM at physical 0x80000. At most 65536 bytes.
@@ -3428,7 +3435,7 @@ fs_disk:
         ret
 
 fs_big:
-        ld hl, s_flrng
+        ld hl, s_flbig
         call put_str
         or a
         ret
@@ -3496,38 +3503,30 @@ yf_fit:
         dec hl
         dec hl
         dec hl
-        jr c, yf_rng
+        jr c, yf_end
         ld a, (work+3)
         or a
-        jr nz, yf_rng
+        jr nz, yf_end
         ld a, (work+2)
         cp 0x08
         jr c, yf_yes
-        jr nz, yf_rng
+        jr nz, yf_end
         ld a, (work)
         or a
-        jr nz, yf_rng
+        jr nz, yf_end
         ld a, (work+1)
         or a
-        jr nz, yf_rng
+        jr nz, yf_end
 
 yf_yes:
         scf
         ret
 
-yf_rng:
-        ld hl, s_flrng
+yf_end:
+        ld hl, s_flend
         call put_str
         or a
         ret
-
-yf_count:
-        ld hl, s_flprog
-        call put_str
-        ld de, fl_wrote
-        call put_u32
-        ld hl, s_bytes
-        jp put_str
 
 yf_idno:
         ld hl, s_flid
@@ -3572,7 +3571,7 @@ yh_l:
         inc b
         ld a, b
         cp 6
-        jp nc, yf_rng
+        jp nc, yh_arg
         ld a, d
         push hl
         ld hl, fl_addr
@@ -3598,15 +3597,21 @@ yh_done:
         jr nz, yh_al
         ld a, (fl_addr+3)
         or a
-        jp nz, yf_rng
+        jp nz, yh_big
         ld a, (fl_addr+2)
         cp 0x08
-        jp nc, yf_rng
+        jp nc, yh_big
         scf
         ret
 
 yh_arg:
-        ld hl, s_need
+        ld hl, s_flarg
+        call put_str
+        or a
+        ret
+
+yh_big:
+        ld hl, s_flrange
         call put_str
         or a
         ret
@@ -3708,12 +3713,18 @@ s_fluse:  defm "flash name [hhhhh]", 10, 0
 s_flask:  defm "Retype yes to program the chip.", 10, 0
 s_flno:   defm "program aborted", 10, 0
 s_flkeep: defm "sector 0 kept", 10, 0
-s_flid:   defm "flash id ", 0
-s_flal:   defm "flash align", 10, 0
-s_flrng:  defm "flash range", 10, 0
-s_flprog: defm "Programmed ", 0
-s_flto:   defm "flash timeout ", 0
-s_flvf:   defm "verify failed ", 0
+s_flsame: defm "flash: sector 0 matches; nothing to program", 10, 0
+s_flnone: defm "flash: nothing to program", 10, 0
+s_flempty: defm "flash: file is empty", 10, 0
+s_flpart: defm "flash: last sector is partial; tail becomes 0xFF", 10, 0
+s_flbig:  defm "flash: more than 64 KB to stage", 10, 0
+s_flb7:   defm "flash: bank 7 holds a client; rmb 7 first", 10, 0
+s_fltok:  defm "flash: unexpected argument", 10, 0
+s_flid:   defm "flash: expected id BFB7, got ", 0
+s_flarg:  defm "flash: offset needs 1-5 hex digits", 10, 0
+s_flal:   defm "flash: offset must be a multiple of 4096", 10, 0
+s_flrange: defm "flash: offset must be below 0x80000", 10, 0
+s_flend:  defm "flash: file ends past 0x80000", 10, 0
         ENDIF
 
 ; do_xget. Receive one file by XMODEM-128 CRC-16.
