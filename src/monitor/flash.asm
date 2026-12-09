@@ -428,15 +428,17 @@ fc_to:
         ld hl, s_fcto
 fc_msg:
         call fc_str
-        ld a, (fl_addr+2)
+        ld a, (fl_keep+2)
         call fc_hex8
-        ld a, (fl_addr+1)
+        ld a, (fl_keep+1)
         call fc_hex8
-        ld a, (fl_addr)
+        ld a, (fl_keep)
         call fc_hex8
         ld a, 10
         call fc_putc
-        jp fl_reset
+fc_halt:
+        di
+        halt
 
 fc_noram:
         ld hl, s_fcram
@@ -676,8 +678,8 @@ fc_ds:
 s_fcpr: defm "Programmed ", 0
 s_fcby: defm " bytes", 0
 s_fc64: defm "65536", 0
-s_fcto: defm "flash timeout ", 0
-s_fcvf: defm "verify failed ", 0
+s_fcto: defm "flash: timeout ", 0
+s_fcvf: defm "flash: verify ", 0
 s_fcram: defm "flash not in ram", 10, 0
 
 fl_addr:        defs 4
