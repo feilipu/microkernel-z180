@@ -25,7 +25,7 @@ These pages describe the preemptive kernel. The shell is `BBR` `0xF0`, physical 
 
 ## Bench notes
 
-The operating image is `build/images/plan/socket.bin`. `flash` writes that payload from offset `0x1000`. Sector 0 stays in the chip. The send order is the Product flash section of `architecture/monitor.md`. Start the sender before the command. Do not use `lsx`.
+The operating image is `build/images/plan/socket.bin`. `flash` writes that payload from offset `0x1000`. Sector 0 stays in the chip. The send order is the Product flash section of `architecture/monitor.md`. Start the sender before the command, then type `yes` at the retype. Do not use `lsx`.
 
 - `bench/bench-inventory.md` — the clock gate before a socket erase.
 - `handoff/README.md` — what to pull for a socket session.

@@ -38,7 +38,7 @@ The prompt is `>`.
 - `mkcpm name` makes the drive tree `name/A` through `name/P`.
 - `format yes` writes one MBR FAT32 partition.
 - `xget name` receives one file into the working directory by XMODEM-128 CRC.
-- `flash` jumps to the ROM burner at `0x0003`. It takes no filename. Start the sender before the command. Do not use `lsx`. The send order is the Product flash section of `docs/architecture/monitor.md`.
+- `flash` jumps to the ROM burner at `0x0003`. It takes no filename. Start the sender before the command, then type `yes` at the retype. Do not use `lsx`. The send order is the Product flash section of `docs/architecture/monitor.md`.
 
 The shell prints `Bank N` before CP/M starts. A second start of a client that is still running prints `busy`.
 

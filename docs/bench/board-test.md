@@ -8,9 +8,11 @@ The chip is seated in the SC131. It was programmed in place on 9 December 2026. 
 
 The log below starts from the earlier seated file, CRC `0x8624`. Sector 0 stays in the chip on an in-situ program. The burner payload is the socket file from offset `0x1000` for `0x1FF7E` bytes. That is 130942 bytes, 1023 XMODEM-128 CRC blocks, and two `0x1A` pad bytes.
 
+The flash robustness build is `build/images/plan/socket.bin`, length `0x1FF7E`, CRC `0xBB15`, sha256 `b620e5822a1d89a81ec274c8e561f7c5958c8a4ab67968f6d06095f850c4b074`. It has not been seated yet. Use the procedure below; the retype step and the pre/post-erase recovery text are new.
+
 ## Steps
 
-1. `flash`. The send order is the Product flash section of `docs/architecture/monitor.md`. Start the sender on this session so it is already reading. Then send `flash` and a return. Do not use `lsx`. The burner must ACK the final EOT, program the span from chip `0x1000`, and cold-boot. The next text is the yash banner and a `>` prompt. A banner with no file sent is not this step.
+1. `flash`. The send order is the Product flash section of `docs/architecture/monitor.md`. Start the sender on this session so it is already reading. Then send `flash` and a return, and type `yes` at `Retype yes to program the chip.` Do not add a filename; `flash NAME` is refused. Do not use `lsx`. The burner must ACK the final EOT, program the span from chip `0x1000`, and cold-boot. The next text is the yash banner and a `>` prompt. A banner with no file sent is not this step. A wrong part or a receive failure before the first erase prints a named line and cold-boots the intact image; restart the sender and resend. A program or erase failure prints `flash: erase at 0xNNNNN` or `flash: program at 0xNNNNN` and `resend or reset`, then waits for a resend. Do not reset a partly erased chip into the image.
 2. `format yes`. Cold-format the CSI/O SD card as MBR FAT32. The card is erased by this step.
 3. Load files with `xget`. Exercise `pwd`, `ls`, `cd`, `cp`, `mv`, and `rm` on a small file, a large file, and the critical sizes.
 4. `mkcpm` and `cpm`. Create a drive tree and start a bank.

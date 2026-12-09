@@ -41,11 +41,15 @@ The microkernel switch lives in common RAM. The shell bank holds the shell, the 
 
 Link addresses are symbols in `build/images/product/system.map`. `cpm` starts the CCP in the asked bank. The product BDOS base is `0xE900`. The standard entry is `0xE906`. `CALL 5` jumps there. The stub ends at `0xF000`. `xget` is in the shell client. The host check does not call it.
 
-`flash` jumps to `0x0003` in the boot ROM. Cold boot does not enter that address. The product disk thread mounts the card on the first request.
+`flash` checks its argument and console, asks for a retype, then jumps to `0x0003` in the boot ROM. Cold boot does not enter that address. The product disk thread mounts the card on the first request.
 
 ## Product flash
 
-`flash` takes no filename. It jumps to ROM `0x0003`. The burner copies sector 0 into SRAM at physical `0x80000`. It receives one XMODEM-128 CRC image into physical RAM at `0x81000`. A good image is programmed from chip `0x1000`. Sector 0 is not erased. An address at or above `0x80000` is refused. A finished program cold-boots through `fl_reset`. A failure writes `0xE5` to I/O port 1 and halts. Press the reset button. Do not pulse DTR.
+`flash` takes no filename. A token after `flash` prints `flash takes no argument` and returns. The shell must own ASCI0; if it is on ASCI1 or has no port it prints `flash needs ASCI0; Ctrl-[ to return the shell` and returns. The bare command prints `Retype yes to program the chip.` and reads one line. Any answer other than `yes` prints `program aborted` and returns. Only then does it jump to ROM `0x0003`.
+
+The burner copies sector 0 into SRAM at physical `0x80000`. It reads the SST id before it receives the image. A part that is not `0xBFB7` prints `flash: id XXXX, expected BFB7` and cold-boots the intact image without an erase. A good image is received into physical RAM at `0x81000` by XMODEM-128 CRC and programmed from chip `0x1000`. Sector 0 is not erased. An address at or above `0x80000` is refused. The image length must be below `0x7EB00`: the burner's 128-byte chunk and scratch sit at `0xFFB00` and `0xFFC00`, and a longer image would overwrite them. The same header check runs at cold boot. A longer header prints `flash: image check failed` and cold-boots without an erase. A finished program cold-boots through `fl_reset`.
+
+A failure before the first erase prints a named line and cold-boots the intact image: `flash: no image`, `flash: transfer cancelled`, `flash: image crc`, `flash: image length`, or `flash: image check failed`. A failure after the first erase prints `flash: erase at 0xNNNNN` or `flash: program at 0xNNNNN`, then `resend or reset`, and re-enters the burner at address `0x0003`. It does not boot the partly erased image; restart the sender and resend. A cold boot of an invalid image still writes `0xE5` to I/O port 1 and halts. Press the reset button for that case. Do not pulse DTR.
 
 The file is `build/images/plan/socket.bin`. The payload starts at offset `0x1000`. The length is the 24-bit value at offset `0x1007`. Pad the payload with `0x1A` until the length is a multiple of 128. Length `0x1FF7E` needs two pad bytes. That is 1023 blocks. The burner stops at the header length. The pad bytes are not stored past that length.
 
@@ -60,8 +64,9 @@ Use the existing `rc-screen` session. Do not open the USB serial node. Do not st
 3. Start the sender so it is already reading.
 4. Attach it with `screen -X exec !!.` on that session.
 5. Wait until the sender log says it is reading.
-6. Send `flash` and a return.
-7. Do not type until the banner returns.
+6. Send `flash` and a return. Do not add a filename; `flash NAME` is refused.
+7. When `Retype yes to program the chip.` appears, type `yes` and a return. Any other line aborts and leaves the chip alone. The shell must own ASCI0; if it does not, the command prints the port refusal and returns.
+8. Do not type until the banner returns.
 
 `lsx` is the wrong sender. `rc-screen --send` waits one second. The eight `C` bytes end before it reads. `--delay-startup 0` writes an error onto the board. A `flash` line sent while `lsx` owns the window does not reach the board.
 
@@ -108,7 +113,7 @@ Ctrl-[ and Ctrl-] move the port that received the key across the shell and the s
 
 ## Product commands
 
-The product dispatch is `rmb`, `rm`, `cp`, `mv`, `disk`, `cd`, `pwd`, `ls`, `cpm`, `format`, `mkcpm`, `flash`, `xget`, `banks`, `halt`, and `help`. There is no `md` and no `con`. `flash` takes no filename and jumps to ROM `0x0003`. Ctrl-[ and Ctrl-] move the port that received the key. `cpm` starts the client and returns to this prompt. `cpm n` on a bank that has never mounted starts the client and does not print `no drives`. A cold mount with no `A` still prints `A: not mounted`.
+The product dispatch is `rmb`, `rm`, `cp`, `mv`, `disk`, `cd`, `pwd`, `ls`, `cpm`, `format`, `mkcpm`, `flash`, `xget`, `banks`, `halt`, and `help`. There is no `md` and no `con`. `flash` takes no filename, asks for a retype, and jumps to ROM `0x0003`. Ctrl-[ and Ctrl-] move the port that received the key. `cpm` starts the client and returns to this prompt. `cpm n` on a bank that has never mounted starts the client and does not print `no drives`. A cold mount with no `A` still prints `A: not mounted`.
 
 ## Yash commands
 
@@ -426,8 +431,15 @@ The file must end at or before address `0x80000`.
 No offset starts at address 0.
 
 The part id must be `0xBFB7`.
-A different id prints `flash id` and the four id digits.
+A different id prints `flash: expected id BFB7, got XXXX`.
 The command then writes nothing.
+
+The parser names each refusal.
+A bad digit, or more than five digits, prints `flash: offset needs 1-5 hex digits`.
+An unaligned offset prints `flash: offset must be a multiple of 4096`.
+An offset at or above `0x80000` prints `flash: offset must be below 0x80000`.
+A file that ends past `0x80000` prints `flash: file ends past 0x80000`.
+A token after the offset prints `flash: unexpected argument`.
 
 The program routine runs from common RAM.
 Interrupts stay off for one command.
@@ -445,7 +457,8 @@ A byte program uses action `0xA0` and then the data byte.
 The id command uses action `0x90`.
 The byte `0xF0` returns the part to read mode.
 The poll reads until two consecutive pairs match.
-A long poll writes `0xF0` and prints `flash timeout` plus the address.
+A long poll writes `0xF0` and prints `flash: timeout ` plus the failing address from `fl_keep`.
+A verify failure prints `flash: verify ` plus that address. The address is the sector for an erase timeout and the byte for a program failure, not `0x5555`.
 
 The command does not erase the whole chip.
 The command does not erase the first 4096 bytes.
@@ -455,6 +468,13 @@ A sector that already matches stays as it is.
 The command erases a sector that differs, then programs it.
 The operator retypes `yes` before the first erase.
 Any other answer prints `program aborted`.
+
+Before the prompt, a file that does not fill its last 4096-byte sector prints `flash: last sector is partial; tail becomes 0xFF`. The erase unit stays 4096 bytes, so the bytes after the file in that sector read `0xFF`.
+A file with more than 65536 bytes left to stage prints `flash: more than 64 KB to stage` before the prompt.
+A zero-length file prints `flash: file is empty`.
+When an offset-0 file matches sector 0 and has no bytes left, it prints `flash: sector 0 matches; nothing to program`. A differing sector 0 with no bytes left prints `sector 0 kept`, then `flash: nothing to program`.
+The staging bank is bank 7 (`BBR` `0x80`). When bank 7 is running or locked, the command prints `flash: bank 7 holds a client; rmb 7 first` and stages nothing.
+A failed program prints `flash: timeout ` or `flash: verify ` and the failing address from `fl_keep`, then halts with the message on the screen. It does not reset into a partly erased image; reset the board or restore the chip with the socket programmer.
 
 `flash` compares the file with the chip in sectors of 4096 bytes.
 The command adds nothing for a sector that matches.
@@ -512,28 +532,25 @@ The disk thread does not mount the card.
 This image has no `xget` command and no `flash` command.
 `cpm` does not load CP/M into banks 1 to 7.
 
-That seated image linked the product streamer at `0xFB00`.
-Its `common_code_end` was `0xFA4F`.
-The current tail is the symbol in `build/images/product/system.map`.
-The streamer ends at `0xFD9E`.
-447 bytes remain under the canary at `0xFF5D`.
-The product command erases each 4 KB sector and programs it from 512-byte reads of the file.
-Those reads use the disk buffer.
-The running shell bank is not a copy of the file.
+The product command does not erase sectors itself.
+It jumps to the ROM burner at `0x0003`.
+The burner copies sector 0 to SRAM, reads the part id, receives the payload by XMODEM at `0x81000`, and programs from chip `0x1000` in 4 KB sectors.
+The disk is not read during the burn.
 Sector 0 is never erased.
-A finished program waits until both transmit rings are empty, then resets through address 0.
+A finished program cold-boots through address 0.
+The 512-byte disk-read streamer is not linked.
 
 ![Sectors in the 64 KB shell file](../diagrams/flash-sectors.svg)
 
 The standalone shell copies at most 65536 bytes into bank 7 SRAM before the first erase.
-That copy overwrites bank 7 guest memory.
-A longer file prints `flash range` and erases nothing.
-The standalone command then resets through address 0.
+That copy overwrites bank 7 guest memory, so a running or locked bank 7 is refused.
+A longer file prints `flash: more than 64 KB to stage` and erases nothing.
+A successful command resets through address 0.
 
-A failed program can leave a sector above `0x1000` erased.
-The first 4096 bytes stay in place.
-Code above that sector can fail after reset.
-Restore that chip with the socket programmer.
+A failed program halts with `flash: timeout ` or `flash: verify ` and the address on the screen.
+The first 4096 bytes stay in place, but a sector above `0x1000` can be partly erased.
+The command does not reset into that image.
+Reset the board or restore the chip with the socket programmer.
 
 The reset stub stays in the first 4096 bytes.
 `shell_main` stays at address `0x1000`.
@@ -597,7 +614,7 @@ The SC130 and the SC126 use this flash and RAM map. The IDE driver is not in thi
 
 ## Host check
 
-This is the contract of `make monitor-check`. It is not a record of one run.
+This is the contract of `make monitor-check`. `make flash-check` is the separate standalone flash contract. Neither is a record of one run.
 
 `tests/shell/monitor/check.sh` assembles the image, runs it under `z88dk-ticks` to `mon_done`, and checks the transcript and the card dump. The scripted card carries a protective MBR, so `format yes` runs the gate four times: an empty retype aborts, a mistyped retype aborts, a retyped `yes` formats, and the next plain run finds that MBR and formats without asking. The model dumps the card at the last refusal; that dump must still show the protective MBR at LBA 0, the `EFI PART` header at LBA 1, and none of the format's boot or FAT sectors written. The card then receives `HELLO.COM`, receives `SPIN.COM`, replaces `HELLO.COM`, and receives `RET.COM` (`C9`, return). `mkcpm SYS` builds the drive tree. The shell enters `SYS`, `P`, the parent, and `A`, and `pwd` prints those paths. It receives `MD5.COM` in `A`. `ls` prints `----A 128  MD5.COM`. `cd ../..` returns to `/`. `cd /SYS/B` enters `B`. `cd ../a` returns to `A`. From `/SYS`, `cpm . 1` prints `warm bank 1` after that bank already has drives.
 
@@ -649,6 +666,9 @@ That `ls` runs after `disk` and before `format yes`, so the mount is the GPT vol
 
 Do not pass `-b lua`. Do not pass `-w`. `-w` makes ticks exit 1 after a run that reached `-end`. The checker wants exit 0 and no `counter limit` line.
 
-The script does not run `flash`.
-An id read writes the unlock addresses.
-Ticks keeps the image in RAM, so those writes would change the shell.
+`tests/shell/monitor/check.sh` does not run `flash`.
+`make flash-check` runs `tests/shell/flash/check.sh`, which adds an SST39SF040 model to the same shell image.
+That proof programs a 128-byte file at `0x10000` and checks the partial-sector warning, the retype, the programmed bytes, and the `0xFF` tail.
+It injects a program fault and checks the named failure and halt.
+It also checks the parser refusals, the 64 KB refusal, the bank-7 refusal, the sector-0 match, and the empty file.
+An id read and the unlock writes stay in the model's flash table.

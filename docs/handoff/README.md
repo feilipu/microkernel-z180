@@ -1,6 +1,6 @@
 # Socket session
 
-The seated image is `build/images/plan/socket.bin`. The shell command `flash` programs that image from offset `0x1000`. Sector 0 stays in the chip. Do not use an external programmer while the chip is seated. The send order is the Product flash section of `docs/architecture/monitor.md`. Start the sender before the command. Do not use `lsx`. The seated steps are `docs/bench/board-test.md`.
+The seated image is `build/images/plan/socket.bin`. The shell command `flash` programs that image from offset `0x1000`. Sector 0 stays in the chip. Do not use an external programmer while the chip is seated. The send order is the Product flash section of `docs/architecture/monitor.md`. Start the sender before the command, then type `yes` at the retype. Do not use `lsx`. The seated steps are `docs/bench/board-test.md`.
 
 The clock gate still applies before any socket erase. The oscillator can is 18.432 MHz. PHI is 36.864 MHz. The sheet is `docs/bench/bench-inventory.md`.
 
@@ -13,9 +13,10 @@ From the repository root:
 ```
 make -C src/kernel plan
 make monitor-check
+make flash-check
 ```
 
-`make -C src/kernel plan` writes `build/images/plan/socket.bin`. That file is 524288 bytes. `flash` sends the bytes from offset `0x1000`. Start the sender first. The order is the Product flash section of `docs/architecture/monitor.md`. `make monitor-check` runs `tests/shell/monitor/check.sh`. The contract is the Host check section of `docs/architecture/monitor.md`. `make check` does not program a device.
+`make -C src/kernel plan` writes `build/images/plan/socket.bin`. That file is 524288 bytes. `flash` sends the bytes from offset `0x1000`. Start the sender first, then type `yes` at the retype. The order is the Product flash section of `docs/architecture/monitor.md`. `make monitor-check` runs `tests/shell/monitor/check.sh`. `make flash-check` runs the standalone flash proof in `tests/shell/flash/check.sh`. The contracts are the Host check section of `docs/architecture/monitor.md`. `make check` does not program a device.
 
 ## What to pull
 
