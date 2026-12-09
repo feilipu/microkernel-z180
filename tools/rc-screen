@@ -462,6 +462,21 @@ class Nlcr:
 nlcr = Nlcr()
 print("nlcr bare LF -> CR LF; XMODEM CRC packets pass through", flush=True)
 
+def keep_flow_off(path):
+    # Apple screen copies the outer tty and turns IXON back on.
+    # A file byte 0x13 then stops every later host-to-board write.
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+    except OSError:
+        return
+    try:
+        attr = termios.tcgetattr(fd)
+        if attr[0] & (termios.IXON | termios.IXOFF):
+            attr[0] &= ~(termios.IXON | termios.IXOFF)
+            termios.tcsetattr(fd, termios.TCSANOW, attr)
+    finally:
+        os.close(fd)
+
 stop = False
 def on_stop(signum, frame):
     global stop
@@ -486,6 +501,7 @@ def write_all(fd, data):
 
 try:
     while not stop:
+        keep_flow_off(slave_name)
         try:
             ready, _, _ = select.select([sfd, master], [], [], 0.5)
         except (OSError, ValueError):
@@ -499,6 +515,7 @@ try:
                     die(f"serial gone: {e}")
                 data = b""
             if data:
+                keep_flow_off(slave_name)
                 try:
                     write_all(master, nlcr.feed(data))
                 except OSError as e:
