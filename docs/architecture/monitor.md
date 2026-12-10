@@ -35,7 +35,7 @@ The part name for minipro 0.7.4 is `SST39SF040`. `SST39SF040@DIP32` is not in th
 
 The product map is in `docs/architecture/targets.md` and in `src/kernel/z180.inc`. The kernel has no RAM bank. The shell uses `BBR` `0xF0`. Seven CP/M clients use `BBR` `0x80` through `0xE0`. Bank 7 is `BBR` `0xE0`.
 
-The product shell does not write `BBR` from the command loop. `md`, Ctrl-\, and the guest disk gate stay in the standalone shell. `cpm` starts a client and returns to the prompt. `rmb` clears one. `Ctrl-[` (`0x1B`) and `Ctrl-]` (`0x1D`) move the port that received the key across the shell and the started clients. The key is not delivered. The shell may be left with no port. A step back onto the shell prints `Returned`. There is no `con` command. A bank copy goes through `dma_span`. An address at or above `0xF000` is common. A zero length copies nothing.
+The product shell does not write `BBR` from the command loop. `md` and the guest disk gate stay in the standalone shell. `cpm` starts a client and returns to the prompt. `rmb` clears one. The shell steps the port with `Ctrl-[` (`0x1B`) and `Ctrl-]` (`0x1D`). A client receives those two bytes as application data; `ESC` reaches a CP/M program. From a client, `Ctrl-\` (`0x1C`) is the step prefix: `Ctrl-\ Ctrl-[` steps down and `Ctrl-\ Ctrl-]` steps up. A lone prefix is consumed and the next byte is delivered. The shell may be left with no port. A step back onto the shell prints `Returned`. There is no `con` command. A bank copy goes through `dma_span`. An address at or above `0xF000` is common. A zero length copies nothing.
 
 The microkernel switch lives in common RAM. The shell bank holds the shell, the disk task, idle, and `nu_decision`. The ASCI rings are in common RAM at `0xFB80`–`0xFE7F`. Boot copies the ROM window into the shell bank. A TRAP in the shell kills that task. `JP 0` in the shell restarts the command loop.
 
@@ -100,19 +100,19 @@ Sector 0 is the boot ROM. The plan payload at physical `0x1000` copies the kerne
 
 `cpm` copies the CCP and the BDOS stub from the flash window at `BBR` 0, starting at the CCP head, for the span up to `0xF000`. It then plants page zero in the asked bank. `JP` at `0x0000` is BIOS WBOOT `0xFF03`. `JP` at `0x0005` lands on `0xE906`. Address `0x0066` stays inside the FCB. NMI is not handled. The TPA runs from `0x0100` up to the BDOS entry at `0xE906`. The CCP occupies the top of that area. A program may store there. The kernel keeps no stack and no storage in it. The create copy does not fill the TPA below the CCP. A return from the program, BDOS function 0, and a warm boot copy the CCP back from bank 0.
 
-The shell prints `Bank N` and returns to the prompt. The client runs while the shell waits for the next command. A client with no serial port stays scheduled. Up to 16 bytes of its console output are kept until a port arrives; further output overflows and is dropped while the client keeps running. Console input yields until a port is bound, then waits for a byte. `banks` names that client warm and prints the directory `cpm` mounted, in the same form as the yash row (`1 warm /SYS`). A stopped or running row names that directory too. A cold row does not. The shell row is the port digit, a space, and `shell`. While the shell holds ASCI0 that row is `0 shell`. `cpm n` on a client that is still held gives this port to that bank. The shell then waits with no port. A refused bind prints `busy`.
+The shell prints `Bank N` and returns to the prompt. The client runs while the shell waits for the next command. A client with no serial port stays scheduled. Its console output is held in the shared pool: 128 bytes for one detached task, or 128 each for two; a third is dropped while the task keeps running. Console input yields until a port is bound, then waits for a byte. `banks` names that client warm and prints the directory `cpm` mounted, in the same form as the yash row (`1 warm /SYS`). A stopped or running row names that directory too. A cold row does not. The shell row is the port digit, a space, and `shell`. While the shell holds ASCI0 that row is `0 shell`. `cpm n` on a client that is still held gives this port to that bank. The shell then waits with no port. A refused bind prints `busy`.
 
 A command with no bank takes the lowest bank from 1 to 7 whose drive set is empty. When all seven have a drive set, the shell prints `no bank`. `cpm name n` mounts when that bank has no client. A live client prints `warm bank N` and keeps its drives. Exit clears the warm lock and leaves the bank cold, so the same command starts it again. A missing `A` prints `A: not mounted` and stays at the prompt. `cpm n` on a bank that has never mounted still starts that client. It does not print `no drives`.
 
 `rmb n` clears the warm lock and clears that client. The shell's saved drive set for the bank stays, so a later `cpm n` starts it again.
 
-`Ctrl-[` and `Ctrl-]` move the port that received the key across the shell and the started clients. The key is not delivered. The shell may be left with no port.
+`Ctrl-[` and `Ctrl-]` move the port that received the key across the shell and the started clients. The shell keeps the single-key step. A client receives `0x1B` and `0x1D` as data and steps with the `Ctrl-\` prefix. The shell may be left with no port.
 
 ![cpm, the warm lock, and rmb](../diagrams/cpm-banks.svg)
 
 ## Product commands
 
-The product dispatch is `rmb`, `rm`, `cp`, `mv`, `disk`, `cd`, `pwd`, `ls`, `cpm`, `format`, `mkcpm`, `flash`, `xget`, `banks`, `halt`, and `help`. There is no `md` and no `con`. `flash` takes no filename, asks for a retype, and jumps to ROM `0x0003`. `Ctrl-[` and `Ctrl-]` move the port that received the key. `cpm` starts the client and returns to this prompt. `cpm n` on a running client gives this port to that bank. `cpm n` on a bank that has never mounted starts the client and does not print `no drives`. A cold mount with no `A` still prints `A: not mounted`.
+The product dispatch is `rmb`, `rm`, `cp`, `mv`, `disk`, `cd`, `pwd`, `ls`, `cpm`, `format`, `mkcpm`, `flash`, `xget`, `banks`, `halt`, and `help`. There is no `md` and no `con`. `flash` takes no filename, asks for a retype, and jumps to ROM `0x0003`. The shell steps the port with `Ctrl-[` and `Ctrl-]`; a client uses `Ctrl-\ Ctrl-[` and `Ctrl-\ Ctrl-]`. `cpm` starts the client and returns to this prompt. `cpm n` on a running client gives this port to that bank. `cpm n` on a bank that has never mounted starts the client and does not print `no drives`. A cold mount with no `A` still prints `A: not mounted`.
 
 ## Yash commands
 
@@ -235,7 +235,7 @@ In a CP/M bank the creator port is TTY and the second port joins as CRT.
 The I/O byte selects the console, the reader, the punch, and the list.
 BAT: reads the reader and writes the list.
 A missing console port uses the other attached port.
-Ctrl-\ detaches the port that sent it.
+In the yash file, Ctrl-\ detaches the port that sent it.
 
 `CALL 5` in a guest bank with no CCP is `ld a,0xFF` / `ret`.
 
@@ -302,11 +302,45 @@ A return from the program, BDOS function 0, and BIOS WBOOT copy the CCP back fro
 `exit` returns to the shell prompt.
 The built image copies the CCP back from bank 0 through `ccp_reload` on a program return, function 0, and warm boot, then enters it. The code list is `docs/handoff/cpm-tpa.md`.
 
-`Ctrl-[` (`0x1B`) and `Ctrl-]` (`0x1D`) move the port that received the key.
+The shell steps the port with `Ctrl-[` (`0x1B`) and `Ctrl-]` (`0x1D`).
 The shell is in that ring. The shell may hold neither port.
-The key is not delivered.
+A client owner receives `0x1B` and `0x1D` as data, so `ESC` reaches a CP/M program.
+From a client, `Ctrl-\` (`0x1C`) is the step prefix.
+`Ctrl-\ Ctrl-[` steps down and `Ctrl-\ Ctrl-]` steps up.
+A lone prefix is consumed and the byte after it is delivered.
 `xget` still stores `0x1B` and `0x1D` as file data.
 A step back onto the shell prints `Returned`.
+
+### Shell line controls
+
+The product prompt edits one 70-character line.
+`BS` (`0x08`) deletes one character.
+`DEL` (`0x7F`) is the cold restart. `Ctrl-Alt-Backspace` on the host sends it.
+`Ctrl-P` recalls the newest of eight replay lines and `Ctrl-N` steps forward.
+A recalled line is echoed and can be edited; past the newest entry the line is blank.
+`Ctrl-C` abandons the line and prints `^C` and a new prompt.
+`Ctrl-U` and `Ctrl-X` erase the line.
+The replay ring is 640 bytes in the shell bank. The yash file does not carry it: its common window has no room for the ring.
+The replay skips an empty line and a line equal to the newest entry.
+The last measured build ends the shell bank at `0xCC62` with the shell image at `0xB1FF`, against the `0xE100` pack ceiling.
+
+### BDOS input checks
+
+BDOS function 1 reads a byte with echo and checks the console first, as the manual says at 5-11.
+`CTRL-P` toggles the list echo and is not returned.
+`CTRL-S` takes the next key and is not returned; `CTRL-S` `CTRL-C` warm-boots.
+Function 2 and function 9 keep the `CTRL-S` check and add the same `CTRL-P` toggle.
+Function 6 stays the uncooked read.
+The BDOS stub stack is 128 bytes. That is 2.6 times the DRI 48-byte stack, and the 32 bytes taken from the old 160-byte reservation fund the check.
+
+### Detached output
+
+A task with no port holds console output in one shared pool: two 128-byte segments, handed out on demand.
+One detached task can hold 128 bytes, or two can hold one segment each.
+A third detached task's output is dropped.
+The pool is 256 bytes and three bytes of bookkeeping per slot, not a 16-byte buffer per bank.
+On this single-port product a client loses its port only while it waits in `CONIN`, so the reachable replay today is a cold client's first prompt. The pool covers a program that keeps computing with no port.
+Held bytes are sent once. A port that leaves again mid-flush does not replay what was already sent.
 
 ## Disk
 
@@ -671,7 +705,7 @@ That `ls` runs after `disk` and before `format yes`, so the mount is the GPT vol
 
 Do not pass `-b lua`. Do not pass `-w`. `-w` makes ticks exit 1 after a run that reached `-end`. The checker wants exit 0 and no `counter limit` line.
 
-`tests/storage/product/check.sh` runs the shipped product image. Besides the shell, DIR, attach, warm, restart, and flash cases, it proves these kernel cases: a client that calls every privileged or unknown syscall gets `A = 0xFF` and the board stays up; F5 currently expects a client that stores through `0xE87F` to stay warm. That expectation records the seated canary skip. The contract is `docs/handoff/cpm-tpa.md`. A READY non-owner node at the head of a console chain is unlinked so `wake_port` reaches the shell; an absent kill search over a full chain returns absent instead of stopping the board; all seven client banks can be killed into the eight-slot reap table without losing the shell; and two compute-bound clients share the `READY1` round robin within the tolerance (the model counts `select_next` index writes, not tick samples). It also records the shell, disk, and idle stack high-water marks for `ls`, `mkcpm M`, and `format yes`: `shell=54 disk=54 idle=28` bytes of the 128-byte task budget in the last measured run.
+`tests/storage/product/check.sh` runs the shipped product image. Besides the shell, DIR, attach, warm, restart, and flash cases, it proves these kernel cases: a client that calls every privileged or unknown syscall gets `A = 0xFF` and the board stays up; F5 currently expects a client that stores through `0xE87F` to stay warm. That expectation records the seated canary skip. The contract is `docs/handoff/cpm-tpa.md`. A READY non-owner node at the head of a console chain is unlinked so `wake_port` reaches the shell; an absent kill search over a full chain returns absent instead of stopping the board; all seven client banks can be killed into the eight-slot reap table without losing the shell; and two compute-bound clients share the `READY1` round robin within the tolerance (the model counts `select_next` index writes, not tick samples). The console cases drive `0x1B` and `0x1D` into a client parked in BIOS `CONIN` and require `RX=1B` and `RX=1D` with no `Returned`; they step the port with `Ctrl-\ Ctrl-[` and `Ctrl-\ Ctrl-]`, require a lone prefix to be consumed and the next byte delivered, and require the shell's single-key step to still work. The BDOS function 1 case injects `CTRL-P` and `CTRL-S` and requires the list flag to toggle and neither byte to be returned, with `CTRL-S` `CTRL-C` warm-booting. The shell case requires `Ctrl-P` replay, `Ctrl-C`, `Ctrl-U`, and the `DEL` cold restart (the banner twice). The attach case requires the cold client's `A>` to stay off the screen until the port is bound. It also records the shell, disk, and idle stack high-water marks for `ls`, `mkcpm M`, and `format yes`: `shell=54 disk=56 idle=28` bytes of the 128-byte task budget in the last measured run.
 
 `tests/shell/monitor/check.sh` does not run `flash`.
 `make flash-check` runs `tests/shell/flash/check.sh`, which adds an SST39SF040 model to the same shell image.

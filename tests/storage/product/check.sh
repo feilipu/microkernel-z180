@@ -27,10 +27,11 @@
 # ls lists the working directory. The fixture root is empty, so the
 # check plants directory entries A and B, and ls must show both.
 # cpm . 1 mounts that directory on bank 1 and returns.
-# Ctrl-] (0x1D) moves port 0 onto that client. DIR then runs there.
+# The shell's Ctrl-] (0x1D) moves port 0 onto that client. DIR then runs
+# there. A client steps the port with Ctrl-\ then Ctrl-[ or Ctrl-].
 # A byte on port 1 is not echoed.
 # kern.bin is the linked image. It is not a burn file.
-# 0x1ff7e and 0xd8d7 in targets.md are the built socket.
+# 0x1ff7e and 0xb9fe in targets.md are the built socket.
 set -eu
 
 HERE=$(dirname "$(readlink -f "$0")")
@@ -58,7 +59,7 @@ def need(cond, msg):
 need(kern == img, "kern.bin is not the linked image")
 need(img[0x1003:0x1007] != b"SCB1", "linked image carries a plan header")
 need("0x1ff7e" in doc, "built length 0x1ff7e missing from targets.md")
-need("0xd8d7" in doc, "built crc 0xd8d7 missing from targets.md")
+need("0xb9fe" in doc, "built crc 0xb9fe missing from targets.md")
 syms = {}
 for line in text.splitlines():
     parts = line.split()
@@ -80,6 +81,15 @@ need(syms.get("REAP_N") is not None
      and syms.get("REAP_N") == (syms.get("CLIENT_N") or 0) + 1,
      f"REAP_N {syms.get('REAP_N')} CLIENT_N {syms.get('CLIENT_N')}")
 need("shell_turn" in syms, "shell_turn missing")
+# Detached output is one shared 256-byte pool: eight count bytes, eight
+# read indices, eight segment bytes, one allocation byte, then the pool.
+for name in ("cout_n", "cout_at", "cout_seg", "cout_alloc", "cout_buf"):
+    need(name in syms, f"{name} missing")
+if all(name in syms for name in ("cout_n", "cout_buf")):
+    need(syms["cout_buf"] - syms["cout_n"] == 25,
+         f"output pool header {syms['cout_buf'] - syms['cout_n']} bytes")
+need(syms.get("hist_buf") is not None, "hist_buf missing")
+need(syms.get("cold_reset") is not None, "cold_reset missing")
 # Product assembly of the shell. IFNDEF PRODUCT is skipped because this
 # build defines PRODUCT. A direct out0 (BBR) in a live line is a miss.
 src = pathlib.Path(sys.argv[4]).read_text()
@@ -435,6 +445,8 @@ if first < 0 or second < 0:
     fail.append("two Bank 1 lines missing")
 elif "A>" not in text[second:]:
     fail.append("attached client did not print A>")
+if first >= 0 and second >= 0 and "A>" in text[:second]:
+    fail.append("client prompt printed before the port was bound")
 if "busy" in text:
     fail.append("live cpm 1 printed busy")
 if "FAIL" in text or "FAIL" in err:
@@ -447,11 +459,11 @@ if fail:
 print("product attach PASS")
 PY
 
-# Leaving the client must not stop it. Ctrl-] attaches, Ctrl-[ returns
-# the port to the shell, and banks names that client warm.
+# Leaving the client must not stop it. The shell's Ctrl-] attaches;
+# Ctrl-\ Ctrl-[ from the client returns the port; banks names it warm.
 set +e
 MK_PRODUCT_SHELL=1 \
-MK_PRODUCT_LINES='cpm . 1|^1D|^1B|banks' \
+MK_PRODUCT_LINES='cpm . 1|^1D|^1C1B|banks' \
 MK_DRIVES_CONSOLES_PROOF="$PROOF/warm-host-io.txt" \
 MK_DRIVES_CONSOLES_FAT="$DIRFAT" \
     "$TICKS" -mz180 -x "$BUILD/system.map" -end proof_done \
@@ -973,6 +985,113 @@ ok:     defb "ROV=OK",13,10,'$'
 badm:   defb "ROV=BAD",13,10,'$'
 """)
 PY
+python3 - "$PROOF" "$BUILD/system.map" << 'PY'
+import pathlib, sys
+proof = pathlib.Path(sys.argv[1])
+syms = {}
+for line in pathlib.Path(sys.argv[2]).read_text().splitlines():
+    parts = line.split()
+    if len(parts) >= 3 and parts[1] == "=" and parts[2].startswith("$"):
+        syms[parts[0]] = int(parts[2][1:], 16)
+prtflag = syms["prtflag"]
+# CKEY. BIOS CONIN, then RX=hh. The prompt uses BIOS CONOUT so no BDOS
+# typeahead buffer sits between the prompt and the read.
+pathlib.Path(proof, "ckey.asm").write_text("""        org 0x100
+loop:   ld hl, kmsg
+        call puts
+        call 0xFF09
+        push af
+        ld hl, rmsg
+        call puts
+        pop af
+        call hex
+        ld hl, nl
+        call puts
+        jr loop
+puts:   ld a, (hl)
+        or a
+        ret z
+        push hl
+        ld c, a
+        call 0xFF0C
+        pop hl
+        inc hl
+        jr puts
+hex:    push af
+        rrca
+        rrca
+        rrca
+        rrca
+        call hex1
+        pop af
+hex1:   and 0x0F
+        add a, 0x90
+        daa
+        adc a, 0x40
+        daa
+        ld c, a
+        call 0xFF0C
+        ret
+kmsg:   defb "K> ", 0
+rmsg:   defb "RX=", 0
+nl:     defb 13, 10, 0
+""")
+# FN1. BDOS function 1. Prints the list flag before and after, and
+# RX=hh for the returned byte. CTRL-P must flip the flag and CTRL-S
+# must take its resume key; neither may come back as a byte.
+pathlib.Path(proof, "fn1.asm").write_text(f"""        org 0x100
+PRTFLAG equ 0x{prtflag:04X}
+loop:   ld hl, pmsg
+        call puts
+        ld a, (PRTFLAG)
+        call hex
+        ld hl, kmsg
+        call puts
+        ld c, 1
+        call 5
+        push af
+        ld hl, rmsg
+        call puts
+        pop af
+        push af
+        call hex
+        ld hl, pmsg
+        call puts
+        ld a, (PRTFLAG)
+        call hex
+        ld hl, nl
+        call puts
+        jr loop
+puts:   ld a, (hl)
+        or a
+        ret z
+        push hl
+        ld c, a
+        call 0xFF0C
+        pop hl
+        inc hl
+        jr puts
+hex:    push af
+        rrca
+        rrca
+        rrca
+        rrca
+        call hex1
+        pop af
+hex1:   and 0x0F
+        add a, 0x90
+        daa
+        adc a, 0x40
+        daa
+        ld c, a
+        call 0xFF0C
+        ret
+pmsg:   defb "P=", 0
+kmsg:   defb " K> ", 0
+rmsg:   defb " RX=", 0
+nl:     defb 13, 10, 0
+""")
+PY
 ( cd "$PROOF" && z88dk-z80asm -b frgn.asm && z88dk-z80asm -b deep.asm && \
   z88dk-z80asm -b spin1.asm && z88dk-z80asm -b spin2.asm && \
   z88dk-z80asm -b canary.asm && z88dk-z80asm -b spfail.asm && \
@@ -981,7 +1100,8 @@ PY
   z88dk-z80asm -b rand.asm && z88dk-z80asm -b rov.asm && \
   z88dk-z80asm -b stream1.asm && z88dk-z80asm -b stream2.asm && \
   z88dk-z80asm -b bios.asm && z88dk-z80asm -b capok.asm && \
-  z88dk-z80asm -b capno.asm )
+  z88dk-z80asm -b capno.asm && z88dk-z80asm -b ckey.asm && \
+  z88dk-z80asm -b fn1.asm )
 
 FAULTFAT="$PROOF/fault-fat16.bin"
 rm -rf "$PROOF/fault-src"
@@ -989,6 +1109,9 @@ mkdir -p "$PROOF/fault-src/A" "$PROOF/fault-src/B"
 for name in frgn deep spin1 spin2 canary spfail alv ret wboot jp0 rand rov \
             stream1 stream2 bios; do
     cp "$PROOF/$name.bin" "$PROOF/fault-src/A/$(printf '%s' "$name" | tr 'a-z' 'A-Z').COM"
+done
+for name in ckey fn1; do
+    cp "$PROOF/$name.bin" "$PROOF/fault-src/B/$(printf '%s' "$name" | tr 'a-z' 'A-Z').COM"
 done
 python3 - "$PROOF/fault-src" << 'PY'
 import pathlib, sys
@@ -1098,7 +1221,7 @@ PY
 # F5. The client TPA has no kernel canary. CANARY.COM reads 0xE87F and
 # must not find 0xA5; DEEP is a legal TPA stack user and must stay warm;
 # SPFAIL enters common RAM and must still die in fail_sp.
-fault_run canary 'cpm . 1|^1D|A:CANARY|^1B|banks|halt'
+fault_run canary 'cpm . 1|^1D|A:CANARY|^1C1B|banks|halt'
 python3 - "$PROOF/canary-banner.txt" "$PROOF/canary-ticks.err" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
@@ -1122,7 +1245,7 @@ if fail:
 print("product canary PASS")
 PY
 
-fault_run deep 'cpm . 1|^1D|A:DEEP|^1B|banks|halt'
+fault_run deep 'cpm . 1|^1D|A:DEEP|^1C1B|banks|halt'
 python3 - "$PROOF/deep-banner.txt" "$PROOF/deep-ticks.err" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
@@ -1176,7 +1299,7 @@ PY
 for pair in ret:RET=OK wboot:WBOOT=OK jp0:JP0=OK; do
     door=${pair%%:*}
     marker=${pair#*:}
-    fault_run "$door" "cpm . 1|^1D|A:$(printf '%s' "$door" | tr 'a-z' 'A-Z')|^1B|banks|halt"
+    fault_run "$door" "cpm . 1|^1D|A:$(printf '%s' "$door" | tr 'a-z' 'A-Z')|^1C1B|banks|halt"
     python3 - "$PROOF/$door-banner.txt" "$PROOF/$door-ticks.err" "$marker" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
@@ -1205,7 +1328,7 @@ done
 # B. Two clients, both streaming, returning through different doors while
 # the other bank's console interrupt is live. Both must reach A> and stay
 # warm; this is the case that stresses the parked SP in ccp_reload.
-fault_run twoclient 'cpm . 1|cpm . 2|^1D|A:STREAM1|^1D|A:STREAM2|^1B1B|banks|halt'
+fault_run twoclient 'cpm . 1|cpm . 2|^1D|A:STREAM1|^1C1D|A:STREAM2|^1C1B1C1B|banks|halt'
 python3 - "$PROOF/twoclient-banner.txt" "$PROOF/twoclient-ticks.err" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
@@ -1445,11 +1568,12 @@ PY
 # select_next selection. This is the index-write measure from the
 # review, not the aliasing per-tick pxCurrentTCB sample.
 #
-# `^413A5350494E310D1D` is "A:SPIN1" + CR + Ctrl-]. The Ctrl-] is read
-# by SPIN1's first FN_CONIN and moves port 0 to client 2, which then
-# runs A:SPIN2. The shell keeps no port and stays parked.
+# `^413A5350494E310D1C1D` is "A:SPIN1" + CR + Ctrl-\ Ctrl-]. The
+# Ctrl-\ prefix and Ctrl-] are read by SPIN1's first FN_CONIN and move
+# port 0 to client 2, which then runs A:SPIN2. The shell keeps no port
+# and stays parked.
 rm -f "$PROOF/fair.txt"
-fault_run fair 'cpm . 1|cpm . 2|^1D|^413A5350494E310D1D|A:SPIN2' \
+fault_run fair 'cpm . 1|cpm . 2|^1D|^413A5350494E310D1C1D|A:SPIN2' \
     MK_FAIR_LOG="$PROOF/fair.txt" MK_FAIR_INDEX="$K_READY1_INDEX" \
     MK_FAIR_ITEMS="$K_ITEM_A,$K_ITEM_B" MK_FAIR_ARM=5
 python3 - "$PROOF/fair.txt" "$PROOF/fair-banner.txt" << 'PY'
@@ -1483,6 +1607,171 @@ if fail:
     print("\n".join(fail))
     raise SystemExit(1)
 print(f"product fair PASS client1={a} client2={b} total={total}")
+PY
+
+# Console key contract. A client owner receives ESC (0x1B) and GS
+# (0x1D) as data. From a client, Ctrl-\ (0x1C) is the port-step prefix:
+# Ctrl-\ Ctrl-[ steps down and Ctrl-\ Ctrl-] steps up. A lone prefix is
+# consumed and the byte after it is delivered. The shell keeps the
+# single-key Ctrl-[ / Ctrl-] step.
+fault_run ckey 'cpm . 1|^1D|B:CKEY|^1B|^42|^1C1D|banks|halt'
+python3 - "$PROOF/ckey-banner.txt" "$PROOF/ckey-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+if "RX=1B" not in text:
+    fail.append("client did not receive ESC")
+escat = text.find("RX=1B")
+ret = text.find("Returned", escat) if escat >= 0 else -1
+rx42 = text.find("RX=42", escat) if escat >= 0 else -1
+if escat < 0 or rx42 < 0 or (ret >= 0 and ret < rx42):
+    fail.append("ESC moved the port before the next client byte")
+if ret < 0:
+    fail.append("Ctrl-\\ Ctrl-] did not return the port to the shell")
+after = text[ret:] if ret >= 0 else ""
+if "\n1 warm" not in after or "0 shell" not in after:
+    fail.append("bank 1 was not warm after the prefix step")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("fail text")
+if fail:
+    print(text[-3000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product ckey PASS")
+PY
+
+fault_run gs 'cpm . 1|^1D|B:CKEY|^1D|^43|^1C1B|banks|halt'
+python3 - "$PROOF/gs-banner.txt" "$PROOF/gs-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+if "RX=1D" not in text:
+    fail.append("client did not receive GS")
+gsi = text.find("RX=1D")
+rx43 = text.find("RX=43", gsi) if gsi >= 0 else -1
+ret = text.find("Returned", gsi) if gsi >= 0 else -1
+if gsi < 0 or rx43 < 0 or (ret >= 0 and ret < rx43):
+    fail.append("GS moved the port before the next client byte")
+if ret < 0 or "\n1 warm" not in text[ret:]:
+    fail.append("bank 1 was not warm after the prefix step")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("fail text")
+if fail:
+    print(text[-3000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product gs PASS")
+PY
+
+fault_run prefix 'cpm . 1|^1D|B:CKEY|^1C41|^1C1B|banks|halt'
+python3 - "$PROOF/prefix-banner.txt" "$PROOF/prefix-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+if "RX=41" not in text:
+    fail.append("the byte after a lone prefix was not delivered")
+if "RX=1C" in text:
+    fail.append("the lone prefix was delivered to the client")
+if "\n1 warm" not in text or "0 shell" not in text:
+    fail.append("the shell did not take the port back")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("fail text")
+if fail:
+    print(text[-3000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product prefix PASS")
+PY
+
+# Shell single-key step still works, and a client keeps only the prefix.
+fault_run shellstep 'cpm . 1|^1D|^1C1B|^1D0D|B:CKEY|^41|^1C1B|banks|halt'
+python3 - "$PROOF/shellstep-banner.txt" "$PROOF/shellstep-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+if text.count("Returned") < 2:
+    fail.append("a prefix step did not return to the shell")
+if "RX=41" not in text:
+    fail.append("the second shell Ctrl-] did not reach the client")
+if "\n1 warm" not in text:
+    fail.append("bank 1 was not warm")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("fail text")
+if fail:
+    print(text[-3000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product shellstep PASS")
+PY
+
+# BDOS function 1 checks CTRL-P and CTRL-S on input (manual 5-11).
+# P=00 before and P=01 after the first read: the CTRL-P toggled the
+# list echo and was not returned. The second CTRL-P toggles it back.
+# CTRL-S takes its next key. CTRL-S CTRL-C warm-boots instead of
+# returning a byte.
+fault_run fn1 'cpm . 1|^1D|B:FN1|^1041|^1042|^135A43|^1303|^1C1B|banks|halt'
+python3 - "$PROOF/fn1-banner.txt" "$PROOF/fn1-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+for bad in ("RX=10", "RX=13", "RX=03"):
+    if bad in text:
+        fail.append(f"function 1 returned {bad}")
+first = text.find("P=00 K> A RX=41P=01")
+second = text.find("P=01 K> B RX=42P=00")
+third = text.find("P=00 K> C RX=43P=00")
+if first < 0:
+    fail.append("CTRL-P did not toggle 0 to 1 around the returned 41")
+if second < 0:
+    fail.append("the second CTRL-P did not toggle 1 to 0")
+if third < 0:
+    fail.append("CTRL-S did not take its pair before the returned 43")
+boot = text.find("RX=43")
+if boot >= 0 and "\nA>" not in text[boot:]:
+    fail.append("CTRL-S CTRL-C did not warm-boot the CCP")
+if "\n1 warm" not in text:
+    fail.append("bank 1 was not warm")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("fail text")
+if fail:
+    print(text[-3000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product fn1 PASS")
+PY
+
+# Shell minimum controls. Ctrl-P recalls the newest replay line, Ctrl-C
+# abandons a line, Ctrl-U erases one, and DEL cold-restarts the machine
+# (Ctrl-Alt-Backspace). The banner appears twice: once at boot and once
+# after the cold restart.
+fault_run shellctrl 'help|^100D|^61626303|^61626315|banks|^7F|banks|halt'
+python3 - "$PROOF/shellctrl-banner.txt" "$PROOF/shellctrl-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+if text.count("SC131 yash - SC131 shell") != 2:
+    fail.append("Ctrl-P did not recall the help line")
+if "^C" not in text:
+    fail.append("Ctrl-C did not abandon the line")
+if text.count("\b") < 6:
+    fail.append("Ctrl-U did not erase the line")
+if text.count("SC131 yash\n") != 2:
+    fail.append("DEL did not cold-restart the machine")
+if "\n0 shell\n" not in text:
+    fail.append("shell did not return after the cold restart")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("fail text")
+if fail:
+    print(text[-3000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product shellctrl PASS")
 PY
 
 # F11. Stack high-water on the armed product kernel. The model records

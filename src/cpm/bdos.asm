@@ -123,7 +123,6 @@ wboot:
 wboot_stop:
         IF PRODUCT
         jp cpm_bios_wboot
-        defb 0, 0
         ELSE
         ld e, 'W'
         jp nu_fail
@@ -153,19 +152,18 @@ go_line:
         ret
 
 ; not_ready. Unimplemented function. Stores status 0x00FF.
-; Call. Any unready BDOS function. Return. HL holds 0x00FF. Clobber. HL.
+; fbase cleared status, so the low byte is the whole value.
+; Call. Any unready BDOS function. Return. HL holds 0x00FF. Clobber. AF, HL.
 not_ready:
-        ld hl, 0x00FF
-        ld (status), hl
-        ret
+        ld a, 0xFF
+        jp setstat
 
 ; getrov. BDOS 29, read-only vector. The two bytes live in this bank's
 ; disk context, so the answer needs no disk call. goback returns HL from
 ; status. Call. Function 29. Return. status holds the vector. Clobber. HL.
 getrov:
         ld hl, (bdos_ro)
-        ld (status), hl
-        ret
+        jr set_hl
 
 ; getdpb. BDOS 31, disk parameter block. The address is this bank's
 ; bdos_dpb. SD reads BSH at byte 2 and shifts the free-block count
@@ -173,16 +171,16 @@ getrov:
 ; bdos_dpb. Clobber. HL.
 getdpb:
         ld hl, bdos_dpb
+; set_hl. Store the word in HL as the result. Call. HL holds the word.
+; Return. status holds it. Clobber. None.
+set_hl:
         ld (status), hl
         ret
 
-; punch. Punch device. Unimplemented; returns at once. Call. BDOS 4.
-; Return. Nothing. Clobber. None.
+; punch. Punch device. Unimplemented; returns at once.
+; list. List device. Unimplemented; returns at once.
+; Call. BDOS 4 or 5. Return. Nothing. Clobber. None.
 punch:
-        ret
-
-; list. List device. Unimplemented; returns at once. Call. BDOS 5.
-; Return. Nothing. Clobber. None.
 list:
         ret
 
@@ -196,10 +194,7 @@ reader:
 ; Call. C holds the BDOS function. Return. A holds the status.
 const:
         IF PRODUCT
-; The jumps are shorter than the proof sequence. The pad keeps
-; code_bdos ending at 0xF000.
         jp cpm_bios_const_body
-        defs 5
         ELSE
         call bind_port
         ld c, FN_CONST
@@ -211,7 +206,6 @@ const:
 conin:
         IF PRODUCT
         jp cpm_bios_conin_body
-        defs 5
         ELSE
         call bind_port
         ld c, FN_CONIN
@@ -223,7 +217,6 @@ conin:
 conout:
         IF PRODUCT
         jp cpm_bios_conout_body
-        defs 6
         ELSE
         ld e, c
         call bind_port
@@ -231,13 +224,13 @@ conout:
         jp syscall
         ENDIF
 
-; bind_port. Port select. The product asks the shell-bank binding.
+; bind_port. Port select for the proof image. The product console
+; functions jump straight to the common bodies, so the product does
+; not link this.
 ; The proof reads BBR: bank 0xA0 is ASCI1; every other bank is ASCI0.
 ; Call. Any console syscall. Return. B holds the port. Clobber. AF, B.
+        IF !PRODUCT
 bind_port:
-        IF PRODUCT
-        jp cpm_bios_port
-        ELSE
         in0 a, (BBR)
         cp BBR_B
         ld b, 0
@@ -456,8 +449,13 @@ fcb_copyback:
         INCLUDE "bdos_char.inc"
         INCLUDE "bdos_edit.inc"
 
-; Console and stack. The 160 bytes under bdos_stack are the BDOS stack.
+; Console and stack. The 128 bytes under bdos_stack are the BDOS stack.
 ; disk_ctx starts above that label so a push cannot land in the DMA block.
+; 128 bytes is 2.6 times the 48-byte stack of the DRI BDOS, and no path
+; in this stub is deeper: a console call is fbase, one handler, the
+; editor, getchar, and the common BIOS body, then the kernel switches
+; to its own stack. The 32 bytes taken from the 160-byte reservation
+; fund the function 1 input check.
 bdos_dpb:
         defw 128
         defb 4, 15, 0
@@ -475,7 +473,7 @@ prtflag:        defs 1, 0
 outflag:        defs 1, 0
 starting:       defs 1, 0
 charbuf:        defs 1, 0
-                defs 160, 0
+                defs 128, 0
 bdos_stack:
 
 ; Scratch for one disk call. The disk thread is the only reader.

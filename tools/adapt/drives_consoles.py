@@ -531,15 +531,99 @@ def port_grown_size(disk):
     return disk
 
 
+CKCONSOL_OLD = """\
+    cp      CNTRLS                  ;CTRL-S starts a stop/start pair
+    jr      nz,ckcon1               ;any other key is buffered
+"""
+
+CKCONSOL_NEW = """\
+    cp      CNTRLS                  ;CTRL-S starts a stop/start pair
+    jr      nz,ckconp               ;CTRL-P is the other console check
+"""
+
+CKCON_P_OLD = """\
+ckcon1:
+    ld      (charbuf),a             ;hold the key for the next read
+"""
+
+CKCON_P_NEW = """\
+ckconp:
+    cp      CNTRLP                  ;CTRL-P toggles the list echo
+    jr      nz,ckcon1               ;any other key is buffered
+    ld      hl,prtflag
+    ld      a,(hl)
+    xor     1
+    ld      (hl),a
+    xor     a                       ;the toggle is consumed
+    ret                             ;return not-ready
+ckcon1:
+    ld      (charbuf),a             ;hold the key for the next read
+"""
+
+GETCON_OLD = """\
+getcon:
+    call    getecho                 ;read and echo
+    jr      setstat                 ;status byte is that character
+"""
+
+GETCON_NEW = """\
+getcon:
+    call    getecho                 ;read and echo
+    cp      CNTRLP                  ;CTRL-P toggles the list echo
+    jr      z,gconp
+    cp      CNTRLS                  ;CTRL-S takes its resume key
+    jr      z,gcons
+    jr      setstat                 ;status byte is that character
+gconp:
+    ld      hl,prtflag
+    ld      a,(hl)
+    xor     1
+    ld      (hl),a
+    jr      getcon
+gcons:
+    call    getchar
+    cp      CNTRLC                  ;CTRL-S CTRL-C warm-boots
+    jp      z,wboot
+    jr      getcon
+"""
+
+
+def port_input_check(body):
+    """Add the manual's console checks to function 1.
+
+    CP/M 2.2 manual 5-11: function 1 checks CTRL-S and CTRL-P. The copied
+    DRI entry only echoes, so both bytes were returned as data. Function
+    1 now consumes them: CTRL-P flips the list echo, and CTRL-S takes
+    the resume key (CTRL-S CTRL-C warm-boots), then reads again. The
+    output path gets the same CTRL-P case in ckconsol, which is where
+    the manual puts that check for functions 2 and 9. The sourced
+    fragment still comes from CPM-IDE; both changes are anchored.
+    """
+    if "cp      CNTRLP                  ;CTRL-P toggles the list echo" in body:
+        return body
+    if body.count(CKCONSOL_OLD) != 1 or body.count(CKCON_P_OLD) != 1:
+        raise SystemExit("bdos console check anchors missing or not unique")
+    if body.count(GETCON_OLD) != 1:
+        raise SystemExit("bdos function 1 anchor missing or not unique")
+    body = body.replace(CKCONSOL_OLD, CKCONSOL_NEW, 1)
+    body = body.replace(CKCON_P_OLD, CKCON_P_NEW, 1)
+    body = body.replace(GETCON_OLD, GETCON_NEW, 1)
+    if body.count("gconp:") != 1 or body.count("ckconp:") != 1:
+        raise SystemExit("bdos console checks did not land")
+    return body
+
+
 def extract_bdos(build):
     lines = CPM_BDOS.read_text().splitlines()
     for name, start, end, head, tail in BDOS_RANGES:
         body = extract_range(lines, start, end, head, tail, name)
         if "rom_enter" in body or "ed_mesg:" in body:
             raise SystemExit(f"{name}: range captured ROM or ed_mesg")
+        if name == "bdos_char.inc":
+            body = port_input_check(body)
         header = (
             f"; Copied from CPM-IDE common/cpm22bdos.asm lines {start}-{end}.\n"
-            "; Do not edit.\n"
+            "; Do not edit. port_input_check adds the CTRL-P console check.\n"
         )
         (build / name).write_text(header + body)
         print(f"wrote {build / name} ({end - start + 1} lines)")

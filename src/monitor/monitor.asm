@@ -30,6 +30,10 @@
 ; Ctrl-[ (0x1B) steps to the lower warm bank.
 ; Ctrl-] (0x1D) steps to the higher warm bank.
 ; The shell is in that ring. A step onto the shell prints Returned.
+; On the product a client receives 0x1B and 0x1D as data and steps
+; with the Ctrl-\ (0x1C) prefix. The shell keeps the single-key step.
+; Shell line controls: BS deletes; DEL cold-restarts; Ctrl-P/Ctrl-N
+; replay; Ctrl-C aborts a line; Ctrl-U/Ctrl-X erase it.
 ; cpm with no bank takes the next free bank and prints Bank N.
 ; cpm n starts that bank. A running bank takes this port.
 ; cpm name n remounts a cold bank.
@@ -235,8 +239,11 @@ s_help_head:
         defm "  cpm path [n] - mount that directory, . is here and .. is the parent", 10
         IF PRODUCT
         defm "  cpm n - start bank n, or take this port when it is running", 10
-        defm "  Ctrl-[ - lower client on this port, shell included", 10
-        defm "  Ctrl-] - higher client on this port, shell included", 10
+        defm "  Ctrl-[ / Ctrl-] - step this port at the shell prompt", 10
+        defm "  Ctrl-\\ Ctrl-[ / Ctrl-] - step this port from a client", 10
+        defm "  Ctrl-P / Ctrl-N - replay previous / next command", 10
+        defm "  Ctrl-C aborts a line, Ctrl-U or Ctrl-X erases it", 10
+        defm "  DEL cold-restarts (Ctrl-Alt-Backspace)", 10
         ELSE
         defm "  cpm n - enter bank n with its saved drives", 10
         ENDIF
@@ -616,12 +623,19 @@ pb_b:
         ld c, 13
         jp put_dec_n
 
-; getline. Read a command line with editing. Supports backspace; CR ends
-; the line. Call. Shell prompt live. Return. line holds the text.
+; getline. Read a command line with editing. CR or LF ends the line.
+; BS deletes one character. On the product shell DEL is the cold
+; restart key; Ctrl-P and Ctrl-N walk an eight-line replay buffer;
+; Ctrl-C abandons the line; Ctrl-U or Ctrl-X erases it.
+; Call. Shell prompt live. Return. line holds the text.
 getline:
         ld hl, line
         ld (hl), 0
         ld b, 70
+        IF PRODUCT
+        ld a, (hist_n)
+        ld (hist_pos), a        ; the live line sits at the newest entry
+        ENDIF
 ; gl_lp. Line edit loop. One keystroke per pass.
 gl_lp:
         call getc
@@ -652,35 +666,56 @@ gl_keep:
         cp 0x1D
         jr z, gl_key
         cp 0x0D
-        jr z, gl_end
+        jr z, gl_enter
         cp 0x0A
-        jr z, gl_end
+        jr z, gl_enter
         cp 0x08
         jr z, gl_bs
         cp 0x7F
-        jr z, gl_bs
+        jr z, gl_del
+        IF PRODUCT
+        cp 0x10
+        jp z, gl_prev
+        cp 0x0E
+        jp z, gl_next
+        cp 0x03
+        jp z, gl_abort
+        cp 0x15
+        jp z, gl_kill
+        cp 0x18
+        jp z, gl_kill
+        ENDIF
         cp 0x20
         jr c, gl_lp
 gl_ch:
         ld c, a
         ld a, b
         or a
-        jr z, gl_lp
+        jp z, gl_lp
         ld (hl+), c
         ld (hl), 0
         dec b
         ld a, c
         call sh_putc
-        jr gl_lp
+        jp gl_lp
 
 ; gl_key. Ctrl-[ or Ctrl-]. The yash file steps one bank.
-; The product kernel consumes the key before it reaches this loop.
-; A byte that still arrives is not stored in the line.
+; The product kernel consumes the key for the shell before it reaches
+; this loop. A byte that still arrives is not stored in the line.
 gl_key:
         IF !PRODUCT
         call bank_key
         ENDIF
-        jr gl_lp
+        jp gl_lp
+
+; gl_del. DEL. On the product shell this is the cold restart that
+; Ctrl-Alt-Backspace sends. The yash file keeps DEL as backspace.
+gl_del:
+        IF PRODUCT
+        jp cold_reset
+        ELSE
+        jr gl_bs
+        ENDIF
 
 ; gl_bs. Backspace. Erases one echoed character and one buffer byte.
 gl_bs:
@@ -698,17 +733,229 @@ gl_bs:
         call sh_putc
         ld a, 0x08
         call sh_putc
-        jr gl_lp
+        jp gl_lp
 
 ; gl_re. Return key. Ends the line.
 gl_re:
         add hl, de
-        jr gl_lp
+        jp gl_lp
 
-; gl_end. Line done. Terminates the buffer and returns.
+; gl_enter. Line done. A non-empty line joins the replay buffer, then
+; the loop prints LF and returns. Call. HL and B are the live cursor.
+gl_enter:
+        IF PRODUCT
+        ld hl, line
+        ld a, (hl)
+        or a
+        jr z, gl_end
+        call hist_add
+        ENDIF
 gl_end:
         ld a, 0x0A
         jp sh_putc
+
+        IF PRODUCT
+; gl_prev. Ctrl-P. Step back through the replay buffer. The oldest
+; entry stays put. Call. Shell prompt live. Return. Line updated.
+gl_prev:
+        ld a, (hist_n)
+        or a
+        jp z, gl_lp
+        ld a, (hist_pos)
+        or a
+        jp z, gl_lp
+        dec a
+        ld (hist_pos), a
+        call hist_show
+        jp gl_lp
+
+; gl_next. Ctrl-N. Step forward. Past the newest entry is a blank
+; live line. Call. Shell prompt live. Return. Line updated.
+gl_next:
+        ld a, (hist_n)
+        or a
+        jp z, gl_lp
+        ld c, a
+        ld a, (hist_pos)
+        cp c
+        jp z, gl_lp
+        inc a
+        ld (hist_pos), a
+        call hist_show
+        jp gl_lp
+
+; gl_abort. Ctrl-C. Abandon the line. The shell is not CP/M, so this
+; does not warm boot. Call. Shell prompt live. Return. New prompt.
+gl_abort:
+        ld a, '^'
+        call sh_putc
+        ld a, 'C'
+        call sh_putc
+        jr gl_fresh
+
+; gl_kill. Ctrl-U or Ctrl-X. Erase the line and start again.
+gl_kill:
+        call gl_erase
+
+; gl_fresh. Discard the buffer, reset the replay cursor, and reprint
+; the prompt on a new line. HL and B go back to the line buffer: put_str
+; leaves HL on the prompt string, and gl_ch writes through HL.
+; Call. Return. gl_lp continues.
+gl_fresh:
+        ld hl, line
+        ld (hl), 0
+        ld b, 70
+        ld a, (hist_n)
+        ld (hist_pos), a
+        ld hl, s_prompt
+        call put_str
+        ld hl, line
+        ld b, 70
+        jp gl_lp
+
+; gl_erase. Remove the echoed line with backspace-space-backspace.
+; Call. Return. Cursor at the start of the line.
+gl_erase:
+        ld hl, line
+gl_er_lp:
+        ld a, (hl)
+        or a
+        ret z
+        push hl
+        ld a, 0x08
+        call sh_putc
+        ld a, ' '
+        call sh_putc
+        ld a, 0x08
+        call sh_putc
+        pop hl
+        inc hl
+        jr gl_er_lp
+
+; hist_add. Append line to the eight-entry replay ring. An empty line
+; or one equal to the newest entry is skipped. A full ring drops the
+; oldest. Call. line holds the text. Return. Ring and cursor updated.
+hist_add:
+        ld hl, line
+        ld a, (hist_n)
+        or a
+        jr z, ha_put
+        ld a, (hist_next)
+        dec a
+        and 7
+        call hist_addr
+        ex de, hl
+        ld hl, line
+ha_cmp:
+        ld a, (de)
+        cp (hl)
+        jr nz, ha_put
+        or a
+        ret z                   ; same as the newest: no new entry
+        inc de
+        inc hl
+        jr ha_cmp
+ha_put:
+        ld a, (hist_next)
+        call hist_addr
+        ex de, hl
+        ld hl, line
+ha_cp:
+        ld a, (hl)
+        ld (de), a
+        inc de
+        inc hl
+        or a
+        jr nz, ha_cp
+        ld a, (hist_next)
+        inc a
+        and 7
+        ld (hist_next), a
+        ld a, (hist_n)
+        cp 8
+        jr nc, ha_n
+        inc a
+        ld (hist_n), a
+ha_n:
+        ld a, (hist_n)
+        ld (hist_pos), a
+        ret
+
+; hist_show. Replace the live line with replay entry hist_pos. A
+; position equal to hist_n is the blank live line. The old echo is
+; erased first, then the entry is echoed. Call. Shell prompt live.
+; Return. HL is the new cursor and B the remaining count.
+hist_show:
+        call gl_erase
+        ld a, (hist_pos)
+        ld c, a
+        ld a, (hist_n)
+        cp c
+        jr z, hs_empty
+        ld a, (hist_next)
+        ld d, a
+        ld a, (hist_n)
+        ld e, a
+        ld a, d
+        sub e
+        add a, c                ; oldest slot plus this position
+        and 7
+        call hist_addr
+        ld de, line
+        ld c, 0
+hs_cp:
+        ld a, (hl)
+        ld (de), a
+        inc hl
+        inc de
+        or a
+        jr z, hs_end
+        inc c
+        jr hs_cp
+hs_end:
+        ld hl, line
+hs_echo:
+        ld a, (hl)
+        or a
+        jr z, hs_done
+        push hl
+        call sh_putc
+        pop hl
+        inc hl
+        jr hs_echo
+hs_done:
+        ld a, 70
+        sub c
+        ld b, a
+        ld hl, line
+        ld e, c
+        ld d, 0
+        add hl, de
+        ret
+hs_empty:
+        ld hl, line
+        ld (hl), 0
+        ld b, 70
+        ret
+
+; hist_addr. Address of a replay ring slot. Call. A is 0 to 7.
+; Return. HL holds hist_buf + A*80. Clobber. AF, DE, HL.
+hist_addr:
+        ld l, a
+        ld h, 0
+        add hl, hl
+        add hl, hl
+        add hl, hl
+        add hl, hl              ; *16
+        ld d, h
+        ld e, l
+        add hl, hl
+        add hl, hl              ; *64
+        add hl, de              ; *80
+        ld de, hist_buf
+        add hl, de
+        ret
+        ENDIF
 
 ; getc. Polled byte in from ASCI0 or ASCI1. The ports take turns
 ; so one stream cannot hold the other off. Spins until a byte arrives.
@@ -6245,6 +6492,15 @@ one_byte:       defb 0
 bank_lock:      defs 8
 bank_run:       defb 0
 line:           defs 80
+        IF PRODUCT
+; hist_buf. Eight command lines for Ctrl-P and Ctrl-N. 8 * 80 is 640
+; bytes in the shell bank, below the pack ceiling. The yash file does
+; not carry it: its common window has no room and no budget was taken.
+hist_buf:       defs 8 * 80
+hist_next:      defb 0
+hist_n:         defb 0
+hist_pos:       defb 0
+        ENDIF
 secbuf:         defs 512
 lba:            defs 4
 cmd_arg:        defs 4
@@ -6307,6 +6563,10 @@ xm_expect:      defb 0
 con_raw:        defb 0
 ; con_back. 1 when this port has just returned to the shell.
 con_back:       defb 0
+; con_pfx. One byte per ASCI port. 1 means Ctrl-\ was the last byte
+; seen on that port and the next byte may be Ctrl-[ or Ctrl-].
+; port_turn owns it. A move, a bind, or con_raw clears the pair.
+con_pfx:        defs 2, 0
         ENDIF
 xm_mode:        defb 0
 pd_nz:          defb 0

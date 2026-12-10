@@ -19,10 +19,10 @@ login off
 # C-a q stays dead. C-a s is XMODEM send (below).
 bind q
 bind ^q
-# Mac Delete is RUBOUT ($7F). Current CPM-IDE ROM echoes the erased
-# character. Map Delete to BS ($08) until that ROM is updated, then
-# REMOVE this bindkey so $7F reaches the 8085 again.
-bindkey ^? stuff ^H
+# Mac Delete is RUBOUT ($7F). The CP/M CCP treats $7F and $08 as the
+# same rubout, so $7F now reaches the board unchanged. At the product
+# shell prompt $7F is the cold restart (Ctrl-Alt-Backspace) and $08
+# (Ctrl-H) is backspace.
 # Prefill XMODEM send/receive. Type the file path and Enter.
 # -q: lsx/lrx progress must not go down the serial line (CP/M then
 #     sees ASCII after block 1 and aborts: Cannot sync).

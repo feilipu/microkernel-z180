@@ -207,7 +207,8 @@ defc FN_RELEASE         = 13
 ; The proof binds bank A to ASCI0 and bank B to ASCI1.
 ; The product binds ASCI0 to the shell in shell_bind and leaves
 ; ASCI1 clear. cpm n on a running client binds this port to it.
-; Ctrl-[ and Ctrl-] move one.
+; The shell steps one with Ctrl-[ and Ctrl-]; a client owner
+; receives those bytes as data and steps with the Ctrl-\ prefix.
 ; port_wake_new readies a blocked task that gains the port, unless
 ; it is the disk waiter or already on a console chain. A client
 ; with no port yields in BIOS CONIN and stays ready. The shell
@@ -223,8 +224,8 @@ defc FN_CLEAR           = 16
 ; Monitor only. B is the ASCI port, 0 or 1. E is the client 0 through
 ; 6, or 0xFF for the shell. A is 0 when the port is bound, or 0xFF
 ; on a bad argument. The shell may be left with no port.
-; Ctrl-[ (0x1B) and Ctrl-] (0x1D) move that port across the shell
-; and the started clients. The key is not delivered.
+; The shell steps that port with Ctrl-[ (0x1B) and Ctrl-] (0x1D).
+; A client owner receives both as data and steps with Ctrl-\ first.
 defc FN_BIND            = 17
 ; Block until this task owns a serial port. The client BIOS does
 ; not call this. A client with no port yields and stays ready.

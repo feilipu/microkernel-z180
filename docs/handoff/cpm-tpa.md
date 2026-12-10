@@ -1,6 +1,6 @@
 # CP/M TPA handoff
 
-The contract below is the CP/M 2.2 rule and the plan in `docs/design/microkernel-z180-design.md`. The built image (CRC `0xD8D7`) implements it. The seated chip still runs the `0ef440d` image (CRC `0xF719`) until `flash` or a socket burn seats the rebuilt image. This file is the record of what changed. Do not treat the seated behaviour as the plan.
+The contract below is the CP/M 2.2 rule and the plan in `docs/design/microkernel-z180-design.md`. The built image (CRC `0xB9FE`) implements it. The seated chip still runs the `0ef440d` image (CRC `0xF719`) until `flash` or a socket burn seats the rebuilt image. This file is the record of what changed. Do not treat the seated behaviour as the plan.
 
 A transient program knows `CALL 5` and the word at `0001`. The word at `0006` is the BDOS entry, `0xE906`. That address is the lowest byte the system owns. The TPA is `0x0100` up to that byte. The program sets its stack there and may store through the CCP. The kernel has no stack and no storage in that range. The kernel stack is the common stack at `0xFFDE`. The kernel canary is `0x5A` at `0xFF5D`.
 
@@ -68,6 +68,7 @@ The architecture pages state this contract. The built image gets its CRC from `p
 
 ## Deviations recorded by the build
 
+- **BDOS function 1 console checks.** The copied DRI entry echoed a byte and returned it. CP/M 2.2 manual 5-11 says function 1 checks `CTRL-S` and `CTRL-P`. The generated fragment now consumes both: `CTRL-P` toggles the list echo, `CTRL-S` takes its resume key (`CTRL-S CTRL-C` warm-boots), and the read repeats. Function 2 and function 9 gain the same `CTRL-P` case in `ckconsol`; `CTRL-S` was already there. Function 6 stays uncooked. The BDOS stub stack is 128 bytes instead of 160 to fund the added code; 128 is still 2.6 times the DRI 48-byte stack and no product path nests deeper. `tools/adapt/drives_consoles.py` `port_input_check` applies the two anchored edits, so the CPM-IDE source is still the origin. The personality test image keeps its own 160-byte copy.
 - **Function 27 (HL = 0xFFFF).** No in-tree caller depends on the allocation vector. The full rework is the BDOS page growth: CCP `0xD000`, BDOS `0xD900`, entry `0xD906`, TPA `0x0100`–`0xD905`, with the 512-byte window in the client stub. The captain's standing cost acceptance covers the one-page TPA shrink. This change does not take it.
 - **CCP COM-load cap (F1).** The vendored CCP compares the load end against `CBASE` (`0xE000`), so the largest accepted COM ends at `0xDF00`; the contract top is `0xE806`. The deviation is the safe direction. The fix is a CPM-IDE change, not a post-link patch.
 - **BIOS disk entries (F4).** Disk I/O stays on BDOS. HOME/SELDSK/SETTRK/SETSEC/SETDMA/READ/WRITE return `A = 1`.

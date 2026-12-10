@@ -1450,9 +1450,10 @@ function dma_done(channel, cycles)
 end
 
 -- A segment is a shell line. `|` separates segments.
--- `^1D` is raw bytes and has no CR. `@1` selects the port for this
--- segment and the ones after it. `!1:Q` pushes bytes on that port and
--- does not wait. The shell starts on port 0. Ctrl-] is 0x1D.
+-- `^1D` is raw bytes and has no CR. A client steps the port with the
+-- `^1C` prefix. `@1` selects the port for this segment and the ones
+-- after it. `!1:Q` pushes bytes on that port and does not wait.
+-- The shell starts on port 0. Ctrl-] is 0x1D.
 -- The parser and the key state live in this function. The main chunk
 -- is already at Lua's 200-local limit.
 local product_keys = (function()

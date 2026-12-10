@@ -1341,6 +1341,19 @@ client_new:
         ENDIF
         di
         IF PRODUCT
+        ; A bank that is replaced starts with no held output. A segment
+        ; left by the previous client in this slot is released.
+        push bc
+        push de
+        push de
+        pop hl
+        call pt_slot
+        call cout_drop
+        call con_pfx_clear
+        pop de
+        pop bc
+        ENDIF
+        IF PRODUCT
         push bc
         ld a, c
         call reap_forget
@@ -1556,6 +1569,12 @@ client_exit:
         ENDIF
         ld a, 1
         ld (in_kernel), a
+        ; The exiting task may have been holding output for a port that
+        ; never came back. Release its slot and segment.
+        ld hl, (pxCurrentTCB)
+        call pt_slot
+        call cout_drop
+        call con_pfx_clear
         ld hl, (pxCurrentTCB)
         inc hl
         inc hl
@@ -1776,6 +1795,11 @@ sys_clear:
         ld d, 0
         add hl, de
         ld (hl), 0
+        ; A cleared bank keeps no held output and no pool segment.
+        ld a, (svc_arg)
+        inc a
+        call cout_drop
+        call con_pfx_clear
         call client_tcb
         push hl
         ld de, TCB_BBR
@@ -1922,9 +1946,20 @@ conout_gate:
         xor a
         jp return_a
 
-; cout_save. Keep one output byte for the current task. Sixteen bytes
-; fit. A full slot drops the new byte. The shell is slot 0. Clients
-; are slots 1 to 7. Call. Shell bank mapped. svc_arg holds the byte.
+; cout_save. Hold one output byte for the current task. A task with a
+; port never comes here. A task with no port takes one of two
+; 128-byte segments on its first byte and keeps it until the bytes
+; are sent. A full segment, or both segments in use, drops the new
+; byte. The shell is slot 0. Clients are slots 1 to 7.
+; Why this shape: 16 bytes per bank was 128 bytes of slot for six
+; banks that never print while detached, and 16 bytes is less than
+; one redraw. One shared 256-byte pool costs three bytes of bookkeeping
+; per bank and no per-bank buffer. One detached task can hold a full
+; redraw. Two can each hold half. A third is dropped on purpose: it
+; costs nothing and the replay is a best effort. The byte is sent
+; once; a port that leaves again mid-flush does not replay what was
+; already sent.
+; Call. Shell bank mapped. svc_arg holds the byte.
 ; Return. Stored or dropped. Clobber. AF, BC, DE, HL.
 cout_save:
         ld hl, (pxCurrentTCB)
@@ -1933,14 +1968,40 @@ cout_save:
         ret nc
         ld e, a
         ld d, 0
+        push de
         ld hl, cout_n
         add hl, de
         ld a, (hl)
-        cp 16
-        ret nc
-        ld c, a
-        inc (hl)
-        ld a, e
+        cp 128
+        jr nc, cs_full
+        ld c, a                 ; write index in this segment
+        ld hl, cout_seg
+        add hl, de
+        ld a, (hl)
+        or a
+        jr nz, cs_seg
+        ld a, (cout_alloc)
+        and 1
+        jr z, cs_a0
+        ld a, (cout_alloc)
+        and 2
+        jr nz, cs_full          ; both segments are held
+        ld a, 2
+        jr cs_take
+cs_a0:
+        ld a, 1
+cs_take:
+        ld (hl), a
+        ld b, a
+        ld a, (cout_alloc)
+        or b
+        ld (cout_alloc), a
+        ld a, b
+cs_seg:
+        dec a                   ; segment 1 or 2 -> base 0 or 128
+        add a, a
+        add a, a
+        add a, a
         add a, a
         add a, a
         add a, a
@@ -1952,12 +2013,20 @@ cout_save:
         add hl, de
         ld a, (svc_arg)
         ld (hl), a
+        pop de
+        ld hl, cout_n
+        add hl, de
+        inc (hl)
+        ret
+cs_full:
+        pop de
         ret
 
-; cout_flush. Send the bytes stored for the TCB in HL on the port
-; that now names it. A full transmitter leaves the rest stored.
+; cout_flush. Send the bytes held for the TCB in HL on the port that
+; now names it. A full transmitter leaves the rest stored. The
+; segment is released only when every byte has gone out.
 ; Call. HL holds the new owner. Shell bank mapped. Return. HL kept.
-; Clobber. AF, BC, DE.
+; Clobber. AF, BC, DE, HL, IX.
 cout_flush:
         push hl
         call pt_slot
@@ -1980,28 +2049,32 @@ cout_flush:
         ret nz
         ld b, 1
 cf_go:
-        push hl
-        ld hl, cout_n
         ld e, c
         ld d, 0
+        ld hl, cout_n
         add hl, de
         ld a, (hl)
         or a
-        jr z, cf_out
+        ret z                   ; nothing held
         push hl
-        ld e, a
+        pop ix                  ; IX = cout_n + slot
 cf_byte:
-        push bc
-        push de
-        push hl
-        ld a, c
-        add a, a
-        add a, a
-        add a, a
-        add a, a
-        ld e, a
-        ld d, 0
+        ld a, (ix + 0)
+        ld e, a                 ; held count
+        ld a, (ix + 8)          ; cout_at + slot
+        cp e
+        jr nc, cf_done
+        ld c, a                 ; read index
+        ld a, (ix + 16)         ; cout_seg + slot, 1 or 2
+        or a
+        jr z, cf_wipe           ; no segment: the count cannot be valid
+        dec a
         ld hl, cout_buf
+        jr z, cf_base
+        ld hl, cout_buf + 128
+cf_base:
+        ld e, c
+        ld d, 0
         add hl, de
         ld a, (hl)
         ld l, a
@@ -2014,41 +2087,71 @@ cf_p1:
         call asm_asci1_putc
 cf_did:
         ld a, l
-        pop hl
-        pop de
-        pop bc
         or a
-        jr nz, cf_left
-        push hl
-        push de
-        push bc
-        ld a, c
-        add a, a
-        add a, a
-        add a, a
-        add a, a
+        jr nz, cf_done          ; refused: keep the rest stored
+        inc (ix + 8)
+        jr cf_byte
+cf_done:
+        ld a, (ix + 0)
+        ld e, a
+        ld a, (ix + 8)
+        cp e
+        ret c                   ; not all sent: keep the segment
+        ld (ix + 0), 0
+        ld (ix + 8), 0
+        ld a, (ix + 16)
+        or a
+        ret z
+        dec a
+        jr z, cf_rel0
+        ld a, (cout_alloc)
+        and 0xFD
+        jr cf_rel
+cf_rel0:
+        ld a, (cout_alloc)
+        and 0xFE
+cf_rel:
+        ld (cout_alloc), a
+        ld (ix + 16), 0
+        ret
+
+; cf_wipe. A count with no segment. Forget it.
+cf_wipe:
+        ld (ix + 0), 0
+        ld (ix + 8), 0
+        ret
+
+; cout_drop. Free a ring slot and its held-output segment. A client that
+; is cleared or exits must not leave a segment allocated.
+; Call. A holds the slot 0 to 7. Shell bank mapped. Return. Slot clear.
+; Clobber. AF, DE, HL.
+cout_drop:
+        cp 8
+        ret nc
         ld e, a
         ld d, 0
-        ld hl, cout_buf
+        ld hl, cout_n
         add hl, de
-        ld d, h
-        ld e, l
-        inc hl
-        ld bc, 15
-        ldir
-        pop bc
-        pop de
-        pop hl
-        dec e
-        jr nz, cf_byte
-        pop hl
         ld (hl), 0
-        jr cf_out
-cf_left:
-        pop hl
-        ld (hl), e
-cf_out:
-        pop hl
+        ld hl, cout_at
+        add hl, de
+        ld (hl), 0
+        ld hl, cout_seg
+        add hl, de
+        ld a, (hl)
+        ld (hl), 0
+        or a
+        ret z
+        dec a
+        jr z, cd_bit0
+        ld a, (cout_alloc)
+        and 0xFD
+        ld (cout_alloc), a
+        ret
+cd_bit0:
+        ld a, (cout_alloc)
+        and 0xFE
+        ld (cout_alloc), a
         ret
 
 gate_block:
@@ -2075,10 +2178,11 @@ po_cmp:
         ret
 
 ; sys_bind. Attach one ASCI port to the shell or to a live client.
-; The shell may be left with no port. Ctrl-[ and Ctrl-] move a port
-; back. A task keeps one port: the other word is cleared when it
-; names the same TCB. A blocked task that gains the port and is not
-; already on a console chain is made ready.
+; The shell may be left with no port. The shell steps a port with
+; Ctrl-[ and Ctrl-]; a client uses the Ctrl-\ prefix. A task keeps
+; one port: the other word is cleared when it names the same TCB.
+; A blocked task that gains the port and is not already on a console
+; chain is made ready.
 ; Call. Shell bank mapped. Return. A is 0, or 0xFF.
 sys_bind:
         call sys_only_shell
@@ -2124,6 +2228,7 @@ bind_old:
         pop hl
 
 bind_store:
+        call con_pfx_clear
         ld a, (svc_port)
         or a
         jr nz, bind_st1
@@ -2173,32 +2278,95 @@ bind_bad:
         ld a, 0xFF
         jp return_a
 
-; port_turn. Ctrl-[ or Ctrl-] on the port in conin_port.
-; 0x1B steps down the ring. 0x1D steps up. Slot 0 is the shell.
-; Slots 1 to 7 are the clients, and only a started client counts.
-; The shell is always in the ring. A full circle stays.
-; The key is not delivered. A move rebinds this port.
+; port_turn. Console check for the byte in A on the port in conin_port.
+; A client owner receives every byte, so ESC (0x1B) and GS (0x1D) are
+; application data there. The shell owner keeps the single-key port
+; step: 0x1B down the ring, 0x1D up. Slot 0 is the shell. Slots 1 to 7
+; are the clients, and only a started client counts.
+; From either owner Ctrl-\ (0x1C) is a prefix. Ctrl-\ Ctrl-[ steps
+; down and Ctrl-\ Ctrl-] steps up. A lone prefix is consumed. A byte
+; after the prefix that is neither key is delivered as data, so an
+; application that receives 0x1C still gets the next byte.
+; A move rebinds this port. The mover is not given the key.
 ; Call. A holds the byte. Shell bank mapped. conin_port is 0 or 1.
-; Return. Carry clear: not a turn key, A kept.
-; Carry set, Z: consumed, this port stayed.
-; Carry set, NZ: consumed, this port moved.
-; Clobber. On a turn key, AF, BC, DE, HL. A plain byte keeps A.
+; Return. Carry clear: A is delivered, HL is kept (wake_port uses HL
+; as the chain link for wq_pop). Carry set, Z: consumed, this port
+; stayed. Carry set, NZ: consumed, this port moved.
+; Clobber. On a consumed key, AF, BC, DE, HL. A delivered byte keeps A.
 port_turn:
         push af
         ld a, (con_raw)
         or a
         jr z, pt_on
+        ; xget file data: a stale prefix must not eat a file byte.
+        xor a
+        ld (con_pfx), a
+        ld (con_pfx + 1), a
         pop af
         or a
         ret
 
 pt_on:
         pop af
-        cp 0x1B
-        jr z, pt_down
-        cp 0x1D
-        jr z, pt_up
+        ld b, a                 ; B keeps the byte: a call must not lose it
+        push hl                 ; HL is a live chain link on the delivery path
+        ld a, (conin_port)
+        ld e, a
+        ld d, 0
+        ld hl, con_pfx
+        add hl, de
+        ld a, (hl)
         or a
+        jr z, pt_nop
+        ld (hl), 0              ; the prefix is spent
+        ld a, b
+        cp 0x1B
+        jr z, pt_hit_down
+        cp 0x1D
+        jr z, pt_hit_up
+        pop hl
+        or a                    ; neither key: deliver this byte
+        ret
+
+pt_nop:
+        ld a, b
+        cp 0x1C
+        jr z, pt_pfx
+        call pt_is_shell
+        jr nz, pt_pass
+        ld a, b
+        cp 0x1B
+        jr z, pt_hit_down
+        cp 0x1D
+        jr z, pt_hit_up
+
+pt_pass:
+        pop hl
+        ld a, b
+        or a
+        ret
+
+pt_hit_down:
+        pop hl
+        jr pt_down
+
+pt_hit_up:
+        pop hl
+        jr pt_up
+
+; pt_pfx. Take Ctrl-\ as the port-step prefix for this port. The next
+; byte decides: Ctrl-[ moves down, Ctrl-] moves up. Anything else is
+; data. A lone prefix waits, and the read continues on the next byte.
+pt_pfx:
+        pop hl
+        ld a, (conin_port)
+        ld e, a
+        ld d, 0
+        ld hl, con_pfx
+        add hl, de
+        ld (hl), 1
+        xor a
+        scf
         ret
 
 pt_down:
@@ -2256,6 +2424,7 @@ pt_stay:
         ret
 
 pt_go:
+        call con_pfx_clear
         ld a, d
         call pt_tcb
         push hl
@@ -2346,6 +2515,26 @@ pt_owner:
 
 pto_1:
         ld hl, (PORT_TASK1)
+        ret
+
+; pt_is_shell. Z when the TCB bound to conin_port is the shell.
+; A client owner gets the single-key step bytes as data. Call. Shell
+; bank mapped. Return. Z for the shell, NZ for a client or no owner.
+; Clobber. AF, DE, HL. BC kept.
+pt_is_shell:
+        call pt_owner
+        ld de, TCB_SHELL
+        or a
+        sbc hl, de
+        ret
+
+; con_pfx_clear. Drop both Ctrl-\ prefixes. A create, clear, exit, or
+; bind changes which task would see the next byte.
+; Call. Shell bank mapped. Return. Cleared. Clobber. AF.
+con_pfx_clear:
+        xor a
+        ld (con_pfx), a
+        ld (con_pfx + 1), a
         ret
 
 ; pt_slot. Ring slot for the TCB in HL. Call. HL holds the TCB.
@@ -2588,11 +2777,18 @@ pw_have:
         xor a
         jp return_a
 
-; cout_n. Stored output count for the shell and the seven clients.
-; Slot 0 is the shell. Slots 1 to 7 are the clients. Sixteen bytes
-; each, in cout_buf. A full slot drops the next byte.
+; cout_n. Bytes held for the shell and the seven clients. Slot 0 is the
+; shell. Slots 1 to 7 are the clients.
+; cout_at. Next byte to send in that slot's segment.
+; cout_seg. 0 none, 1 cout_buf, 2 cout_buf+128.
+; cout_alloc. Bit 0 and bit 1 name a segment in use.
+; The pool is two 128-byte segments handed out on demand. See
+; cout_save for the size reason and the drop rule.
 cout_n:         defs 8, 0
-cout_buf:       defs 128, 0
+cout_at:        defs 8, 0
+cout_seg:       defs 8, 0
+cout_alloc:     defb 0
+cout_buf:       defs 256, 0
 
         ELSE
 shell_task:

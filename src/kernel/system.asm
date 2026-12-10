@@ -791,6 +791,18 @@ flash_enter:
         ld a, 0xF0
         out0 (CBR), a
         jp 0x0003
+
+; cold_reset. Shell cold restart. Ctrl-Alt-Backspace reaches the
+; product prompt as DEL (0x7F); the shell calls this. BBR 0 maps the
+; boot ROM at 0 and 0x1000, and this fetch is in common RAM, so the
+; write cannot unmap it. The ROM checks the payload header and starts
+; the kernel again, exactly as a power-on reset. The card is not
+; touched. Call. Return. Never.
+cold_reset:
+        di
+        xor a
+        out0 (BBR), a
+        jp 0
         ENDIF
 
 ; proof_done. Proof end. Disables interrupts and halts. The ticks run
