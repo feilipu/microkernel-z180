@@ -44,10 +44,14 @@
 ; entry_start through entry_code_end; nothing jumps here.
 entry_start:
 
-; prt0_isr. PRT0 vector stub. Pushes AF, tags the source, and joins
-; the shared frame. Call. Hardware interrupt, IFF clear. Return. Never
-; returns; ends in task_join. Clobber. AF, then the frame path owns all.
+; prt0_isr. PRT0 vector stub. Saves the interrupted SP, switches to the
+; kernel stack, pushes AF, counts the tick, tags the source, and joins
+; the shared mode split. The task stack keeps only the hardware return
+; PC. Call. Hardware interrupt, IFF clear. Return. Never returns; ends
+; in task_join. Clobber. AF, then the frame path owns all.
 prt0_isr:
+        ld (entry_sp), sp
+        ld sp, ENTRY_AF_TOP
         push af
         IF PRODUCT
         push hl
@@ -60,26 +64,52 @@ prt_tick_nz:
         pop hl
         ENDIF
         ld a, SRC_PRT
-        jr isr_frame
+        jr isr_mode
 
 ; asci0_isr. ASCI0 vector stub. Same shape as prt0_isr for SRC_ASCI0.
 ; Call. Hardware interrupt, IFF clear. Return. Never returns.
 asci0_isr:
+        ld (entry_sp), sp
+        ld sp, ENTRY_AF_TOP
         push af
         ld a, SRC_ASCI0
-        jr isr_frame
+        jr isr_mode
 
 ; asci1_isr. ASCI1 vector stub. Same shape as prt0_isr for SRC_ASCI1.
 ; Call. Hardware interrupt, IFF clear. Return. Never returns.
 asci1_isr:
+        ld (entry_sp), sp
+        ld sp, ENTRY_AF_TOP
         push af
         ld a, SRC_ASCI1
+        jr isr_mode
 
-; isr_frame. Shared interrupt frame. Records entry_kind, pushes the
-; FreeRTOS-order image with a synthesized IFF word, and joins task_join.
-; Call. AF pushed, A holds the SRC_ tag. Return. Never returns.
-isr_frame:
+; isr_mode. Task or kernel-mode stack split. A task's image goes to the
+; top of the empty kernel stack; the TCB slot takes it in task_entry. A
+; kernel-mode image goes below its interrupted SP, so the nested frame
+; never covers the outer return PC.
+; Call. AF is on the ENTRY_AF_TOP scratch, A holds the SRC_ tag, and
+; entry_sp holds the interrupted SP. Return. Never returns.
+isr_mode:
         ld (entry_kind), a
+        ld a, (in_kernel)
+        or a
+        jr nz, isr_kernel
+        ; Task mode. Move AF to the empty kernel stack top.
+        pop af
+        ld sp, STACK_TOP
+        push af
+        jr isr_frame
+isr_kernel:
+        ; Kernel mode. Move AF below the interrupted SP.
+        pop af
+        ld sp, (entry_sp)
+        push af
+
+; isr_frame. Shared interrupt frame. Pushes the FreeRTOS-order image
+; with a synthesized IFF word and joins task_join.
+; Call. AF pushed below the frame, A is scratch. Return. Never returns.
+isr_frame:
         ld a, 0x7F
         inc a
         push af
@@ -96,9 +126,10 @@ isr_frame:
         push iy
         jp task_join
 
-; syscall. Task syscall gate. Saves B and E, builds the same image an
-; interrupt pushes, and joins task_join. Call. C holds FN_, E the argument,
-; B the port. Return. Never returns. Clobber. All, via the frame path.
+; syscall. Task syscall gate. Saves the interrupted SP, switches to the
+; kernel stack, saves B and E, and joins the shared frame. Call. C holds
+; FN_, E the argument, B the port. Return. Never returns. Clobber. All,
+; via the frame path.
 syscall:
         ; The frame records interrupts enabled. Return always enables.
         ; A COM that entered with DI is resumed with EI.
@@ -106,25 +137,13 @@ syscall:
         IF HOST_BUILD
         out (PORT_OFF), a
         ENDIF
+        ld (entry_sp), sp
+        ld sp, ENTRY_AF_TOP
         push af
         ld (svc_slot), bc
         ld (svc_arg), de
         ld a, SRC_SYSCALL
-        ld (entry_kind), a
-        ld a, 0x7F
-        inc a
-        push af
-        push bc
-        push de
-        push hl
-        exx
-        ex af, af'
-        push af
-        push bc
-        push de
-        push hl
-        push ix
-        push iy
+        jr isr_mode
 
 ; task_join. Task or kernel-mode split. Reads in_kernel and takes the
 ; task path (task_entry) or the kernel path (kmode_entry).
@@ -134,33 +153,41 @@ task_join:
         or a
         jp nz, kmode_entry
 
-; task_entry. Task-path entry. Checks the stack canary and the SP, saves
-; SP and BBR, stores I as 0xFF, maps BANK_0, and sets in_kernel.
-; Call. Image on the task stack, BBR holds the task bank. Return. Never
-; returns; falls into serve or entry_syscall. Clobber. AF, BC, DE, HL.
+; task_entry. Task-path entry. Checks the saved task SP, records the
+; task BBR, maps BANK_0, and stores the entry frame in the TCB's
+; kernel-owned slot. Only the 2-byte hardware return PC stays on the
+; task stack. Sets in_kernel.
+; Call. The frame is at STACK_TOP-FRAME_BYTES, entry_sp holds the task
+; return-PC address, and BBR holds the task bank.
+; Return. Never returns; falls into serve or entry_syscall.
+; Clobber. AF, BC, DE, HL.
 task_entry:
-        ; The SP test runs before any call. An invalid task SP must not
-        ; get a return address pushed into common RAM.
-        ld hl, 0
-        add hl, sp
+        ; The SP test runs before the map. An invalid task SP must not
+        ; reach common memory.
+        ld hl, (entry_sp)
         ld a, h
         cp 0xF0
         jp nc, fail_sp
+        ; The proof runs clients in copies of the system bank, so the
+        ; canary check with that bank mapped reads the right byte. The
+        ; product checks after the shell map, where a client returns at
+        ; once and the fixed stacks are visible.
+        IF !PRODUCT
+        ld sp, STACK_TOP - FRAME_BYTES - 2
         call task_canary_check
-        ld hl, 0
-        add hl, sp
+        ld sp, STACK_TOP
+        ENDIF
         in0 a, (BBR)
-        ld c, a
+        ld (entry_bbr), a
 
 ; task_bbr_system. Scheduler BBR write 1 of 2. Maps the shell bank
 ; so the ready lists and TCBs are visible. The serial rings are in
 ; common RAM and do not need this map. Then loads the kernel SP.
-; HL already holds the task SP for the TCB store.
-; Call. HL holds the task SP, C holds BBR, DE holds pxCurrentTCB.
-; Return. SP is STACK_TOP, in_kernel set. Clobber. AF, DE, HL.
+; Call. The frame image is at STACK_TOP-FRAME_BYTES.
+; Return. SP is STACK_TOP. Clobber. AF, BC, DE, HL.
 task_bbr_system:
         ; Scheduler BBR write 1 of 2. Map the bank that holds the
-        ; ready lists. SP value stays in HL.
+        ; ready lists and TCBs.
         IF PRODUCT
         ld a, BBR_SHELL
         ELSE
@@ -168,17 +195,7 @@ task_bbr_system:
         ENDIF
         out0 (BBR), a
         ld sp, STACK_TOP
-        ld de, (pxCurrentTCB)
-        ld a, l
-        ld (de+), a
-        ld a, h
-        ld (de+), a
-        ld a, c
-        ld (de+), a
-        ; The kernel owns the vector page. A task LD I,A does not stick.
-        ld a, 0xFF
-        ld (de), a
-        ld a, 1
+        jp task_frame_store
 ; tick_flag. Commit point. Stores in_kernel and dispatches to serve or
 ; entry_syscall. The kernel stack and the flag are live before any enable.
 tick_flag:
@@ -205,10 +222,11 @@ tick_flag:
 
 ; Kernel-mode. The image was pushed on the kernel stack. Do not write
 ; a TCB and do not write BBR.
-; kmode_entry. Kernel-mode entry. The image sits on the kernel stack; no
-; TCB and no BBR is written. Counts nest_depth and serves the device.
-; Call. Image on the kernel stack, in_kernel set. Return. Never returns;
-; falls into kmode_pop. Clobber. AF, BC, DE, HL.
+; kmode_entry. Kernel-mode entry. The image sits below the interrupted
+; kernel SP; no TCB and no BBR is written. Counts nest_depth and serves
+; the device.
+; Call. Image below the interrupted SP, in_kernel set. Return. Never
+; returns; falls into kmode_pop. Clobber. AF, BC, DE, HL.
 kmode_entry:
         ld a, (KERNEL_CANARY)
         cp CANARY_KERNEL
@@ -1592,6 +1610,161 @@ wt1_back:
         ld hl, wait_tx1
         jp wq_push_head
 
+; task_canary_addr. Canary address. Computes the stack-guard byte below the
+; current thread's stack; idle's stack sits 0x400 below the shared CCP_ORG.
+; The scheduler bank is mapped, so this runs with the TCBs visible.
+; Call. Task bank mapped. Return. HL holds the canary address. Clobber. AF,
+; DE, HL.
+task_canary_addr:
+        IF PRODUCT
+        ld hl, (pxCurrentTCB)
+        ld de, TCB_DISK
+        or a
+        sbc hl, de
+        jr nz, canary_idle
+        ld hl, DISK_STACK - STACK_BYTES - 1
+        ret
+        ENDIF
+
+canary_idle:
+        ; The CCP_ORG fallback is the shell's canary in the shell bank.
+        ; A client TCB never reaches here. Nothing below 0xE906 in a
+        ; client bank is a kernel address.
+        ld hl, (pxCurrentTCB)
+        ld de, TCB_IDLE
+        or a
+        sbc hl, de
+        ld hl, CCP_ORG - STACK_BYTES - 1
+        ret nz
+        ld hl, CCP_ORG - 0x400 - STACK_BYTES - 1
+        ret
+
+; Fail when the canary byte is not CANARY_TASK. A client bank has no
+; kernel canary: every byte below 0xE906 is the program's TPA, including
+; the stack the program chooses. The client check returns at once below.
+; The shell, disk thread, and idle still have a canary under their fixed
+; stacks. A probe sets canary_expect, smashes the byte, and calls here;
+; the byte is restored and ovf_ok is set instead of stopping the machine.
+; Call. Task bank mapped. Return. Canary intact, or ovf_ok set.
+; A client returns at once. Clobber. AF, DE, HL.
+task_canary_check:
+        IF PRODUCT
+        ld hl, (pxCurrentTCB)
+        ld de, TCB_A
+        or a
+        sbc hl, de
+        jr c, tcc_body
+        ld hl, (pxCurrentTCB)
+        ld de, TCB_IDLE
+        or a
+        sbc hl, de
+        jr c, tcc_client
+        ENDIF
+tcc_body:
+        call task_canary_addr
+        ld a, (hl)
+        cp CANARY_TASK
+        ret z
+        ld a, (canary_expect)
+        or a
+        jp z, fail_canary_task
+        xor a
+        ld (canary_expect), a
+        ld (hl), CANARY_TASK
+        ld a, 1
+        ld (ovf_ok), a
+        ret
+
+        IF PRODUCT
+; tcc_client. A client TCB. The client bank has no kernel canary, so
+; there is nothing to check. The program owns every byte below 0xE906.
+tcc_client:
+        ret
+        ENDIF
+
+; task_frame_store. Copy the 22-byte entry image from the top of the
+; kernel stack into the current TCB's frame slot, then record the task
+; SP, BBR, and I. The task stack keeps only the return PC.
+; Call. SP is STACK_TOP, entry_sp holds the return-PC address, and
+; entry_bbr holds the task bank. Return. Never; joins tick_flag.
+task_frame_store:
+        ld hl, (pxCurrentTCB)
+        ld de, TCB_FRAME
+        add hl, de
+        ex de, hl
+        ld hl, STACK_TOP - FRAME_BYTES
+        ld bc, FRAME_BYTES
+        ldir
+        ld hl, (pxCurrentTCB)
+        ld de, (entry_sp)
+        ld (hl+), e
+        ld (hl+), d
+        ld a, (entry_bbr)
+        ld (hl+), a
+        ; The kernel owns the vector page. A task LD I,A does not stick.
+        ld a, 0xFF
+        ld (hl), a
+        IF PRODUCT
+        ; A client TCB returns at once. A fixed-stack task checks its
+        ; canary now that the shell bank and kernel stack are live.
+        call task_canary_check
+        ENDIF
+        ld a, 1
+        jp tick_flag
+
+; The fail-closed stop paths share the scheduler bank, so they live in
+; the bank window with the TCBs. Every caller maps that bank first.
+
+; nu_fail. Proof stop. Prints FAIL plus the letter in E, raises PORT_STOP,
+; and ends at proof_done. Call. E holds the reason letter. Return. Never.
+nu_fail:
+        IF PRODUCT
+        ld a, BBR_SHELL
+        out0 (BBR), a
+        ENDIF
+        ld a, 1
+        out (PORT_BANNER), a
+        ld hl, s_fail
+        call puts
+        ld a, e
+        call putc
+        ld a, 10
+        call putc
+        ld a, 1
+        out (PORT_STOP), a
+        jp proof_done
+
+; fail_canary_task. Task stack smashed its canary. Kills only that task.
+fail_canary_task:
+        jp fault_task
+
+; fail_canary_kernel. Kernel stack smashed its canary. Stops with 'K'.
+fail_canary_kernel:
+        ld e, 'K'
+        jp nu_fail
+
+; fail_nest. Nest depth hit NEST_LIMIT, or resume saw depth set. 'N'.
+fail_nest:
+        ld e, 'N'
+        jp nu_fail
+
+; fail_svc. A genuine kernel invariant: a syscall from kernel mode, a
+; dead sys_done with no waiter, or an empty pop on a chain already
+; tested non-empty. Client-reachable paths resume with A = 0xFF.
+fail_svc:
+        ld e, 'V'
+        jp nu_fail
+
+; fail_empty. No ready thread. Stops with 'E'.
+fail_empty:
+        ld e, 'E'
+        jp nu_fail
+
+; fail_spin. A blocked TCB was still listed. Stops with 'P'.
+fail_spin:
+        ld e, 'P'
+        jp nu_fail
+
         IF !PRODUCT
         SECTION code_common
         ENDIF
@@ -1728,9 +1901,10 @@ select_keep:
         SECTION code_common
 
 ; task_resume. Resume the chosen thread. Loads SP/BBR/I from the TCB,
-; patches a pending syscall result into the stacked A, clears in_kernel,
-; restores IL, and enables: RET for a syscall return, RETI for interrupt.
-; A pending syscall patches A and uses RET; an interrupt uses RETI.
+; patches a pending syscall result into the saved A, restores the
+; register image from the TCB frame slot, maps the task, and returns
+; with RET or RETI. The task stack holds only the return PC.
+; A syscall return always enables; an interrupt keeps the saved IFF.
 ; Call. pxCurrentTCB holds a ready TCB, nest_depth clear. Return. Never.
 task_resume:
         di
@@ -1761,20 +1935,47 @@ task_resume:
         ld a, h
         cp 0xF0
         jp nc, fail_sp
-
-task_bbr_task:
-        ; Scheduler BBR write 2 of 2. Map the task. SP stays in HL.
-        out0 (BBR), c
-        ld sp, hl
+        ld (resume_sp), hl
+        ld a, c
+        ld (resume_bbr), a
+        ; Choose the return tail. A syscall always resumes with EI and
+        ; RET. An interrupt keeps the saved IFF and uses RETI.
         ld a, (resume_ret)
         or a
-        jr z, resume_no_patch
-        ld hl, FRAME_A
-        add hl, sp
+        jr nz, tr_syscall
+        ld hl, (pxCurrentTCB)
+        ld de, TCB_FRAME + 18
+        add hl, de
+        ld a, (hl)
+        and 0x04
+        jr z, tr_int_di
+        ld hl, r_tail_reti_ei
+        jr tr_set_tail
+tr_int_di:
+        ld hl, r_tail_reti_di
+        jr tr_set_tail
+tr_syscall:
+        ld hl, r_tail_ret_ei
+tr_set_tail:
+        ld (resume_tail), hl
+        ; Patch the saved A when a syscall result is pending.
+        ld a, (resume_ret)
+        or a
+        jr z, tr_no_patch
+        ld hl, (pxCurrentTCB)
+        ld de, TCB_FRAME + FRAME_A
+        add hl, de
         ld a, (resume_a)
         ld (hl), a
-; resume_no_patch. No syscall result pending. Skips the stacked-A patch.
-resume_no_patch:
+tr_no_patch:
+        xor a
+        ld (in_kernel), a
+        ; The slot is the restore stack. The last word is the task AF,
+        ; so its flags survive the flag-neutral tail below.
+        ld hl, (pxCurrentTCB)
+        ld de, TCB_FRAME
+        add hl, de
+        ld sp, hl
         ; The kernel owns the vector page. A task LD I,A does not stick
         ; past the next kernel enable. This store repairs the resume.
         ld a, 0xFF
@@ -1791,65 +1992,57 @@ resume_no_patch:
         pop de
         pop bc
         pop af
-        jp po, task_iff0
-        ; Still DI. Clear the kernel flag before the user AF is live,
-        ; so the result byte survives ei / ret.
-        xor a
-        ld (in_kernel), a
         pop af
+        ; All task registers are live. Save the three the map needs,
+        ; then hand the tail a flag-neutral jump.
+        ld (resume_a), a
+        ld (resume_bc), bc
+        ld (resume_hl), hl
+        ; Restore IL while A is still scratch.
+        ld a, 0xE0
+        out0 (IL), a
+        ld a, (resume_bbr)
+        ld c, a
+        ld hl, (resume_sp)
+
+task_bbr_task:
+        ; Scheduler BBR write 2 of 2. Map the task. The next
+        ; instruction sets the task SP to the return PC.
+        out0 (BBR), c
+        ld sp, hl
+        ld a, (resume_a)
+        ld bc, (resume_bc)
+        ld hl, (resume_tail)
+        jp (hl)
+
+; The four tails. Each restores the last register and ends the thread.
+; No instruction here touches F: the task's flags are already live.
+r_tail_ret_ei:
+        ld hl, (resume_hl)
         IF HOST_BUILD
         out (PORT_HOLD), a
         ENDIF
-        push af
-        ld a, (resume_ret)
-        or a
-        jr z, resume_iret
-        pop af
-        push af
-        ld a, 0xE0
-        out0 (IL), a
-        pop af
 task_resume_ei:
         ; Flag-plus-stack before enable (N1).
         ei
         ret
 
-; resume_iret. Interrupt return. The stacked IFF was set; use reti.
-resume_iret:
-        pop af
-        push af
-        ld a, 0xE0
-        out0 (IL), a
-        pop af
+r_tail_reti_ei:
+        ld hl, (resume_hl)
+        IF HOST_BUILD
+        out (PORT_HOLD), a
+        ENDIF
 resume_iret_ei:
         ; Flag-plus-stack before enable (N1).
         ei
         reti
 
-; task_iff0. IFF-clear resume. The saved image had IFF clear: clear
-; in_kernel and return with interrupts still clear.
-task_iff0:
-        xor a
-        ld (in_kernel), a
-        pop af
-        push af
-        ld a, 0xE0
-        out0 (IL), a
-        pop af
-        push af
-        ld a, (resume_ret)
-        or a
-        jr z, task_iff0_iret
-        pop af
+r_tail_ret_di:
+        ld hl, (resume_hl)
         ret
 
-; task_iff0_iret. IFF-clear interrupt return. reti with IFF clear.
-task_iff0_iret:
-        pop af
-        push af
-        ld a, 0xE0
-        out0 (IL), a
-        pop af
+r_tail_reti_di:
+        ld hl, (resume_hl)
         reti
 
 ; list_init. Empty ready list. Zeroes the count and points the index and the
@@ -1943,77 +2136,6 @@ spur_kept:
         ei
         reti
 
-; task_canary_addr. Canary address. Computes the stack-guard byte below the
-; current thread's stack; idle's stack sits 0x400 below the shared CCP_ORG.
-; Call. Task bank mapped. Return. HL holds the canary address. Clobber. AF,
-; DE, HL.
-task_canary_addr:
-        IF PRODUCT
-        ld hl, (pxCurrentTCB)
-        ld de, TCB_DISK
-        or a
-        sbc hl, de
-        jr nz, canary_idle
-        ld hl, DISK_STACK - STACK_BYTES - 1
-        ret
-        ENDIF
-
-canary_idle:
-        ; The CCP_ORG fallback is the shell's canary in the shell bank.
-        ; A client TCB never reaches here. Nothing below 0xE906 in a
-        ; client bank is a kernel address.
-        ld hl, (pxCurrentTCB)
-        ld de, TCB_IDLE
-        or a
-        sbc hl, de
-        ld hl, CCP_ORG - STACK_BYTES - 1
-        ret nz
-        ld hl, CCP_ORG - 0x400 - STACK_BYTES - 1
-        ret
-
-; Fail when the canary byte is not CANARY_TASK. A client bank has no
-; kernel canary: every byte below 0xE906 is the program's TPA, including
-; the stack the program chooses. The client check returns at once below.
-; The shell, disk thread, and idle still have a canary under their fixed
-; stacks. A probe sets canary_expect, smashes the byte, and calls here;
-; the byte is restored and ovf_ok is set instead of stopping the machine.
-; Call. Task bank mapped. Return. Canary intact, or ovf_ok set.
-; A client returns at once. Clobber. AF, DE, HL.
-task_canary_check:
-        IF PRODUCT
-        ld hl, (pxCurrentTCB)
-        ld de, TCB_A
-        or a
-        sbc hl, de
-        jr c, tcc_body
-        ld hl, (pxCurrentTCB)
-        ld de, TCB_IDLE
-        or a
-        sbc hl, de
-        jr c, tcc_client
-        ENDIF
-tcc_body:
-        call task_canary_addr
-        ld a, (hl)
-        cp CANARY_TASK
-        ret z
-        ld a, (canary_expect)
-        or a
-        jp z, fail_canary_task
-        xor a
-        ld (canary_expect), a
-        ld (hl), CANARY_TASK
-        ld a, 1
-        ld (ovf_ok), a
-        ret
-
-        IF PRODUCT
-; tcc_client. A client TCB. The client bank has no kernel canary, so
-; there is nothing to check. The program owns every byte below 0xE906.
-tcc_client:
-        ret
-        ENDIF
-
 ; enqueue_waiter. Queue the current thread for disk. Appends pxCurrentTCB
 ; to q_waiters; Q_SLOTS is 2, so the index mask is 1.
 ; Call. BANK_0 mapped. Return. Queued. Clobber. AF, DE, HL.
@@ -2103,59 +2225,9 @@ fault_task:
         call mark_blocked
         jp nu_decision
 
-; nu_fail. Proof stop. Prints FAIL plus the letter in E, raises PORT_STOP,
-; and ends at proof_done. Call. E holds the reason letter. Return. Never.
-nu_fail:
-        IF PRODUCT
-        ld a, BBR_SHELL
-        out0 (BBR), a
-        ENDIF
-        ld a, 1
-        out (PORT_BANNER), a
-        ld hl, s_fail
-        call puts
-        ld a, e
-        call putc
-        ld a, 10
-        call putc
-        ld a, 1
-        out (PORT_STOP), a
-        jp proof_done
-
-; fail_canary_task. Task stack smashed its canary. Kills only that task.
-fail_canary_task:
-        jp fault_task
-
-; fail_canary_kernel. Kernel stack smashed its canary. Stops with 'K'.
-fail_canary_kernel:
-        ld e, 'K'
-        jp nu_fail
-
 ; fail_sp. A task SP reached common memory. Kills only that task.
 fail_sp:
         jp fault_task
-
-; fail_nest. Nest depth hit NEST_LIMIT, or resume saw depth set. 'N'.
-fail_nest:
-        ld e, 'N'
-        jp nu_fail
-
-; fail_svc. A genuine kernel invariant: a syscall from kernel mode, a
-; dead sys_done with no waiter, or an empty pop on a chain already
-; tested non-empty. Client-reachable paths resume with A = 0xFF.
-fail_svc:
-        ld e, 'V'
-        jp nu_fail
-
-; fail_empty. No ready thread. Stops with 'E'.
-fail_empty:
-        ld e, 'E'
-        jp nu_fail
-
-; fail_spin. A blocked TCB was still listed. Stops with 'P'.
-fail_spin:
-        ld e, 'P'
-        jp nu_fail
 
 ; entry_code_end. End of the nucleus code region marker for the map.
 entry_code_end:
@@ -2169,6 +2241,13 @@ canary_expect:  defb 0
 ovf_ok:         defb 0
 resume_ret:     defb 0
 resume_a:       defb 0
+resume_bbr:     defb 0
+resume_sp:      defw 0
+resume_bc:      defw 0
+resume_hl:      defw 0
+resume_tail:    defw 0
+entry_sp:       defw 0
+entry_bbr:      defb 0
 spur_hits:      defw 0
 asci0_rx_wake:  defb 0
 asci1_rx_wake:  defb 0

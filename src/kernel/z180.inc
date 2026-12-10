@@ -136,6 +136,19 @@ defc READY3             = READY2 + LIST_SIZE
 defc READY_TOP          = READY0 + (READY_LISTS - 1) * LIST_SIZE
         ENDIF
 
+; The entry frame a running task's interrupt or CALL would otherwise
+; push on the task stack. The kernel saves it in the TCB's own slot and
+; leaves only the 2-byte hardware return PC on the task stack, so the
+; program owns every byte of its TPA below 0xE906.
+defc FRAME_BYTES        = 22
+defc FRAME_A            = 21
+; Common-RAM bounce for build_frame. The gap is above the product
+; ASCI1 transmit ring (ends 0xFE7F) and below the BIOS table (0xFF00).
+defc FRAME_TMP          = 0xFE80
+; Entry AF scratch. A stub saves AF here before it switches SP, so it
+; never writes over the hardware return PC at the interrupted SP.
+defc ENTRY_AF_TOP       = 0xFE9A
+
 defc TCB_SP             = 0
 defc TCB_BBR            = 2
 defc TCB_I              = 3
@@ -144,13 +157,18 @@ defc TCB_STATE          = 5
 defc TCB_SVC            = 6
 defc TCB_RES            = 7
 defc TCB_ITEM           = 8
-defc TCB_BYTES          = 18
+; Kernel-owned copy of the register image. The layout is the task-stack
+; order: IY, IX, HL', DE', BC', AF', HL, DE, BC, IFF, AF.
+defc TCB_FRAME          = TCB_ITEM + ITEM_SIZE
+defc TCB_BYTES          = TCB_FRAME + FRAME_BYTES
 
 defc STATE_READY        = 0
 defc STATE_BLOCKED      = 1
 
         IF !PRODUCT
-defc TCB_DISK           = 0x0300
+; The proof image packs six TCBs, each with its 22-byte frame slot,
+; from 0x0228 to 0x0317. The ready lists end at 0x0227.
+defc TCB_DISK           = 0x0228
 defc TCB_A              = TCB_DISK + TCB_BYTES
 defc TCB_B              = TCB_A + TCB_BYTES
 defc TCB_C              = TCB_B + TCB_BYTES
@@ -230,9 +248,6 @@ defc FN_BIND            = 17
 ; Block until this task owns a serial port. The client BIOS does
 ; not call this. A client with no port yields and stays ready.
 defc FN_PWAIT           = 20
-
-defc FRAME_BYTES        = 22
-defc FRAME_A            = 21
 
 ; One nested frame is the hardware PC plus FRAME_BYTES, 24 bytes.
 ; Five frames are 120 bytes. SP is then 0xFF66, nine bytes above the

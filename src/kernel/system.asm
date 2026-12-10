@@ -562,9 +562,11 @@ plant_fcb:
         ret
 
 ; C = bank, HL = stack top, DE = tcb. IFF is off.
-; build_frame. Frame a thread. Plants the task canary and pushes a
+; build_frame. Frame a thread. Plants the task canary and builds a
 ; FreeRTOS-order register image (PC, AF, synthesized IFF word, the rest)
-; on the thread's stack, then records SP/BBR/I in the TCB.
+; on the thread's stack. The image is then copied into the TCB's
+; kernel-owned frame slot; only the 2-byte return PC stays on the task
+; stack. Records SP/BBR/I in the TCB.
 ; The syscall flag and the result byte are cleared. Priority and
 ; state are left for the caller.
 ; Call. C holds the bank, HL the stack top, DE the TCB, frame_pc set,
@@ -612,6 +614,12 @@ build_push:
         ld hl, 0
         add hl, sp
         ld (frame_sp), hl
+        ; Copy the 22-byte image to the common bounce. The copy
+        ; survives the bank switch; the task stack keeps the PC.
+        ld hl, (frame_sp)
+        ld de, FRAME_TMP
+        ld bc, FRAME_BYTES
+        ldir
         ld hl, (frame_ksp)
         ld sp, hl
         IF PRODUCT
@@ -620,8 +628,21 @@ build_push:
         ld a, BBR_SYSTEM
         ENDIF
         out0 (BBR), a
+        ; Copy the bounce image into this TCB's frame slot.
+        ld hl, (frame_tcb)
+        ld bc, TCB_FRAME
+        add hl, bc
+        ex de, hl
+        ld hl, FRAME_TMP
+        ld bc, FRAME_BYTES
+        ldir
+        ; TCB_SP is the address of the return PC, not the frame base.
         ld hl, (frame_tcb)
         ld de, (frame_sp)
+        ld bc, FRAME_BYTES
+        ex de, hl
+        add hl, bc
+        ex de, hl
         ld (hl+), e
         ld (hl+), d
         ld a, (frame_bbr)
