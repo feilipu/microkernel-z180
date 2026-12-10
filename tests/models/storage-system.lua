@@ -1132,7 +1132,9 @@ function memory_write(addr, value, typ, cycles)
         local cur = (mem[probe.px] or 0) | ((mem[probe.px + 1] or 0) << 8)
         for name, tcb in pairs(probe.tcb) do
             local top = probe.top[name]
-            if cur == tcb and logical >= top - 128 and logical <= top - 23 then
+            -- The kernel leaves only the 2-byte hardware return PC on a
+            -- task stack, so the window includes the top of the stack.
+            if cur == tcb and logical >= top - 128 and logical <= top - 1 then
                 local low = probe.low[name]
                 if low == nil or logical < low then
                     probe.low[name] = logical
