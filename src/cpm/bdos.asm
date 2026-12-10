@@ -118,8 +118,7 @@ wboot:
         jp syscall
 
 ; wboot_stop. No COM running. Function 0 goes through the common BIOS
-; entry, which keeps the TRAP split and reaches the CCP reloader. The
-; two pad bytes keep this stub the same length, tail 0xF000.
+; entry, which keeps the TRAP split and reaches the CCP reloader.
 wboot_stop:
         IF PRODUCT
         jp cpm_bios_wboot

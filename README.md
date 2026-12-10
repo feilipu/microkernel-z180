@@ -2,7 +2,7 @@
 
 This is a preemptive kernel for the Z180. It runs several CP/M 2.2 programs at the same time. Each program has its own bank, its own page zero, and its own transient program area. The shell is a task beside them. A 256 Hz tick preempts. The disk thread and the shell outrank a client, so a long program does not own the machine.
 
-Start a program with `cpm`. The shell prints `Bank N` and returns to the prompt. That program stays scheduled with no serial port attached. Up to 16 bytes of console output are kept until a port arrives. Console input yields until a port is bound, then waits for a byte. `banks` names that client warm and prints the directory it was mounted from. A stopped or running row names that directory too. The shell row is `0 shell` while the shell holds ASCI0. Give it a serial port with `Ctrl-[` or `Ctrl-]`, or take the port back. A step back onto the shell prints `Returned`. The shell can hold neither port. The board has two ASCI ports and seven client banks, so several programs run while two of them can talk.
+Start a program with `cpm`. The shell prints `Bank N` and returns to the prompt. That program stays scheduled with no serial port attached. Console output for a task with no port is held in a shared 256-byte pool: 128 bytes for one detached task, or 128 bytes each for two; a third detached task's output is dropped. Console input yields until a port is bound, then waits for a byte. `banks` names that client warm and prints the directory it was mounted from. A stopped or running row names that directory too. The shell row is `0 shell` while the shell holds ASCI0. Give it a serial port with `Ctrl-[` or `Ctrl-]`, or take the port back. A step back onto the shell prints `Returned`. The shell can hold neither port. The board has two ASCI ports and seven client banks, so several programs run while two of them can talk.
 
 The machine is a Small Computer Workshop board. The prototype is the SC131: 512 KB of flash, 512 KB of SRAM, and an SD card, at 36.864 MHz. Drives `A` through `P` are directories on one FAT32 volume. One disk thread serves every client. A file that another bank already holds is refused for open and for read. `flash` programs a new image in place and leaves sector 0 on the chip.
 
@@ -30,7 +30,7 @@ The prompt is `>`.
 - `cpm` mounts `A` through `P` of the working directory on the lowest free bank and starts CP/M. The shell stays at the prompt.
 - `cpm n` starts bank `n`. The shell stays at the prompt. A bank that has never been mounted still starts.
 - `cpm path n` mounts that directory on bank `n` when that bank has no client. A live client prints `warm bank N` and keeps its drives. Exit leaves the bank cold, so the same command starts it again.
-- `Ctrl-[` moves the port that received the key to the next lower started client. `Ctrl-]` moves it to the next higher one. The shell is in that ring. The key is not delivered to the program.
+- At the shell, `Ctrl-[` moves the port that received the key to the next lower started client. `Ctrl-]` moves it to the next higher one. The shell is in that ring. A client owner receives `0x1B` and `0x1D` as data; from a client, `Ctrl-\` then `Ctrl-[` or `Ctrl-]` moves the port. A lone prefix is consumed and the next byte is delivered.
 - `rm name` deletes one file. A directory or a read-only file is refused.
 - `cp src dst` copies one file. The same name in the same directory does nothing.
 - `mv src dst` moves one file. An existing destination is refused.
