@@ -45,7 +45,7 @@ The shell command loop is `shell_task` in that bank. It is not kernel code.
 
 ## Flash image
 
-`make plan` runs `tools/pack_plan.py` and writes `build/images/plan/socket.bin`. The file is 524288 bytes. Sector 0 is the boot ROM. The payload header starts at `0x1000`. The payload length is `0x1FF7E`. The CRC is `0xB9FE`. The seated record is `docs/bench/board-test.md`.
+`make plan` runs `tools/pack_plan.py` and writes `build/images/plan/socket.bin`. The file is 524288 bytes. Sector 0 is the boot ROM. The payload header starts at `0x1000`. The payload length is `0x1FF7E`. The CRC is `0xD190`. The seated record is `docs/bench/board-test.md`.
 
 The boot ROM and the burner accept a payload length below `0x7EB00`. The burner's 128-byte chunk and scratch sit at physical `0xFFB00` and `0xFFC00`, so a longer image would overwrite them. A longer header is refused before the first erase. The plan length `0x1FF7E` is below that limit.
 
@@ -67,7 +67,7 @@ In the linked image, address `0x1000` is `shell_main`, a jump to `proof_main`. B
 
 A return from the program, BDOS function 0, and a warm boot copy the CCP (`0xE000`–`0xE8FF`) back from bank 0 before the CCP is fetched. The copy reads the user and the drive first. Those bytes stay in the stub. Function 31 returns `bdos_dpb` from this bank. The block shift is 4, so one left shift turns free 2 KB blocks into kilobytes. The CP/M record buffer is `bdos_rec`, 128 bytes, inside the stub. The host sector buffer is `secbuf`, 512 bytes, at `0xA7C7` in the seated shell bank. Later links move that symbol. Read it in `build/images/product/system.map`. The disk thread owns it. DMA0 copies one 128-byte record out of it. The allocation bitmap stays with that thread. A client bank does not hold it.
 
-The built image implements this contract: it plants no client canary, reloads the CCP on a return, function 0, and warm boot, and keeps the allocation bitmap out of the TPA. That image is seated. CRC `0xB9FE` was programmed in place on 10 December 2026. The record is `docs/bench/board-test.md`. The `0ef440d` image (CRC `0xF719`) planted a client canary at `0xE87F`, skipped that check, jumped to the resident CCP without a copy, and wrote the allocation bitmap at `0xDE00`. The code list is `docs/handoff/cpm-tpa.md`.
+The built image implements this contract: it plants no client canary, reloads the CCP on a return, function 0, and warm boot, and keeps the allocation bitmap out of the TPA. That image is seated. CRC `0xB9FE` was programmed in place on 10 December 2026. The record is `docs/bench/board-test.md`. The rebuilt image from this tree is CRC `0xD190`; it is not seated. The `0ef440d` image (CRC `0xF719`) planted a client canary at `0xE87F`, skipped that check, jumped to the resident CCP without a copy, and wrote the allocation bitmap at `0xDE00`. The code list is `docs/handoff/cpm-tpa.md`.
 
 The disk thread starts the card and mounts it on the first request. It counts free clusters into the volume record and does not write that count back. A sector transfer uses the shell CSI/O driver through `secbuf`. The letter clusters are the shell drive row for that client. The disk task and idle run in the shell bank. The disk stack is `0xE100`. The idle stack is `0xE500`. The shell stack is `0xE900`. Those three stacks are kernel tasks in the shell bank. They are not a client TPA.
 

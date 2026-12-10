@@ -73,3 +73,23 @@ The architecture pages state this contract. The built image gets its CRC from `p
 - **CCP COM-load cap (F1).** The vendored CCP compares the load end against `CBASE` (`0xE000`), so the largest accepted COM ends at `0xDF00`; the contract top is `0xE806`. The deviation is the safe direction. The fix is a CPM-IDE change, not a post-link patch.
 - **BIOS disk entries (F4).** Disk I/O stays on BDOS. HOME/SELDSK/SETTRK/SETSEC/SETDMA/READ/WRITE return `A = 1`.
 - **ASCI0 receive ring.** The product shrinks the ring from 256 to 128 bytes (96-byte `/RTS` threshold, 9.2 ms) to fund the common CCP reloader and `dma_rec`. ASCI1 stays at 256/128 because it has no `/RTS`. The proof images keep 256.
+
+## Frame slot (rebuild after `0xB9FE`)
+
+The STAT hang showed that the kernel's 22-byte entry image cannot live on
+the program's stack: STAT keeps its saved caller SP at `0x1532`, 34 bytes
+below its stack top, and the frame overwrote it. The rebuild moves the
+image into a kernel-owned slot.
+
+| Site | What it does |
+| --- | --- |
+| `src/kernel/z180.inc` `TCB_FRAME` | 22 bytes at `TCB + 18`, after the list item. `TCB_BYTES` is 40. |
+| `src/kernel/system.asm` `build_frame` | Builds the initial image once, copies it to the slot, writes the PC at `frame_top - 2`, and stores that PC address in `TCB_SP`. |
+| `src/kernel/nucleus.asm` `prt0_isr`/`asci0_isr`/`asci1_isr`/`syscall` | Save the interrupted SP in `entry_sp` and AF in the `ENTRY_AF_TOP` scratch. |
+| `src/kernel/nucleus.asm` `isr_mode` | A task image goes to the empty kernel stack; a kernel-mode image goes below the interrupted SP. |
+| `src/kernel/nucleus.asm` `task_frame_store` | Copies the 22-byte image to `TCB_FRAME` and stores `TCB_SP`, BBR, and I. |
+| `src/kernel/nucleus.asm` `task_resume` | Restores the image from the slot, sets `SP = TCB_SP`, and RETs or RETIs to the return PC. |
+
+The task stack keeps only the 2-byte hardware or `CALL` return PC. The
+initial 24-byte image is still built inside the CCP's 32-byte stack
+reserve at creation, which is the same allocation the F5 check pins.

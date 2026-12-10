@@ -226,7 +226,7 @@ There is no ring at `0xC000`. A store at `0xFB80` hits the live rings. Serve doe
 
 Interrupt entry stays in common memory. The two scheduler `BBR` and SP pairs stay there. The ASCI driver, serve, and the resume epilogue stay there. `nu_decision`, the waiter walk, `install_bank`, `dma_span`, and `idle_task` run in the shell bank. A call from common memory into that bank is valid while `BBR` is `0xF0`.
 
-The UART service runs after the kernel stack load. The task frame already sits on the task stack at the `BBR` write. A call before that load uses the task stack. One character costs 3520 T-states. The `BBR` write and the stack load take a few T-states. That order stays.
+The UART service runs after the kernel stack load. A task entry builds its image on the empty kernel stack and copies it into the TCB slot; the task stack keeps only the 2-byte return PC. One character costs 3520 T-states. The `BBR` write and the stack load take a few T-states. That order stays.
 
 A task stack lives in its bank, so its saved SP is below `0xF000`. The entry path rejects a stack that has climbed into common.
 
@@ -270,7 +270,7 @@ The seated boot is sector 0, then the plan payload at physical `0x1000`.
 
 ## 3. Task life cycle
 
-A thread is a TCB plus a register image on a stack in its bank. The TCB fields are SP, BBR, I, priority, state, a one-byte syscall result flag, the result byte, and a list item (`src/kernel/z180.inc`). `I` is stored for the banked fault and kill path; `task_resume` forces `I = 0xFF` on every resume, so a task store to `I` does not survive. State is `READY` (0) or `BLOCKED` (1). The TCBs sit in the shell bank at `0x0200`. The clients are A through G. `pxCurrentTCB` in common memory points at the running one.
+A thread is a TCB plus a register image. The image lives in the TCB's 22-byte kernel-owned frame slot; only the 2-byte return PC stays on the task stack. The TCB fields are SP, BBR, I, priority, state, a one-byte syscall result flag, the result byte, a list item, and the frame slot (`src/kernel/z180.inc`). `I` is stored for the banked fault and kill path; `task_resume` forces `I = 0xFF` on every resume, so a task store to `I` does not survive. State is `READY` (0) or `BLOCKED` (1). The TCBs sit in the shell bank at `0x0200`. The clients are A through G. `pxCurrentTCB` in common memory points at the running one.
 
 Boot inserts the shell ready, with the disk server and idle. The seven client banks stay empty until `cpm`. `cpm` creates one client and returns to the prompt. A bank that has never mounted still starts. The product does not print `no drives`. The shell then blocks in `FN_CONIN`, so the disk thread and the clients run. `rmb` clears a client while the shell is at that prompt.
 
@@ -287,7 +287,7 @@ A yield from that task does not run the disk thread.
 
 ### 3.1 Create
 
-`build_frame` (`src/kernel/system.asm:344`) maps the thread's bank, plants the task canary, and pushes a FreeRTOS Z180 register image: PC, AF, a synthesised IFF word, then the remaining registers. The IFF word is `ld a, 0x7F` / `inc a`, which sets the overflow flag. The restore treats overflow as "interrupts were enabled" (`src/kernel/nucleus.asm:29–32`). The list item is inserted at the tail of that priority's ready list.
+`build_frame` (`src/kernel/system.asm`) maps the thread's bank, plants the task canary, and builds a FreeRTOS Z180 register image once: PC, AF, a synthesised IFF word, then the remaining registers. It copies the 22-byte image into the TCB frame slot and writes the return PC at `frame_top - 2`, so `TCB_SP` points at that PC. The IFF word is `ld a, 0x7F` / `inc a`, which sets the overflow flag. The restore treats overflow as "interrupts were enabled". The list item is inserted at the tail of that priority's ready list.
 
 `cpm` is a placement into an existing TCB. `client_load` DMA-copies the CCP from bank 0 into the asked bank, patches the return site, and calls `plant_page0`. `cpm 0` is refused. `JP 0` at the end of a program enters `cpm_bios_wboot` at `0xFF03`. A program return, a warm boot, and BDOS function 0 enter `ccp_reload`, which copies `0xE000`–`0xE8FF` back from bank 0 in 18 128-byte DMA bursts, re-applies the return-site patch, and enters `_cpm_ccp_head` with C = (user << 4) | drive. The reloader is register-only and parks SP on `bdos_stack` at entry, so an interrupt frame cannot land in the copy. The live stub at `0xE900`–`0xEFFF` is not copied.
 
@@ -349,7 +349,7 @@ BDOS entry shape matches CPM-IDE 3.0 (and classic BDOS): 6 serial bytes at +0 (`
 
 `bind_port` selects the console. The product jumps to `cpm_bios_port`, which reads the shell-bank binding. Register C of a console syscall is the function. Register B is the port. Register E is the small argument (`src/kernel/z180.inc`).
 
-`syscall` (`src/kernel/nucleus.asm:85–113`) disables interrupts, saves B and E, and pushes the same register image an interrupt pushes. `task_join` then:
+`syscall` (`src/kernel/nucleus.asm`) disables interrupts, saves the interrupted SP, switches to the kernel stack, saves B and E, and builds the same register image an interrupt builds. A task entry is copied to the TCB slot. `task_join` then:
 
 - If `in_kernel` is already set, takes `kmode_entry`. A syscall from kernel mode stops in `fail_svc` (`src/kernel/nucleus.asm:192–193`).
 - Otherwise saves the task SP and BBR, stores `I` as `0xFF`, maps the shell bank with `BBR` `0xF0`, loads the kernel stack, sets `in_kernel`, enables interrupts, and enters `svc_dispatch` (`src/kernel/nucleus.asm` `entry_syscall`).
@@ -371,7 +371,7 @@ Transmit is interrupt-driven in normal operation on both channels under the same
 
 ## 5. Interrupt path
 
-Mode 2 delivers PRT0, ASCI0, and ASCI1 through the table at `0xFFE0`. The stubs `prt0_isr`, `asci0_isr`, and `asci1_isr` push AF, record the source, and build the register image (`src/kernel/nucleus.asm:43–83`).
+Mode 2 delivers PRT0, ASCI0, and ASCI1 through the table at `0xFFE0`. The stubs `prt0_isr`, `asci0_isr`, and `asci1_isr` save the interrupted SP on a common scratch, switch to the kernel stack, record the source, and build the register image (`src/kernel/nucleus.asm`).
 
 ![PRT0 through the decision and back](../diagrams/tick-path.svg)
 
@@ -387,7 +387,7 @@ After `in_kernel` is set (`src/kernel/nucleus.asm` `tick_flag`):
 - ASCI0 calls `asm_asci0_interrupt`. ASCI1 calls `asm_asci1_interrupt`. The generated driver stores the byte and sets `asci0_rx_wake` or `asci1_rx_wake`, then `ret`. The driver's own `ei` / `ret` pair is not what returns from the interrupt. The nucleus returns.
 - PRT reads `TCR` and `TMDR0L` once. The product tick then maps the shell bank, drives the orange lamp from `led_mode`, and restores `BBR`. The rings stay in common RAM. That map is only for the lamp.
 
-Kernel-mode entry runs when `in_kernel` is already set (`src/kernel/nucleus.asm`). The image was pushed on the kernel stack. This path does not write a TCB and does not leave `BBR` changed. The product PRT serve maps the shell for the lamp and restores the saved value before it returns. It increments `nest_depth`, calls `serve`, decrements the depth, pops the image, and `reti`. Depth at or above `NEST_LIMIT` stops in `fail_nest`. `NEST_LIMIT` is 5. Five frames fit in the 128 byte stack. The ASCI top half does not touch a TCB.
+Kernel-mode entry runs when `in_kernel` is already set (`src/kernel/nucleus.asm`). The image is placed below the interrupted SP, so it never covers the outer return PC. This path does not write a TCB and does not leave `BBR` changed. The product PRT serve maps the shell for the lamp and restores the saved value before it returns. It increments `nest_depth`, calls `serve`, decrements the depth, pops the image, and `reti`. Depth at or above `NEST_LIMIT` stops in `fail_nest`. `NEST_LIMIT` is 5. Five frames fit in the 128 byte stack. The ASCI top half does not touch a TCB.
 
 A kernel enable runs only after the kernel stack is the live stack and `in_kernel` is already 1. Task resume clears `in_kernel` before its `ei`. The epilogue is `ei` / `ret` or `ei` / `reti`. `docs/architecture/ei-landing.md` is the map of which regions are critical and why each enable has the shape it has.
 
@@ -459,7 +459,7 @@ The shell moves the port with `Ctrl-[` and `Ctrl-]`; the key is not delivered to
 
 FreeRTOS is a reference for the switch and for the list and queue shapes. It is not the product. The port is FreeRTOS 11.1.0 for `+scz180`. Its save does not store `BBR` or `I`. Its tick calls the scheduler with interrupts still off. PRT outranks ASCI, so that walk can miss a serial byte. The port also enables a timer task, eight priorities, stream buffers, and event groups.
 
-This nucleus keeps the register image and adds `BBR` and `I`. The tick increments `tick_count`, maps the shell bank, clears PRT0, and sets `in_kernel` before it enables interrupts. The ready-list walk then runs with interrupts on. An interrupt in that walk takes the kernel-mode entry and does not store a task stack. There are four priority bands. There is no budget and no period.
+This nucleus keeps the register image and adds `BBR` and `I`. The tick increments `tick_count`, maps the shell bank, clears PRT0, and sets `in_kernel` before it enables interrupts. The ready-list walk then runs with interrupts on. An interrupt in that walk takes the kernel-mode entry and does not store a task frame on the task stack. There are four priority bands. There is no budget and no period.
 
 MP/M II is the client model. One resident system serves many banks. A console is not a memory bank. MP/M II is not a second dispatcher. An XIOS, if one is built, is a client on this nucleus. MP/M II wants about 13 KB to 16 KB of common memory. This machine keeps `CBAR` at `0xF0`, so common memory is 4 KB. MP/M II stays reserved until a later common size is chosen.
 
