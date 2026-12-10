@@ -2,7 +2,7 @@
 
 The product is one preemptive kernel. Reset enters that kernel. The monitor is the highest priority task. Hardware interrupt service stays above it. Boot starts with the monitor ready. The cpm command creates a client task. The rmb command clears that task.
 
-ROM is 512 KB at physical 0. Fixed code runs from that ROM. Writable data for that code sits in common RAM. ROM holds the CCP, the BDOS, and the BIOS extensions until a cpm command builds a client bank. The BDOS base is pinned at `0xE900`. The standard entry is `0xE906`. The stub ends at `0xF000`.
+ROM is 512 KB at physical 0. Fixed code runs from that ROM. Writable data for that code sits in common RAM. ROM holds the CCP, the BDOS, and the BIOS extensions until a cpm command builds a client bank. The BDOS base is pinned at `0xE900`. The standard entry is `0xE906`. The TPA is `0x0100` up to that entry, 59398 bytes. The stub ends at `0xF000`. The product BDOS stack is 128 bytes. `bdos_rec` is 128 bytes inside the stub. `secbuf` is 512 bytes in the shell bank; the seated map places it at `0xA7C7`.
 
 The kernel has no RAM bank. The microkernel lives in common RAM. The shell is a task. A TRAP kills the current task. The disk thread and idle share the shell page zero, so a TRAP there kills that task. A TRAP in the shell kills the shell. There is no recovery task. `JP 0` while the shell is current reloads the shell stack and restarts the command loop. `JP 0` in the disk thread or idle kills that task.
 

@@ -20,7 +20,7 @@ That code is the shell (`shell_task`), the disk thread, `install_bank`, `dma_spa
 
 ## Common RAM
 
-`code_common` starts at `0xF000`. It holds the ASCI driver, interrupt entry, `serve`, `task_resume`, `proof_main`, `flash_enter`, `__Exit`, `tick_count`, and the BIOS call bodies. `common_code_end` must stay at or before `0xFB80`. The assembler rejects a build when the label is above that address. The product map records the label.
+`code_common` starts at `0xF000`. It holds the ASCI driver, interrupt entry, `serve`, `task_resume`, `proof_main`, `flash_enter`, `__Exit`, `tick_count`, and the BIOS call bodies. `common_code_end` must stay at or before `0xFB80`. The assembler rejects a build when the label is above that address. In the seated map the label is `0xFB6C`, so 20 bytes remain before the rings.
 
 | Section | Origin | Bytes |
 | --- | --- | --- |

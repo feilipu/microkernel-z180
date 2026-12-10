@@ -4,7 +4,7 @@ This file is the live test of the chip in the SC131. Continue from the first ste
 
 The console is the existing `rc-screen` session. Do not open a second session. Do not send `halt`. Do not send Ctrl-\.
 
-The chip is seated in the SC131. It was programmed in place on 9 December 2026. The file is `build/images/plan/socket.bin`, 524288 bytes, length `0x1FF7E`, CRC `0xF719`, sha256 `9b081e50bbada9eb8680312473adbe879b478deb8e15791b03596ccb2b5b0885`. Sector 0 was not in the payload. The board cold-booted this file. The banner is `SC131 yash`, the machine line, the copyright line, and `Type help for commands.` `pack_plan` reported `proof_main` `0xF85B`, `shell_task` `0x54B0`, `shell_end` `0xADA6`, common `0xFAC6`, and `fat` `0xC50C`. The console was left at `>`. The previous payload was CRC `0x920B`.
+The chip is seated in the SC131. It was programmed in place on 10 December 2026 from HEAD `16830ea`. The file is `build/images/plan/socket.bin`, 524288 bytes, length `0x1FF7E`, CRC `0xB9FE`, sha256 `01b46bdae40f03561e3aed2059e9431428bed1ce4c5f3406b6332e1fa136c297`. Sector 0 was not in the payload. The board cold-booted this file. The banner is `SC131 yash`, the machine line, the copyright line, and `Type help for commands.` `pack_plan` reported `proof_main` `0xF869`, `shell_task` `0x56B1`, `shell_end` `0xB1FF`, client `0x47B3`, common `0xFB6C`, and `fat` `0xC9AD`. The console was left at `>`. The previous payload was CRC `0xD8D7`.
 
 The log below starts from the earlier seated file, CRC `0x8624`. Sector 0 stays in the chip on an in-situ program. The burner payload is the socket file from offset `0x1000` for `0x1FF7E` bytes. That is 130942 bytes, 1023 XMODEM-128 CRC blocks, and two `0x1A` pad bytes.
 
@@ -28,6 +28,14 @@ The flash robustness build was socket-programmed as CRC `0xBB15`, sha256 `b620e5
 Exercise each of these lengths, in bytes: 0, 1, 127, 128, 129, 255, 256, 511, 512, 513, 1024, 4095, 4096, 4097, 32768, 65536, and one file above 65536.
 
 ## Log
+
+### Seated image, CRC 0xB9FE
+
+`flash` printed `Retype yes to program the chip.` The sender received 1023 XMODEM-128 CRC blocks and the burner ACKed EOT. The chip programmed and cold-booted. CRC `0xB9FE`. The banner is `SC131 yash`, the machine line, the copyright line, and `Type help for commands.` The prompt returned. This is the image from HEAD `16830ea`. `TE` was not run on this seat.
+
+### Seated image, CRC 0xD8D7
+
+`flash` printed `Retype yes to program the chip.` The sender received 1023 XMODEM-128 CRC blocks and the burner ACKed EOT. The chip programmed and cold-booted on 9 December 2026. CRC `0xD8D7`. The banner is `SC131 yash`, the machine line, the copyright line, and `Type help for commands.` The prompt returned. `TE` was not run on that seat.
 
 ### Seated image, CRC 0xF719
 

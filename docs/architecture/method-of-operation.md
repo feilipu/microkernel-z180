@@ -50,7 +50,7 @@ The product map is `src/kernel/z180.inc`. The same table is in `docs/architectur
 
 The microkernel lives in common RAM. The shell is a task. The disk thread and idle run in the shell bank and share its page zero. A TRAP kills the task that is current. There is no recovery task when that task is the shell. `JP 0` while the shell is current reloads the shell stack and restarts the command loop. `JP 0` in the disk thread or in idle kills that task. The scheduler walk lives in the shell bank and the scheduler maps that bank before the walk; a client that writes `BBR` can map it too — clients are trusted CP/M programs (see §7).
 
-The shell bank holds the shell program and the disk server. The host sector buffer is `secbuf`, 512 bytes, at `0xA370` in that bank. The CP/M record buffer is `bdos_rec`, 128 bytes, inside the client BDOS stub. DMA0 copies one 128-byte record out of `secbuf`. The ASCI rings are in common RAM at `0xFB80`–`0xFE7F`. Serve does not switch `BBR` to touch them. Boot copies the disk server into the shell bank. A client calls the disk through the common syscall. A shell file command submits one job to that same thread. There is no card hold; `FN_DLOCK` and `FN_DUNLOCK` are not defined.
+The shell bank holds the shell program and the disk server. The host sector buffer is `secbuf`, 512 bytes, at `0xA7C7` in the seated map of that bank. The CP/M record buffer is `bdos_rec`, 128 bytes, inside the client BDOS stub. DMA0 copies one 128-byte record out of `secbuf`. The ASCI rings are in common RAM at `0xFB80`–`0xFE7F`. Serve does not switch `BBR` to touch them. Boot copies the disk server into the shell bank. A client calls the disk through the common syscall. A shell file command submits one job to that same thread. There is no card hold; `FN_DLOCK` and `FN_DUNLOCK` are not defined.
 
 Common RAM keeps the switch, the interrupt code, and the tick count. The ready lists and the TCBs stay at `0x0200` in the shell bank. They are not in common RAM.
 
@@ -192,7 +192,7 @@ Boot copies this bank. The ready lists live here. A client store at the same log
 | `0x0200`–`0x03FF` | Ready lists, TCBs, and the disk and console queues. The scheduler reads these while `BBR` is `0xF0`. `CODE_ORIGIN` is `0x0400`. |
 | `0x0400`–`0x0FFF` | The boot ROM, copied into the bank by `install_bank`. |
 | `0x1000`–`0x1FFF` | `planload`, copied into the bank by `install_bank`. The linked `shell_main` is not what runs here. |
-| `0x2000`–`0xDFFF` | The shell, the disk thread, mini-FAT, and `nu_decision`. `shell_end` and `bank_code_end` are the symbols in `build/images/product/system.map`. |
+| `0x2000`–`0xDFFF` | The shell, the disk thread, mini-FAT, and `nu_decision`. In the seated map `shell_end` is `0xB1FF` and `secbuf` is `0xA7C7`. Later links move both. |
 | `0xE000`–`0xE8FF` | The CCP image held in the shell bank. `cpm` copies from bank 0, not from here. The disk stack is `0xE100`. The idle stack is `0xE500`. |
 | `0xE900`–`0xEFFF` | The BDOS stub. The base is `0xE900`. The standard entry is `0xE906`. The stub is `0x700` bytes and ends at `0xF000`. The shell stack is `0xE900`. |
 
@@ -212,7 +212,7 @@ A client bank does not hold the ready lists. A store at `0x0200` in a client is 
 
 | Logical range | Resident |
 | --- | --- |
-| `0xF000`–`0xFB7F` | The ASCI driver, interrupt entry, `serve`, `task_resume`, `proof_main`, `flash_enter`, `ccp_reload`, and `dma_rec`. `nu_decision` is in the shell bank. Common code ends at or before `0xFB80`. |
+| `0xF000`–`0xFB7F` | The ASCI driver, interrupt entry, `serve`, `task_resume`, `proof_main`, `flash_enter`, `ccp_reload`, and `dma_rec`. `nu_decision` is in the shell bank. Common code ends at or before `0xFB80`. In the seated map `common_code_end` is `0xFB6C`, so 20 bytes remain. |
 | `0xFB80`–`0xFBFF` | ASCI0 receive. 128 bytes. |
 | `0xFC00`–`0xFC7F` | ASCI0 transmit. 128 bytes. |
 | `0xFD00`–`0xFDFF` | ASCI1 receive. 256 bytes. |

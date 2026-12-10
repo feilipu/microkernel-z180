@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 300" width="1100" height="300" role="img" aria-labelledby="title desc">
   <title id="title">The port moves with Ctrl-[ and Ctrl-]</title>
-  <desc id="desc">Ctrl-[ steps to the next lower started client. Ctrl-] steps to the next higher started client. The shell is in that ring. The key is not delivered. ASCI0 starts on the shell. ASCI1 starts unbound.</desc>
+  <desc id="desc">At the shell, Ctrl-[ steps to the next lower started client and Ctrl-] steps to the next higher. The key is not delivered. A client receives those bytes and steps with Ctrl-\ first. ASCI0 starts on the shell. ASCI1 starts unbound.</desc>
   <rect width="1100" height="300" fill="#f6f3ee"/>
   <text x="28" y="36" font-family="sans-serif" font-size="22" font-weight="700" fill="#1c2833">The port moves with Ctrl-[ and Ctrl-]</text>
-  <text x="28" y="62" font-family="sans-serif" font-size="15" fill="#34495e">The product shell and the started clients. The key is not delivered.</text>
+  <text x="28" y="62" font-family="sans-serif" font-size="15" fill="#34495e">At the shell the key is not delivered. A client receives ESC and GS.</text>
 
   <rect x="28" y="92" width="500" height="180" rx="10" fill="#e7f0f8" stroke="#1f4e79" stroke-width="2"/>
   <text x="48" y="124" font-family="sans-serif" font-size="16" font-weight="700" fill="#1f4e79">Ctrl-[ and Ctrl-]</text>
   <text x="48" y="156" font-family="sans-serif" font-size="14" fill="#1c2833">Ctrl-[ steps down to the next started client.</text>
   <text x="48" y="180" font-family="sans-serif" font-size="14" fill="#1c2833">Ctrl-] steps up to the next started client.</text>
-  <text x="48" y="204" font-family="sans-serif" font-size="14" fill="#1c2833">The shell is in the ring. The key is not delivered.</text>
+  <text x="48" y="204" font-family="sans-serif" font-size="14" fill="#1c2833">The shell is in the ring. A client uses Ctrl-\ first.</text>
   <text x="48" y="228" font-family="sans-serif" font-size="14" fill="#1c2833">A client that has not been started is skipped.</text>
   <text x="48" y="252" font-family="sans-serif" font-size="14" fill="#1c2833">A return to the shell prints Returned.</text>
 

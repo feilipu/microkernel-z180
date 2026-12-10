@@ -97,7 +97,7 @@
   <text x="958" y="370" font-family="sans-serif" font-size="15" font-weight="700" fill="#1c2833">Console</text>
   <text x="974" y="394" font-family="sans-serif" font-size="14" fill="#1c2833">ASCI0 starts on the shell.</text>
   <text x="974" y="414" font-family="sans-serif" font-size="14" fill="#1c2833">ASCI1 starts unbound.</text>
-  <text x="974" y="434" font-family="sans-serif" font-size="14" fill="#1c2833">Ctrl-[ and Ctrl-] move a port.</text>
+  <text x="974" y="434" font-family="sans-serif" font-size="14" fill="#1c2833">Shell: Ctrl-[ / Ctrl-]. Client: Ctrl-\.</text>
   <text x="958" y="472" font-family="sans-serif" font-size="15" font-weight="700" fill="#1c2833">Disk</text>
   <text x="974" y="496" font-family="sans-serif" font-size="14" fill="#1c2833">ctx_pull copies disk_ctx</text>
   <text x="974" y="516" font-family="sans-serif" font-size="14" fill="#1c2833">into the shell bank.</text>

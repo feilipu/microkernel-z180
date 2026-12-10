@@ -44,7 +44,7 @@
   <text x="900" y="264" font-family="sans-serif" font-size="14" fill="#1c2833">Page zero: JP at 0 to 0xFF03.</text>
   <text x="900" y="286" font-family="sans-serif" font-size="14" fill="#1c2833">JP at 5. The word at 6 is 0xE906.</text>
   <text x="900" y="308" font-family="sans-serif" font-size="14" fill="#1c2833">0x0066 stays in the FCB.</text>
-  <text x="900" y="342" font-family="sans-serif" font-size="14" fill="#1c2833">TPA is 0x0100 to 0xE900.</text>
+  <text x="900" y="342" font-family="sans-serif" font-size="14" fill="#1c2833">TPA is 0x0100 up to 0xE906.</text>
   <text x="900" y="364" font-family="sans-serif" font-size="14" fill="#1c2833">The copy does not fill that TPA.</text>
   <text x="900" y="398" font-family="sans-serif" font-size="14" fill="#1c2833">The shell prints Bank N</text>
   <text x="900" y="420" font-family="sans-serif" font-size="14" fill="#1c2833">and returns to the prompt.</text>
@@ -54,5 +54,5 @@
 
   <text x="28" y="692" font-family="sans-serif" font-size="15" fill="#34495e">A bank address uses physical page BBR plus the top nibble. Common uses CBR the same way.</text>
   <text x="28" y="720" font-family="sans-serif" font-size="15" fill="#34495e">The shell is BBR 0xF0. Bank 0 is refused. It is not the shell.</text>
-  <text x="28" y="748" font-family="sans-serif" font-size="15" fill="#34495e">Ctrl-[ and Ctrl-] move one port. They do not write BBR.</text>
+  <text x="28" y="748" font-family="sans-serif" font-size="15" fill="#34495e">The shell steps a port with Ctrl-[ and Ctrl-]. A client uses Ctrl-\ first. Neither writes BBR.</text>
 </svg>

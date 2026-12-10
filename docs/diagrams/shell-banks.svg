@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 720" width="1180" height="720" role="img" aria-labelledby="title desc">
   <title id="title">Operating image banks</title>
-  <desc id="desc">The shell is BBR 0xF0 in SRAM at physical 0xF0000. CP/M banks 1 to 7 are BBR 0x80 through 0xE0. Bank 0 is refused and is not the shell. Ctrl-[ and Ctrl-] move the port. flash jumps to ROM 0x0003 and does not erase sector 0.</desc>
+  <desc id="desc">The shell is BBR 0xF0 in SRAM at physical 0xF0000. CP/M banks 1 to 7 are BBR 0x80 through 0xE0. Bank 0 is refused and is not the shell. The shell steps a port with Ctrl-[ and Ctrl-]. A client uses Ctrl-\ first. flash jumps to ROM 0x0003 and does not erase sector 0.</desc>
   <rect width="1180" height="720" fill="#f6f3ee"/>
   <text x="28" y="36" font-family="sans-serif" font-size="22" font-weight="700" fill="#1c2833">Shell bank and CP/M banks 1 to 7</text>
   <text x="28" y="60" font-family="sans-serif" font-size="15" fill="#34495e">CBAR is 0xF0. Logical 0x0000–0xEFFF follows BBR. Logical 0xF000–0xFFFF is common, CBR 0xF0.</text>
@@ -23,9 +23,9 @@
   <text x="420" y="170" font-family="sans-serif" font-size="15" fill="#1c2833">0xC0, 0xD0, 0xE0.</text>
   <text x="420" y="202" font-family="sans-serif" font-size="15" fill="#1c2833">Bank 1 is 0x80. Bank 7 is 0xE0.</text>
   <text x="420" y="226" font-family="sans-serif" font-size="15" fill="#1c2833">Empty until cpm copies one bank.</text>
-  <text x="420" y="258" font-family="sans-serif" font-size="15" fill="#1c2833">Ctrl-[ and Ctrl-] move the port</text>
-  <text x="420" y="282" font-family="sans-serif" font-size="15" fill="#1c2833">that received the key.</text>
-  <text x="420" y="306" font-family="sans-serif" font-size="15" fill="#1c2833">The key is not delivered.</text>
+  <text x="420" y="258" font-family="sans-serif" font-size="15" fill="#1c2833">The shell steps with Ctrl-[ and Ctrl-].</text>
+  <text x="420" y="282" font-family="sans-serif" font-size="15" fill="#1c2833">A client uses Ctrl-\ first.</text>
+  <text x="420" y="306" font-family="sans-serif" font-size="15" fill="#1c2833">ESC and GS reach the program.</text>
   <text x="420" y="330" font-family="sans-serif" font-size="15" fill="#1c2833">The shell may hold neither port.</text>
 
   <rect x="800" y="84" width="356" height="280" rx="12" fill="#e7f6f1" stroke="#0f6e56" stroke-width="2"/>

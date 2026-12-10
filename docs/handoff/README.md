@@ -28,7 +28,7 @@ The repository. For a seated session the files are:
 | `docs/architecture/monitor.md` | Product flash, the send order, and sector 0. |
 | `docs/bench/board-test.md` | The seated test steps. |
 | `docs/handoff/report.md` | What you send back. |
-| `docs/handoff/cpm-tpa.md` | The CP/M TPA contract, and the code that still breaks it. |
+| `docs/handoff/cpm-tpa.md` | The CP/M TPA contract and the seated image. |
 
 If the bench sheet is **NO-GO**, do not erase a device. Fill `docs/handoff/report.md` with that and stop.
 

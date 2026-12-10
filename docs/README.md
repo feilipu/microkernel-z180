@@ -30,5 +30,5 @@ The operating image is `build/images/plan/socket.bin`. `flash` writes that paylo
 - `bench/bench-inventory.md` — the clock gate before a socket erase.
 - `handoff/README.md` — what to pull for a socket session.
 - `handoff/report.md` — the report form.
-- `handoff/cpm-tpa.md` — the CP/M TPA contract and the code that still breaks it.
+- `handoff/cpm-tpa.md` — the CP/M TPA contract and the seated image.
 - `upstream/z88dk-additions.md` — where a z88dk target cannot serve an image.

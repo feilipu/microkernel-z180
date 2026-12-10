@@ -1,18 +1,18 @@
 # CP/M TPA handoff
 
-The contract below is the CP/M 2.2 rule and the plan in `docs/design/microkernel-z180-design.md`. The built image (CRC `0xB9FE`) implements it. The seated chip still runs the `0ef440d` image (CRC `0xF719`) until `flash` or a socket burn seats the rebuilt image. This file is the record of what changed. Do not treat the seated behaviour as the plan.
+The contract below is the CP/M 2.2 rule and the plan in `docs/design/microkernel-z180-design.md`. The built image (CRC `0xB9FE`) implements it, and that image is seated. This file is the record of what changed. Do not treat the earlier `0ef440d` image (CRC `0xF719`) as the plan.
 
 A transient program knows `CALL 5` and the word at `0001`. The word at `0006` is the BDOS entry, `0xE906`. That address is the lowest byte the system owns. The TPA is `0x0100` up to that byte. The program sets its stack there and may store through the CCP. The kernel has no stack and no storage in that range. The kernel stack is the common stack at `0xFFDE`. The kernel canary is `0x5A` at `0xFF5D`.
 
 The CCP is linked at `0xE000` and occupies the top of the TPA. It is copied back from bank 0 (`BBR` 0) before it is fetched again. The copy runs on a return from the program (the site after `CALL 0100`), on BDOS function 0, and on a warm boot (`JP 0` or BIOS WBOOT with ITC bit 7 clear). A TRAP still kills the client. Read the user and the drive before the copy. Those bytes live in the BDOS stub and the warm boot passes them to the CCP in C. Copy `0xE000` through the byte before `0xE900`. Leave the live stub in place.
 
-The CP/M record buffer is `bdos_rec`, 128 bytes, inside the BDOS stub above `0xE906`. The host sector buffer is `secbuf`, 512 bytes. On the seated map it is `0xA370` in the shell bank (`code_bank0`, the disk server). Common memory is the other legal place. The disk thread owns the transfer. DMA0 copies one 128-byte record out of `secbuf`. The disk thread does not hold a pointer into the TPA, and it does not write a buffer there.
+The CP/M record buffer is `bdos_rec`, 128 bytes, inside the BDOS stub above `0xE906`. The host sector buffer is `secbuf`, 512 bytes. On the seated map it is `0xA7C7` in the shell bank (`code_bank0`, the disk server). Common memory is the other legal place. The disk thread owns the transfer. DMA0 copies one 128-byte record out of `secbuf`. The disk thread does not hold a pointer into the TPA, and it does not write a buffer there.
 
 Shell, disk, and idle are kernel tasks in the shell bank. Their stacks (`0xE900`, `0xE100`, `0xE500`) are not a client TPA. Leave those frames alone.
 
 ## 1. Client stack and canary
 
-The seated image plants a 128-byte stack and the byte `0xA5` in the client TPA, then stops checking that byte. The built image plants neither: a client bank has no kernel canary and every byte below `0xE906` is the program's.
+The `0ef440d` image planted a 128-byte stack and the byte `0xA5` in the client TPA, then stopped checking that byte. The built image plants neither: a client bank has no kernel canary and every byte below `0xE906` is the program's.
 
 | Site | What it does |
 | --- | --- |
@@ -25,9 +25,9 @@ The seated image plants a 128-byte stack and the byte `0xA5` in the client TPA, 
 | `src/kernel/nucleus.asm` `task_entry` | Calls the check on every syscall and interrupt, before the switch to the kernel stack. |
 | `src/kernel/nucleus.asm` `fail_canary_task` | Jumps to `fault_task`. |
 
-Remove the client reservation. Do not move the canary to another address below `0xE906`. That address would still be TPA. A save image pushed on the stack the program chose is the program's stack. The kernel does not own a fixed range under it. Shell, disk, and idle keep their checks.
+The seated image does not plant that reservation. A canary at another address below `0xE906` would still be TPA. A save image pushed on the stack the program chose is the program's stack. The kernel does not own a fixed range under it. Shell, disk, and idle keep their checks. The client check returns at once because there is no byte to test.
 
-`tests/storage/product/check.sh` F5 (`A:DEEP`) expects a store through `0xE87F` to leave the client warm. Replace that case. A legal program that uses the TPA stays warm. A client that enters common RAM still dies in `fail_sp`.
+`tests/storage/product/check.sh` F5 reads `0xE87F` and requires that byte is not `0xA5`. `DEEP` is a legal TPA stack and stays warm. A client that enters common RAM still dies in `fail_sp`.
 
 ## 2. CCP copy on return
 
@@ -43,7 +43,7 @@ Remove the client reservation. Do not move the canary to another address below `
 | `src/monitor/monitor.asm` `ccp_patch` | `CCP_RET` is `0xE75A`, the site after `CALL 0100`. The patch points that site at `ccp_warm`. Called only from the non-product path. |
 | `src/monitor/ccpimage.asm` | Function 0 in the monitor table is `ccp_warm`. The product stub in `src/cpm/bdos.asm` is the table a client runs. |
 
-On product return, function 0, and warm boot, copy `0xE000`–`0xE8FF` from bank 0 after user and drive have been read. Then enter `_cpm_ccp_head`. The standalone `cpm_load` and `ccp_patch` are the pattern. Do not copy the live stub. `disk_ctx`, `bdos_rec`, and the BDOS stack sit in it.
+The seated image copies `0xE000`–`0xE8FF` from bank 0 on a return, on function 0, and on a warm boot, after the user and the drive have been read. It then enters `_cpm_ccp_head`. The table above is the `0ef440d` image, which jumped with no copy. The copy does not include the live stub. `disk_ctx`, `bdos_rec`, and the BDOS stack sit in it. The BDOS stack in the product stub is 128 bytes.
 
 ## 3. Disk buffers
 
@@ -55,16 +55,16 @@ On product return, function 0, and warm boot, copy `0xE000`–`0xE8FF` from bank
 | `src/disk/disk.asm` `vec_ship` | DMA-copies 512 bytes from `fatwin` to `CPM_ALV` and returns that address. |
 | `src/monitor/bdosdisk.asm` | Two stores of `_cpm_ccp_head - 512` (`0xDE00`) on the product path, then `copy_to_bank`. |
 | `src/cpm/bdos.asm` `copy_dma_in`, `copy_dma_out` | `ldir` of 128 bytes between the caller's DMA address and `bdos_rec`. |
-| `src/monitor/monitor.asm` `secbuf` | `defs 512` at line 6248. The product map has `secbuf` at `0xA370`, section `code_bank0`. |
+| `src/monitor/monitor.asm` `secbuf` | `defs 512` at line 6504. The seated map has `secbuf` at `0xA7C7`, section `code_bank0`. |
 | `src/monitor/dma.asm` | Comment says `secbuf` is at `0xF200`. That comment is stale. |
 
-Stop writing the bitmap at `0xDE00`. The built product refuses function 27 with `HL = 0xFFFF`: no readable 512-byte window exists above `0xE906` in a client bank, and the bitmap stays with the disk server. The precondition is that no in-tree caller depends on the vector; the `ALV.COM` proof asserts the refusal and the kept TPA. Supporting the call is the separate BDOS page-growth decision recorded below. Move the 128-byte record between `secbuf` and the client with DMA0. `src/monitor/dma.asm` `dma_run` is the cycle-steal path. Counts below 64 stay on `ldir` today (`DMA_MIN`). A 128-byte record is above that floor.
+The seated image does not write the bitmap at `0xDE00`. It refuses function 27 with `HL = 0xFFFF`: no readable 512-byte window exists above `0xE906` in a client bank, and the bitmap stays with the disk server. The rows above that still name `0xDE00` are the `0ef440d` image. The precondition is that no in-tree caller depends on the vector; the `ALV.COM` proof asserts the refusal and the kept TPA. Supporting the call is the separate BDOS page-growth decision recorded below. The seated image moves the 128-byte record between `secbuf` and the client with DMA0. `src/monitor/dma.asm` `dma_run` is the cycle-steal path. Counts below 64 stay on `ldir` today (`DMA_MIN`). A 128-byte record is above that floor.
 
 Do not add a 512-byte buffer in a client bank. `secbuf` is the host buffer. Common memory is the other place the plan allows. `BBR` 0 is the flash window and is not a write buffer. The built image ships the record in `bdos_rec` and moves it across the bank boundary once per call with a 128-byte DMA0 burst; `disk_ctx` no longer carries the record.
 
 ## Docs and the seated chip
 
-The architecture pages state this contract. The built image gets its CRC from `pack_plan`; do not invent one. The chip still runs `0ef440d` until the rebuilt image is seated. `tests/storage/product/check.sh` requires `0x1ff7e` and the built CRC in `docs/architecture/targets.md`; update both from the packer's own output after any further change.
+The architecture pages state this contract. The built image gets its CRC from `pack_plan`; do not invent one. CRC `0xB9FE` is seated. `tests/storage/product/check.sh` requires `0x1ff7e` and the built CRC in `docs/architecture/targets.md`; update both from the packer's own output after any further change.
 
 ## Deviations recorded by the build
 

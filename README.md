@@ -6,7 +6,7 @@ Start a program with `cpm`. The shell prints `Bank N` and returns to the prompt.
 
 The machine is a Small Computer Workshop board. The prototype is the SC131: 512 KB of flash, 512 KB of SRAM, and an SD card, at 36.864 MHz. Drives `A` through `P` are directories on one FAT32 volume. One disk thread serves every client. A file that another bank already holds is refused for open and for read. `flash` programs a new image in place and leaves sector 0 on the chip.
 
-The shell bank is `BBR` `0xF0`. Client banks 1 to 7 are `BBR` `0x80` through `0xE0`. Common RAM is 4 KB, logical `0xF000` to `0xFFFF`. The program area in each client runs from `0x0100` to the BDOS at `0xE900`, which is 59392 bytes. `CALL 5` enters at `0xE906`. The BIOS warm start is at `0xFF03`.
+The shell bank is `BBR` `0xF0`. Client banks 1 to 7 are `BBR` `0x80` through `0xE0`. Common RAM is 4 KB, logical `0xF000` to `0xFFFF`. The program area in each client runs from `0x0100` up to the BDOS entry at `0xE906`, which is 59398 bytes. Six serial bytes at `0xE900` sit in that area. The kernel keeps no stack and no storage there. The CCP is linked at `0xE000` and is copied back when the program returns. `CALL 5` enters at `0xE906`. The BIOS warm start is at `0xFF03`.
 
 ## RomWBW
 
@@ -14,11 +14,11 @@ RomWBW is the firmware most of these boards already run. HBIOS lives in ROM. Ban
 
 ## MP/M II
 
-MP/M II is Digital Research's multi-user CP/M. Each console is a process in its own bank, and the clock can preempt. The Programmer's Guide (August 1982) puts the operating system in common memory, typically 16 KB, so the usual user segment is 48 KB. The System Implementor's Guide puts the whole system at about 27 KB, of which 16 KB must stay common. A program in that usual layout has 48896 bytes from `0x0100` to the common base. This kernel keeps a 4 KB common window and a private BDOS stub in each bank. The program area is 59392 bytes. Consoles and banks stay separate resources: two serial ports, seven programs.
+MP/M II is Digital Research's multi-user CP/M. Each console is a process in its own bank, and the clock can preempt. The Programmer's Guide (August 1982) puts the operating system in common memory, typically 16 KB, so the usual user segment is 48 KB. The System Implementor's Guide puts the whole system at about 27 KB, of which 16 KB must stay common. A program in that usual layout has 48896 bytes from `0x0100` to the common base. This kernel keeps a 4 KB common window and a private BDOS stub in each bank. The program area is 59398 bytes. Consoles and banks stay separate resources: two serial ports, seven programs.
 
 ## CP/M Plus
 
-CP/M Plus, also called CP/M 3, is one user and one program. The banked system moves most of the BDOS into another bank. The resident BDOS is 1.5 KB, and further banks hold directory hashes and disk buffers. A tuned machine often reports a transient program area near 60 KB. Those extra banks do not hold a second program. This kernel gives each client 59392 bytes, which is less room than that tuned CP/M Plus, and it runs several of those clients at once. The calls are CP/M 2.2.
+CP/M Plus, also called CP/M 3, is one user and one program. The banked system moves most of the BDOS into another bank. The resident BDOS is 1.5 KB, and further banks hold directory hashes and disk buffers. A tuned machine often reports a transient program area near 60 KB. Those extra banks do not hold a second program. This kernel gives each client 59398 bytes, which is less room than that tuned CP/M Plus, and it runs several of those clients at once. The calls are CP/M 2.2.
 
 ## Commands
 
@@ -26,15 +26,19 @@ The prompt is `>`.
 
 - `cd` sets the working directory. `.` is the current directory. `..` is the parent. `cd ../..` climbs two levels. A path may start with `/`.
 - `pwd` prints the working directory.
-- `ls` lists a directory. The line shows the attribute marks, the size, and the name. A footer shows the file count, the directory count, and the free bytes.
+- `ls` lists a directory. `*` and `?` match a pattern. The line shows the attribute marks, the size, and the name. A footer shows the file count, the directory count, and the free bytes.
+- `disk` prints the card sector count and the byte count.
 - `cpm` mounts `A` through `P` of the working directory on the lowest free bank and starts CP/M. The shell stays at the prompt.
 - `cpm n` starts bank `n`. The shell stays at the prompt. A bank that has never been mounted still starts.
 - `cpm path n` mounts that directory on bank `n` when that bank has no client. A live client prints `warm bank N` and keeps its drives. Exit leaves the bank cold, so the same command starts it again.
 - At the shell, `Ctrl-[` moves the port that received the key to the next lower started client. `Ctrl-]` moves it to the next higher one. The shell is in that ring. A client owner receives `0x1B` and `0x1D` as data; from a client, `Ctrl-\` then `Ctrl-[` or `Ctrl-]` moves the port. A lone prefix is consumed and the next byte is delivered.
+- `Ctrl-P` and `Ctrl-N` replay the previous and the next command. The buffer is eight lines of 80 bytes. `Ctrl-C` abandons the line. `Ctrl-U` or `Ctrl-X` erases it. `DEL` cold-restarts the shell.
 - `rm name` deletes one file. A directory or a read-only file is refused.
 - `cp src dst` copies one file. The same name in the same directory does nothing.
 - `mv src dst` moves one file. An existing destination is refused.
+- `banks` prints each bank as cold, warm, stopped, or running. A warm, stopped, or running row names its directory.
 - `rmb n` stops that client and clears the warm lock. The shell keeps the drive set. A later `cpm n` starts the bank again.
+- `halt` prints `HALT` and stops the machine.
 - `mkcpm name` makes the drive tree `name/A` through `name/P`.
 - `format yes` writes one MBR FAT32 partition.
 - `xget name` receives one file into the working directory by XMODEM-128 CRC.
