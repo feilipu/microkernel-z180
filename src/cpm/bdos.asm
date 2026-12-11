@@ -193,7 +193,18 @@ reader:
 ; Call. C holds the BDOS function. Return. A holds the status.
 const:
         IF PRODUCT
-        jp cpm_bios_const_body
+        call cpm_bios_const_body
+        or a
+        ret z
+        call cpm_bios_peek
+        cp 0x0A
+        jr nz, con_ready
+        call cpm_bios_conin_body
+        xor a
+        ret
+con_ready:
+        ld a, 0xFF
+        ret
         ELSE
         call bind_port
         ld c, FN_CONST

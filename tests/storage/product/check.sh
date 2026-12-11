@@ -334,6 +334,15 @@ import pathlib, sys
 src = pathlib.Path(sys.argv[1])
 (src / "A" / "SRC_A.TXT").write_bytes(bytes([0x41]) * 128)
 (src / "B" / "SRC_B.TXT").write_bytes(bytes([0x42]) * 128)
+(src / "A" / "MATH.H").write_bytes(
+    (b"#ifndef _HTC_MATH_H\n#define _HTC_MATH_H\n"
+     + b"/* math.h type proof */\n" * 20 + b"#endif\n"))
+(src / "A" / "LIMITS.H").write_bytes(
+    (b"#ifndef _HTC_LIMITS_H\n#define _HTC_LIMITS_H\n"
+     + b"/* limits.h type proof */\n" * 20 + b"#endif\n"))
+(src / "A" / "SYS.H").write_bytes(
+    (b"#ifndef _HTC_SYS_H\n#define _HTC_SYS_H\n"
+     + b"/* sys.h type proof */\n" * 20 + b"#endif\n"))
 PY
 python3 "$REPO/tests/fixtures/mkfat_system.py" "$DIRFAT" --src "$PROOF/cpm-src"
 python3 - "$DIRFAT" << 'PY'
@@ -363,7 +372,7 @@ PY
 set +e
 rm -f "$PROOF/dir-tx1.bin"
 MK_PRODUCT_SHELL=1 \
-MK_PRODUCT_LINES='ls|cpm . 1|!1:Q|^1D|DIR|exit' \
+MK_PRODUCT_LINES='ls|cpm . 1|!1:Q|DIR|exit' \
 MK_TX1_LOG="$PROOF/dir-tx1.bin" \
 MK_DRIVES_CONSOLES_PROOF="$PROOF/dir-host-io.txt" \
 MK_DRIVES_CONSOLES_FAT="$DIRFAT" \
@@ -421,10 +430,11 @@ if fail:
 print("product DIR PASS")
 PY
 
-# cpm n on a live client binds this port. It must not print busy.
+# cpm n on a live client binds this port, and a mount enters the new
+# client when the shell holds the port. It must not print busy.
 set +e
 MK_PRODUCT_SHELL=1 \
-MK_PRODUCT_LINES='cpm . 1|cpm 1' \
+MK_PRODUCT_LINES='cpm . 1|^1C1B|cpm . 1|cpm 1' \
 MK_DRIVES_CONSOLES_PROOF="$PROOF/attach-host-io.txt" \
 MK_DRIVES_CONSOLES_FAT="$DIRFAT" \
     "$TICKS" -mz180 -x "$BUILD/system.map" -end proof_done \
@@ -440,13 +450,17 @@ text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
 err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
 fail = []
 first = text.find("Bank 1")
+first_a = text.find("A>", first + 1) if first >= 0 else -1
+warm = text.find("warm bank 1")
 second = text.find("Bank 1", first + 1) if first >= 0 else -1
-if first < 0 or second < 0:
-    fail.append("two Bank 1 lines missing")
-elif "A>" not in text[second:]:
-    fail.append("attached client did not print A>")
-if first >= 0 and second >= 0 and "A>" in text[:second]:
-    fail.append("client prompt printed before the port was bound")
+if first < 0 or first_a < 0:
+    fail.append("auto-entered client did not print A>")
+if warm < 0:
+    fail.append("live mount did not print warm bank 1")
+if second < 0:
+    fail.append("live cpm 1 did not report Bank 1")
+if first >= 0 and warm >= 0 and not (first < first_a < warm < second):
+    fail.append("attach order wrong")
 if "busy" in text:
     fail.append("live cpm 1 printed busy")
 if "FAIL" in text or "FAIL" in err:
@@ -463,7 +477,7 @@ PY
 # Ctrl-\ Ctrl-[ from the client returns the port; banks names it warm.
 set +e
 MK_PRODUCT_SHELL=1 \
-MK_PRODUCT_LINES='cpm . 1|^1D|^1C1B|banks' \
+MK_PRODUCT_LINES='cpm . 1|^1C1B|banks' \
 MK_DRIVES_CONSOLES_PROOF="$PROOF/warm-host-io.txt" \
 MK_DRIVES_CONSOLES_FAT="$DIRFAT" \
     "$TICKS" -mz180 -x "$BUILD/system.map" -end proof_done \
@@ -498,7 +512,7 @@ PY
 # same mount starts the bank again and banks names it warm.
 set +e
 MK_PRODUCT_SHELL=1 \
-MK_PRODUCT_LINES='cpm . 1|cpm . 1|^1D|exit|cpm . 1|banks' \
+MK_PRODUCT_LINES='cpm . 1|exit|cpm . 1|^1C1B|banks' \
 MK_DRIVES_CONSOLES_PROOF="$PROOF/restart-host-io.txt" \
 MK_DRIVES_CONSOLES_FAT="$DIRFAT" \
     "$TICKS" -mz180 -x "$BUILD/system.map" -end proof_done \
@@ -514,15 +528,14 @@ text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
 err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
 fail = []
 first = text.find("Bank 1")
-warm = text.find("warm bank 1")
+first_a = text.find("A>", first + 1) if first >= 0 else -1
 exiting = text.find("Exiting CP/M")
 second = text.find("Bank 1", first + 1) if first >= 0 else -1
-if first < 0 or warm < 0 or exiting < 0 or second < 0:
+second_a = text.find("A>", second + 1) if second >= 0 else -1
+if first < 0 or first_a < 0 or exiting < 0 or second < 0 or second_a < 0:
     fail.append("restart markers missing")
-elif not (first < warm < exiting < second):
+elif not (first < first_a < exiting < second < second_a):
     fail.append("restart order wrong")
-elif text.find("Bank 1", second + 1) >= 0:
-    fail.append("third Bank 1")
 at = text.rfind("\n1 ")
 row = text[at:text.find("\n", at + 1)] if at >= 0 else ""
 if row != "\n1 warm /":
@@ -537,6 +550,55 @@ if fail:
     print("\n".join(fail))
     raise SystemExit(1)
 print("product restart PASS")
+PY
+
+# Auto-enter a mounted client and TYPE a text file with CR LF console
+# input. The LF that follows CR must not abort the CCP TYPE loop, and a
+# short tail must stop at the CP/M EOF mark. Run the pair twice to catch
+# a lifetime bug in the mount, the port, or the open cache.
+set +e
+MK_PRODUCT_SHELL=1 \
+MK_PRODUCT_LINES='cpm . 1|^4449520d0a|^54595045204d4154482e480d0a|^455849540d0a|cpm . 1|^4449520d0a|^54595045204d4154482e480d0a|^455849540d0a' \
+MK_DRIVES_CONSOLES_PROOF="$PROOF/type-host-io.txt" \
+MK_DRIVES_CONSOLES_FAT="$DIRFAT" \
+    "$TICKS" -mz180 -x "$BUILD/system.map" -end proof_done \
+    -int 128 -lua "$REPO/tests/models/storage-system.lua" \
+    -counter 120000000 "$BUILD/system-raw.bin" >"$PROOF/type-banner.txt" 2>"$PROOF/type-ticks.err"
+rc=$?
+set -e
+echo "ticks_exit=$rc" >>"$PROOF/type-ticks.err"
+
+python3 - "$PROOF/type-banner.txt" "$PROOF/type-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+if text.count("Bank 1") != 2:
+    fail.append(f"Bank 1 count {text.count('Bank 1')}")
+if text.count("Exiting CP/M") != 2:
+    fail.append(f"exit count {text.count('Exiting CP/M')}")
+if text.count("MATH     H") < 2:
+    fail.append("DIR did not list MATH.H twice")
+if text.count("#ifndef _HTC_MATH_H") < 2:
+    fail.append("TYPE did not print MATH.H twice")
+if "#endif" not in text:
+    fail.append("TYPE did not reach the file end")
+for at in [i for i in range(len(text)) if text.startswith("TYPE MATH.H", i)]:
+    end = text.find("A>", at)
+    if end < 0:
+        fail.append("TYPE prompt missing")
+        continue
+    body = text[at:end]
+    if "\x00" in body:
+        fail.append("TYPE printed a NUL tail")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("fail text")
+if fail:
+    print(text[-4000:])
+    print(err)
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product TYPE PASS")
 PY
 
 # ------------------------------------------------------------------
@@ -1195,7 +1257,7 @@ fault_run() {
 # F4. A client calls FN_LOOK, FN_CLEAR, FN_BIND, the removed hold calls,
 # FN_CLIENT, FN_RELEASE, FN_ACCEPT, FN_DONE, FN_PAUSE, FN_COM, and an
 # unknown number. Every call must return 0xFF and the machine must live.
-fault_run foreign 'cpm . 1|^1D|A:FRGN|exit'
+fault_run foreign 'cpm . 1|A:FRGN|exit'
 python3 - "$PROOF/foreign-banner.txt" "$PROOF/foreign-ticks.err" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
@@ -1221,7 +1283,7 @@ PY
 # F5. The client TPA has no kernel canary. CANARY.COM reads 0xE87F and
 # must not find 0xA5; DEEP is a legal TPA stack user and must stay warm;
 # SPFAIL enters common RAM and must still die in fail_sp.
-fault_run canary 'cpm . 1|^1D|A:CANARY|^1C1B|banks|halt'
+fault_run canary 'cpm . 1|A:CANARY|^1C1B|banks|halt'
 python3 - "$PROOF/canary-banner.txt" "$PROOF/canary-ticks.err" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
@@ -1245,7 +1307,7 @@ if fail:
 print("product canary PASS")
 PY
 
-fault_run deep 'cpm . 1|^1D|A:DEEP|^1C1B|banks|halt'
+fault_run deep 'cpm . 1|A:DEEP|^1C1B|banks|halt'
 python3 - "$PROOF/deep-banner.txt" "$PROOF/deep-ticks.err" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
@@ -1270,7 +1332,7 @@ if fail:
 print("product deep PASS")
 PY
 
-fault_run spfail 'cpm . 1|^1D|A:SPFAIL|banks|halt'
+fault_run spfail 'cpm . 1|A:SPFAIL|banks|halt'
 python3 - "$PROOF/spfail-banner.txt" "$PROOF/spfail-ticks.err" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
@@ -1299,7 +1361,7 @@ PY
 for pair in ret:RET=OK wboot:WBOOT=OK jp0:JP0=OK; do
     door=${pair%%:*}
     marker=${pair#*:}
-    fault_run "$door" "cpm . 1|^1D|A:$(printf '%s' "$door" | tr 'a-z' 'A-Z')|^1C1B|banks|halt"
+    fault_run "$door" "cpm . 1|A:$(printf '%s' "$door" | tr 'a-z' 'A-Z')|^1C1B|banks|halt"
     python3 - "$PROOF/$door-banner.txt" "$PROOF/$door-ticks.err" "$marker" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
@@ -1328,7 +1390,7 @@ done
 # B. Two clients, both streaming, returning through different doors while
 # the other bank's console interrupt is live. Both must reach A> and stay
 # warm; this is the case that stresses the parked SP in ccp_reload.
-fault_run twoclient 'cpm . 1|cpm . 2|^1D|A:STREAM1|^1C1D|A:STREAM2|^1C1B1C1B|banks|halt'
+fault_run twoclient 'cpm . 1|^1C1B|cpm . 2|^1C1B413A53545245414D310D|^1C1D413A53545245414D320D|^1C1B1C1B|banks|halt'
 python3 - "$PROOF/twoclient-banner.txt" "$PROOF/twoclient-ticks.err" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
@@ -1359,7 +1421,7 @@ PY
 
 # F4. BIOS disk entries stay on BDOS. A direct BIOS READ returns A = 1
 # and the machine lives.
-fault_run bios 'cpm . 1|^1D|A:BIOS|exit|halt'
+fault_run bios 'cpm . 1|A:BIOS|exit|halt'
 python3 - "$PROOF/bios-banner.txt" "$PROOF/bios-ticks.err" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
@@ -1383,7 +1445,7 @@ PY
 # 0xE806 is refused with a normal error and does not run.
 CAP_SAVE=$FAULTFAT
 FAULTFAT=$CAPFAT
-fault_run capok 'cpm . 1|^1D|A:CAPOK|exit|halt'
+fault_run capok 'cpm . 1|A:CAPOK|exit|halt'
 python3 - "$PROOF/capok-banner.txt" "$PROOF/capok-ticks.err" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
@@ -1400,7 +1462,7 @@ if fail:
 print("product CAP-OK PASS")
 PY
 
-fault_run capno 'cpm . 1|^1D|A:CAPNO|exit|halt'
+fault_run capno 'cpm . 1|A:CAPNO|exit|halt'
 python3 - "$PROOF/capno-banner.txt" "$PROOF/capno-ticks.err" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
@@ -1422,7 +1484,7 @@ PY
 FAULTFAT=$CAP_SAVE
 
 # C2. Function 27 must not write the allocation bitmap into the TPA.
-fault_run alv 'cpm . 1|^1D|A:ALV|exit|halt'
+fault_run alv 'cpm . 1|A:ALV|exit|halt'
 python3 - "$PROOF/alv-banner.txt" "$PROOF/alv-ticks.err" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
@@ -1443,7 +1505,7 @@ PY
 
 # F2. Random record 36/40 and random read 33: the zero-filled gap reads
 # back as zeros, the written record reads back, and fn 36 computes r0..r2.
-fault_run rand 'cpm . 1|^1D|A:RAND|exit|halt'
+fault_run rand 'cpm . 1|A:RAND|exit|halt'
 python3 - "$PROOF/rand-banner.txt" "$PROOF/rand-ticks.err" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
@@ -1464,7 +1526,7 @@ PY
 
 # F3. Functions 28/29/30: fn 28 sets the drive R/O bit, fn 29 returns it,
 # fn 30 applies the file attributes. The vector must not be 0x00FF.
-fault_run rov 'cpm . 1|^1D|A:ROV|exit|halt'
+fault_run rov 'cpm . 1|A:ROV|exit|halt'
 python3 - "$PROOF/rov-banner.txt" "$PROOF/rov-ticks.err" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
@@ -1513,7 +1575,7 @@ PY
 # TCBs have never been on a ready list. The disk TCB is not in the
 # chain: it may still be ready while rmb runs, and the chain link is
 # the ready-list link. The bounded search must return absent.
-fault_run chain-kill 'cpm . 7|rmb 7|banks|halt' \
+fault_run chain-kill 'cpm . 7|^1C1D|rmb 7|banks|halt' \
     MK_CHAIN_MODE=kill MK_CHAIN_CQ0="$K_CQ0" \
     MK_CHAIN_HEAD="$K_TCB_A" \
     MK_CHAIN_LIST="$K_TCB_B,$K_TCB_C,$K_TCB_D,$K_TCB_E,$K_TCB_F,$K_TCB_A" \
@@ -1539,7 +1601,7 @@ PY
 # F8. Fill the reap table with all seven client banks, kill them, then
 # run a disk request. The eight-slot table must take every bank and the
 # disk thread must release them without losing the shell.
-fault_run reap 'cpm . 1|cpm . 2|cpm . 3|cpm . 4|cpm . 5|cpm . 6|cpm . 7|rmb 1|rmb 2|rmb 3|rmb 4|rmb 5|rmb 6|rmb 7|banks|ls|halt'
+fault_run reap 'cpm . 1|^1C1D|cpm . 2|^1C1D|cpm . 3|^1C1D|cpm . 4|^1C1D|cpm . 5|^1C1D|cpm . 6|^1C1D|cpm . 7|^1C1D|rmb 1|rmb 2|rmb 3|rmb 4|rmb 5|rmb 6|rmb 7|banks|ls|halt'
 python3 - "$PROOF/reap-banner.txt" "$PROOF/reap-ticks.err" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
@@ -1573,9 +1635,9 @@ PY
 # port 0 to client 2, which then runs A:SPIN2. The shell keeps no port
 # and stays parked.
 rm -f "$PROOF/fair.txt"
-fault_run fair 'cpm . 1|cpm . 2|^1D|^413A5350494E310D1C1D|A:SPIN2' \
+fault_run fair 'cpm . 1|^1C1B|cpm . 2|^413A5350494E310D1C1B413A5350494E320D' \
     MK_FAIR_LOG="$PROOF/fair.txt" MK_FAIR_INDEX="$K_READY1_INDEX" \
-    MK_FAIR_ITEMS="$K_ITEM_A,$K_ITEM_B" MK_FAIR_ARM=5
+    MK_FAIR_ITEMS="$K_ITEM_A,$K_ITEM_B" MK_FAIR_ARM=4
 python3 - "$PROOF/fair.txt" "$PROOF/fair-banner.txt" "$K_ITEM_A" "$K_ITEM_B" << 'PY'
 import pathlib, sys
 log = pathlib.Path(sys.argv[1])
@@ -1617,7 +1679,7 @@ PY
 # Ctrl-\ Ctrl-[ steps down and Ctrl-\ Ctrl-] steps up. A lone prefix is
 # consumed and the byte after it is delivered. The shell keeps the
 # single-key Ctrl-[ / Ctrl-] step.
-fault_run ckey 'cpm . 1|^1D|B:CKEY|^1B|^42|^1C1D|banks|halt'
+fault_run ckey 'cpm . 1|B:CKEY|^1B|^42|^1C1D|banks|halt'
 python3 - "$PROOF/ckey-banner.txt" "$PROOF/ckey-ticks.err" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
@@ -1644,7 +1706,7 @@ if fail:
 print("product ckey PASS")
 PY
 
-fault_run gs 'cpm . 1|^1D|B:CKEY|^1D|^43|^1C1B|banks|halt'
+fault_run gs 'cpm . 1|B:CKEY|^1D|^43|^1C1B|banks|halt'
 python3 - "$PROOF/gs-banner.txt" "$PROOF/gs-ticks.err" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
@@ -1668,7 +1730,7 @@ if fail:
 print("product gs PASS")
 PY
 
-fault_run prefix 'cpm . 1|^1D|B:CKEY|^1C41|^1C1B|banks|halt'
+fault_run prefix 'cpm . 1|B:CKEY|^1C41|^1C1B|banks|halt'
 python3 - "$PROOF/prefix-banner.txt" "$PROOF/prefix-ticks.err" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
@@ -1690,7 +1752,7 @@ print("product prefix PASS")
 PY
 
 # Shell single-key step still works, and a client keeps only the prefix.
-fault_run shellstep 'cpm . 1|^1D|^1C1B|^1D0D|B:CKEY|^41|^1C1B|banks|halt'
+fault_run shellstep 'cpm . 1|^1C1B|^1D0D|B:CKEY|^41|^1C1B|banks|halt'
 python3 - "$PROOF/shellstep-banner.txt" "$PROOF/shellstep-ticks.err" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
@@ -1716,7 +1778,7 @@ PY
 # list echo and was not returned. The second CTRL-P toggles it back.
 # CTRL-S takes its next key. CTRL-S CTRL-C warm-boots instead of
 # returning a byte.
-fault_run fn1 'cpm . 1|^1D|B:FN1|^1041|^1042|^135A43|^1303|^1C1B|banks|halt'
+fault_run fn1 'cpm . 1|B:FN1|^1041|^1042|^135A43|^1303|^1C1B|banks|halt'
 python3 - "$PROOF/fn1-banner.txt" "$PROOF/fn1-ticks.err" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")

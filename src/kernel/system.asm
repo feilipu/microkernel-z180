@@ -1042,6 +1042,35 @@ cbp_out:
 cbp_iff:
         ret
 
+        IF PRODUCT
+; cpm_bios_peek. Byte at the head of this task's receive ring. Call.
+; Any console caller. Return. A holds the byte, or 0xFF when the ring
+; is empty or no port names the task. Clobber. AF, BC, HL.
+cpm_bios_peek:
+        call cpm_bios_port
+        ld a, b
+        cp 1
+        jr z, cbpk1
+        inc a
+        jr z, cbpk_none
+        ld a, (asci0RxCount)
+        or a
+        jr z, cbpk_none
+        ld hl, (asci0RxOut)
+        ld a, (hl)
+        ret
+cbpk1:
+        ld a, (asci1RxCount)
+        or a
+        jr z, cbpk_none
+        ld hl, (asci1RxOut)
+        ld a, (hl)
+        ret
+cbpk_none:
+        ld a, 0xFF
+        ret
+        ENDIF
+
 ; cpm_bios_err. Unimplemented BIOS entry. Disk I/O stays on BDOS.
 ; Call. Any other BIOS slot. Return. A holds 1. Clobber. AF.
 cpm_bios_err:

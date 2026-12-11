@@ -3048,10 +3048,15 @@ cpm_old:
 
 ; ccp_attach. The named client is already running. Give it this port.
 ; cpm_enter has printed Bank N. The command loop then waits with no port.
-; Call. E holds the client, 0 through 6. Return. Attached, or busy
-; when the bind is refused. Clobber. AF, BC, DE, HL.
+; A shell with no port leaves the client alone and says so.
+; Call. E holds the client, 0 through 6. Return. Attached, detached,
+; or busy when the bind is refused. Clobber. AF, BC, DE, HL.
         IF PRODUCT
 ccp_attach:
+        push de
+        call sh_owned
+        pop de
+        jp nz, ccp_detached
         push de
         call led_bank
         call sh_port
@@ -5902,8 +5907,9 @@ ccp_warm:
         IF PRODUCT
 ; ccp_client. Start one kernel client. cpm_bank is 1 through 7.
 ; Client 0 is bank 1. A client that is already running takes this
-; port, and the shell waits with no port. A new client keeps its
-; output until a port arrives. Input waits for that port.
+; port, and the shell waits with no port. A new client takes this
+; port too when the shell owns one, so a mount enters the client.
+; A shell with no port leaves the new client detached and says so.
 ; A refused bind prints busy.
 ; Call. cpm_bank set. Return. Started, attached, or after busy.
 ccp_client:
@@ -5922,12 +5928,26 @@ ccp_client:
         call syscall
         cp 0xFF
         jr nz, ccp_busy
-        ret
+        ; A new client takes this port when the shell owns one.
+        ld a, (cpm_bank)
+        dec a
+        ld e, a
+        ld d, 0
+        push de
+        call sh_owned
+        pop de
+        jp nz, ccp_detached
+        jp ccp_attach
 ccp_busy:
         ld hl, s_clbusy
         jp put_str
 s_clbusy:
         defm "busy", 10, 0
+ccp_detached:
+        ld hl, s_clnoport
+        jp put_str
+s_clnoport:
+        defm "client no port", 10, 0
 
 go_rm:
         jp do_rm

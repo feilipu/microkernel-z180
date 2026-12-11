@@ -509,6 +509,37 @@ du_keep:
 FILL_MARK = "    ld      (hl),0                  ;clear one byte; A is the count"
 PUBLISH_MARK = "    jr      du_do                   ;directory size matches the bytes on disk"
 
+# CP/M fills a short tail with 1Ah, the text end-of-file mark. The copied
+# ROM filled it with 0. TYPE then printed the NULs to the prompt instead
+# of stopping at the last byte.
+READ_PAD_OLD = """\
+    ld      hl,de                   ;DE is just past the copied bytes
+    ld      (hl),0                  ;first pad byte
+"""
+READ_PAD_NEW = """\
+    ld      hl,de                   ;DE is just past the copied bytes
+    ld      (hl),0x1A               ;first pad byte is the CP/M EOF
+"""
+ZERO_REC_OLD = """\
+xr_z128:
+    ld      hl,bdos_rec             ;staged record
+    ld      (hl),0                  ;a zero record
+    ld      de,hl                   ;source is the zero just stored
+    inc     de                      ;rest of the record
+    ld      bc,127                  ;127 more zeros
+    ldir                            ;clear the record
+"""
+ZERO_REC_NEW = """\
+xr_z128:
+    ld      hl,bdos_rec             ;staged record
+    ld      (hl),0x1A               ;CP/M EOF record
+    ld      de,hl                   ;source is the mark just stored
+    inc     de                      ;rest of the record
+    ld      bc,127                  ;127 more marks
+    ldir                            ;fill the record
+"""
+READ_PAD_MARK = "    ld      (hl),0x1A               ;first pad byte is the CP/M EOF"
+
 
 def port_grown_size(disk):
     have_fill = FILL_MARK in disk
@@ -528,6 +559,24 @@ def port_grown_size(disk):
     disk = disk.replace(PUBLISH_OLD, PUBLISH_NEW, 1)
     if disk.count(FILL_MARK) != 1 or disk.count(PUBLISH_MARK) != 1:
         raise SystemExit("bdos disk port did not land")
+    return disk
+
+
+def port_read_pad(disk):
+    """Fill a short tail and a zero record with 1Ah, the CP/M EOF mark.
+
+    The copied ROM used 0. The CCP TYPE loop stops on 1Ah, so a NUL tail
+    printed as an empty tail up to the next record. The write gap stays
+    0: only the read fill changes.
+    """
+    if READ_PAD_MARK in disk:
+        return disk
+    if disk.count(READ_PAD_OLD) != 1 or disk.count(ZERO_REC_OLD) != 1:
+        raise SystemExit("bdos read pad anchors missing or not unique")
+    disk = disk.replace(READ_PAD_OLD, READ_PAD_NEW, 1)
+    disk = disk.replace(ZERO_REC_OLD, ZERO_REC_NEW, 1)
+    if disk.count(READ_PAD_MARK) != 1 or disk.count(";CP/M EOF record") != 1:
+        raise SystemExit("bdos read pad did not land")
     return disk
 
 
@@ -670,6 +719,8 @@ def extract_bdos(build):
         + disk_tail
     )
     disk = port_grown_size(disk)
+    if build.name == "product":
+        disk = port_read_pad(disk)
     if "\nfn_reset:" not in disk or "\nfn_size:" not in disk or "\nromfns:" not in disk:
         raise SystemExit("disk ROM fragment is missing romfns, fn_reset, or fn_size")
     if "\ned_line:" in disk:

@@ -73,7 +73,7 @@ PY
 
 set +e
 MK_PRODUCT_SHELL=1 \
-MK_PRODUCT_LINES='cpm . 1|^1D|DIR|exit|banks|rmb 1|cpm . 1|^1D|DIR|exit|banks' \
+MK_PRODUCT_LINES='cpm . 1|DIR|exit|banks|rmb 1|cpm . 1|DIR|exit|banks' \
 MK_DRIVES_CONSOLES_PROOF="$PROOF/host-io.txt" \
 MK_DRIVES_CONSOLES_FAT="$FAT" \
     "$TICKS" -mz180 -x "$BUILD/system.map" -end proof_done \
