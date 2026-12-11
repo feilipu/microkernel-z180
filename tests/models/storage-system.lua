@@ -34,7 +34,7 @@
 -- ret or reti finishes before the strike. One poll only.
 
 local CHAR0_T = 3520
-local FIFO_MAX = 4
+local FIFO_MAX = tonumber(os.getenv("MK_FIFO_MAX") or "") or 4
 local PRT_DIV = 20
 
 -- Vectors are IL plus the Z180 offset. IL starts at 0 so a resume
@@ -1493,7 +1493,28 @@ local product_keys = (function()
         local items = {}
         local cur = 0
         for line in string.gmatch(spec, "[^|]+") do
-            if line:sub(1, 1) == "!" then
+            if line:sub(1, 1) == "~" then
+                -- ~trigger:bytes. Wait for the console tail to match the
+                -- trigger, then stream bytes at the console pace. XMODEM
+                -- prints "with CRCs" and later sends its C poll; the
+                -- trigger ends at that C so the RIDEL purge does not eat
+                -- the packet. A leading ^ on the bytes means raw hex.
+                local rest = line:sub(2)
+                local colon = rest:find(":", 1, true)
+                if colon == nil then
+                    error("bad stream " .. line)
+                end
+                local trig = bytes_of(rest:sub(1, colon - 1), false)
+                local data = rest:sub(colon + 1)
+                local bytes
+                if data:sub(1, 1) == "^" then
+                    bytes = parse_hex(data:sub(2))
+                else
+                    bytes = bytes_of(data, false)
+                end
+                items[#items + 1] = { port = cur, trigger = trig,
+                                      bytes = bytes, stream = true }
+            elseif line:sub(1, 1) == "!" then
                 local port = port_of(line:sub(2, 2), line)
                 local rest = line:sub(3)
                 local bytes
@@ -1524,6 +1545,8 @@ local product_keys = (function()
         return items
     end
 
+    local stream_chunk = tonumber(os.getenv("MK_STREAM_CHUNK") or "") or 134
+    local stream_gap = tonumber(os.getenv("MK_STREAM_GAP") or "") or 0
     local prod_spec = "help|banks|cpm 0|banks|cpm 0|rmb 0|banks"
     local prod_line_env = os.getenv("MK_PRODUCT_LINES")
     if prod_line_env and prod_line_env ~= "" then
@@ -1537,12 +1560,19 @@ local product_keys = (function()
     local prod_next = 0
 
     local function tail_is(buf, text)
-        if #buf < #text then
+        local n = #text
+        if #buf < n then
             return false
         end
-        local base = #buf - #text
-        for i = 1, #text do
-            if buf[base + i] ~= text:byte(i) then
+        local base = #buf - n
+        for i = 1, n do
+            local want = text
+            if type(text) == "table" then
+                want = text[i]
+            else
+                want = text:byte(i)
+            end
+            if buf[base + i] ~= want then
                 return false
             end
         end
@@ -1596,7 +1626,14 @@ local product_keys = (function()
             return
         end
         if prod_wait then
-            if prompt_ready(txbuf(watch_port()), prod_mark) then
+            local item = prod_items[prod_i]
+            if item.trigger ~= nil then
+                if tail_is(txbuf(item.port), item.trigger) then
+                    prod_wait = false
+                    prod_n = 1
+                    prod_next = cycles
+                end
+            elseif prompt_ready(txbuf(watch_port()), prod_mark) then
                 prod_wait = false
                 prod_n = 1
                 prod_next = cycles
@@ -1650,8 +1687,16 @@ local product_keys = (function()
             return
         end
         push_fifo(fifo, item.bytes[prod_n], item.port)
+        local sent = prod_n
         prod_n = prod_n + 1
-        prod_next = cycles + CHAR0_T
+        if item.stream and stream_gap > 0 and stream_chunk > 0
+                and (sent % stream_chunk) == 0 then
+            -- Give the receiver's PACOK/CCTRLC poll time to finish before
+            -- the next block starts. The real sender waits for the ACK.
+            prod_next = cycles + stream_gap
+        else
+            prod_next = cycles + CHAR0_T
+        end
         if prod_n > #item.bytes then
             prod_i = prod_i + 1
             prod_n = 1

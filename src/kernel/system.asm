@@ -947,11 +947,14 @@ cpm_io_loop:
         jr nz, cpm_io_loop
         ret
 
-; cpm_bios_reader_body. BIOS READER and BDOS 3. A blocking read with
-; the console prefix bypassed. con_rdr marks the port while the read
-; waits; port_turn delivers every byte unchanged and clears it. A task
-; with no port returns 0: the BIOS caller retries and stays ready. The
-; flag is also cleared on create, exit, clear, and a port move.
+; cpm_bios_reader_body. BIOS READER, BDOS 3, and BIOS CONIN. A blocking
+; read with the console prefix bypassed. con_rdr marks the port while
+; the read waits; port_turn delivers every byte unchanged and clears it.
+; A task with no port returns 0: the BIOS caller retries and stays
+; ready. The flag is also cleared on create, exit, clear, and a port
+; move. XMODEM /X0 reads binary on BIOS CONIN, so that entry takes this
+; body. BDOS 1 and BDOS 6 keep cpm_bios_conin_body and stay cooked, so
+; the CCP still sees the Ctrl-\ prefix.
 ; Call. Any reader. Return. A holds the byte. Clobber. AF, BC, DE, HL.
 cpm_bios_reader_body:
         call cpm_bios_port
@@ -1220,7 +1223,7 @@ cpm_bios_const:
         jp cpm_bios_const_body
 
 cpm_bios_conin:
-        jp cpm_bios_conin_body
+        jp cpm_bios_reader_body
 
 cpm_bios_conout:
         jp cpm_bios_conout_body

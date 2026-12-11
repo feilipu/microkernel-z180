@@ -279,11 +279,12 @@ A `?` in the extent returns every extent of the file.
 A number in the extent returns that extent only.
 The compiler drive has no `OPTIM.COM`, so a Hi-Tech run does not pass `-O`.
 
-Function 27 returns the current letter's allocation vector in `bdos_rec`.
-The vector is `ceil((DSM+1)/8)` bytes, at most 128, and is not written into the TPA.
-Function 31 returns the same letter's DPB in `bdos_dpb`.
-DSM is the letter's used blocks; BSH is 4 (2 KB) while DSM fits in 1023, and 5 (8 KB) above that.
-A set bit is one allocated block, so a letter that is only its files reports no free block.
+Function 27 returns the fixed 8 MB allocation vector in `bdos_rec`.
+The vector is always 128 bytes and is not written into the TPA.
+Function 31 returns the same fixed DPB in `bdos_dpb` for every letter:
+BSH 6, BLM 63, DSM 1023, EXM 0, DRM 512.
+All 1024 bits start free; a set bit is one allocated 8 KB block, and only the blocks that `vec_used` counts are set.
+A zero guard follows `bdos_rec` because SURVEY 1.0 reads one byte past the vector at this DSM.
 The CP/M record buffer is `bdos_rec`, 128 bytes, inside the BDOS.
 The host sector buffer is `secbuf`, 512 bytes, in the disk server's bank or in common memory.
 A client read or write is a host disk call. DMA0 copies one 128-byte record out of `secbuf`.
@@ -703,7 +704,7 @@ That `ls` runs after `disk` and before `format yes`, so the mount is the GPT vol
 
 Do not pass `-b lua`. Do not pass `-w`. `-w` makes ticks exit 1 after a run that reached `-end`. The checker wants exit 0 and no `counter limit` line.
 
-`tests/storage/product/check.sh` runs the shipped product image. Besides the shell, DIR, attach, warm, restart, and flash cases, it proves these kernel cases: a client that calls every privileged or unknown syscall gets `A = 0xFF` and the board stays up; F5 reads `0xE87F` and requires that byte is not the kernel canary, and a legal TPA stack stays warm. The contract is `docs/handoff/cpm-tpa.md`. A READY non-owner node at the head of a console chain is unlinked so `wake_port` reaches the shell; an absent kill search over a full chain returns absent instead of stopping the board; all seven client banks can be killed into the eight-slot reap table without losing the shell; and two compute-bound clients share the `READY1` round robin within the tolerance (the model counts `select_next` index writes, not tick samples). The console cases drive `0x1B` and `0x1D` into a client parked in BIOS `CONIN` and require `RX=1B` and `RX=1D` with no `Returned`; they step the port with `Ctrl-\ Ctrl-[` and `Ctrl-\ Ctrl-]`, require a lone prefix to be consumed and the next byte delivered, and require the shell's single-key step to still work. The BDOS function 1 case injects `CTRL-P` and `CTRL-S` and requires the list flag to toggle and neither byte to be returned, with `CTRL-S` `CTRL-C` warm-booting. The shell case requires `Ctrl-P` replay, `Ctrl-C`, `Ctrl-U`, and the `DEL` cold restart (the banner twice). The attach case requires the cold client's `A>` to stay off the screen until the port is bound. It also records the shell, disk, and idle stack high-water marks for `ls`, `mkcpm M`, and `format yes`: `shell=54 disk=56 idle=28` bytes of the 128-byte task budget in the last measured run.
+`tests/storage/product/check.sh` runs the shipped product image. Besides the shell, DIR, attach, warm, restart, and flash cases, it proves these kernel cases: a client that calls every privileged or unknown syscall gets `A = 0xFF` and the board stays up; F5 reads `0xE87F` and requires that byte is not the kernel canary, and a legal TPA stack stays warm. The contract is `docs/handoff/cpm-tpa.md`. A READY non-owner node at the head of a console chain is unlinked so `wake_port` reaches the shell; an absent kill search over a full chain returns absent instead of stopping the board; all seven client banks can be killed into the eight-slot reap table without losing the shell; and two compute-bound clients share the `READY1` round robin within the tolerance (the model counts `select_next` index writes, not tick samples). The console cases drive `0x1B` and `0x1D` into a client parked in cooked BDOS function 6 input and require `RX=1B` and `RX=1D` with no `Returned`; they step the port with `Ctrl-\ Ctrl-[` and `Ctrl-\ Ctrl-]`, require a lone prefix to be consumed and the next byte delivered, and require the shell's single-key step to still work. A one-block XMODEM `/X0` packet of `1C 1B 1C 1D` patterns must land as `HOSTILE.BIN` with no binary byte echoed and no `Returned`, which pins BIOS `CONIN` as raw. The BDOS function 1 case injects `CTRL-P` and `CTRL-S` and requires the list flag to toggle and neither byte to be returned, with `CTRL-S` `CTRL-C` warm-booting. The shell case requires `Ctrl-P` replay, `Ctrl-C`, `Ctrl-U`, and the `DEL` cold restart (the banner twice). The attach case requires the cold client's `A>` to stay off the screen until the port is bound. It also records the shell, disk, and idle stack high-water marks for `ls`, `mkcpm M`, and `format yes`: `shell=54 disk=56 idle=28` bytes of the 128-byte task budget in the last measured run.
 
 `tests/shell/monitor/check.sh` does not run `flash`.
 `make flash-check` runs `tests/shell/flash/check.sh`, which adds an SST39SF040 model to the same shell image.

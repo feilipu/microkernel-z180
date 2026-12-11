@@ -34,8 +34,8 @@
 ; pad below.
 ;
 ; Functions 13-24, 27, 28, 30, 31, 33-36, and 40 run on the disk thread.
-; Function 27 builds the drive's short vector in bdos_rec; function 31
-; builds the drive's DPB in bdos_dpb. 25, 26, 29, 32, 37-39 stay in this
+; Function 27 builds the fixed 128-byte vector in bdos_rec; function 31
+; builds the fixed 8 MB DPB in bdos_dpb. 25, 26, 29, 32, 37-39 stay in this
 ; bank. The included fragments are cpm22bdos.asm, unchanged.
 
 ; ccp. BDOS base. Equals _cpm_bdos_head/bdos; same offsets, jumps,
@@ -104,9 +104,8 @@ functns:
         defw not_ready
         ENDIF
         defw disk_go, disk_go, getrov
-; Function 31 needs the current drive's used blocks, which only the disk
-; thread can read. The product table sends it to disk_go with A = 31.
-; The proof keeps the static 8 MB block.
+; The product table sends function 31 to the disk thread, which ships
+; the same fixed 8 MB DPB to every caller. The proof keeps the static block.
         IF PRODUCT
         defw disk_go
         ELSE
@@ -173,10 +172,10 @@ getrov:
         jr set_hl
 
 ; getdpb. BDOS 31, disk parameter block. The product table points
-; function 31 at disk_go, which asks the disk thread for the current
-; drive's block size and DSM. The proof uses this static block.
-; SD reads BSH at byte 2 and shifts the free-block count left by BSH
-; minus 3. Call. Function 31. Return. status holds bdos_dpb.
+; function 31 at disk_go, which ships the fixed 8 MB DPB from the disk
+; thread. The proof uses this static block. SD reads BSH at byte 2 and
+; shifts the free-block count left by BSH minus 3. Call. Function 31.
+; Return. status holds bdos_dpb.
 ; Clobber. HL.
 getdpb:
         ld hl, bdos_dpb
@@ -494,7 +493,7 @@ bdos_dpb:
         defb 0, 0
         defw 0, 0
 
-bdos_line:      defs 258, 0
+bdos_line:      defs 257, 0
 bdos_usrstack:  defs 2, 0
 params:         defs 2, 0
 autoflag:       defs 1, 0
@@ -560,7 +559,11 @@ bdos_rec:       defs 128, 0
         IF !PRODUCT
 disk_ctx_end:
         ENDIF
-
+; guard. SURVEY 1.0 computes its vector byte count as (DSM+1)/8 plus one
+; when DSM&3 is nonzero. At DSM 1023 that reads one byte past the 128-byte
+; vector. Keep that byte free so the tool reports the same space as STAT
+; and SD. The canary moves one byte up; spawn.asm follows the symbol.
+        defb 0
 stub_canary:    defb 0xC3
 
 ; Page pad. ccp is 0 in the size link and 0xE900 in the real link.

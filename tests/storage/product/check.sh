@@ -772,6 +772,17 @@ BDOS_DPB equ 0x{bdos_dpb}
         call test_drive
         ld a, 3
         call test_empty
+        ; A holds the fixture's files, so its vector must mark more used
+        ; 8 KB blocks than B. An empty D marks none.
+        ld hl, (used_a)
+        ld de, (used_b)
+        or a
+        sbc hl, de
+        jp z, bad
+        jp c, bad
+        ld a, (used_b)
+        or a
+        jp z, bad
         xor a
         call select_drive
         ld hl, 0x8000
@@ -810,7 +821,8 @@ bad:    ld a, 1
         ld de, badmsg
         call 5
         ret
-; A = drive. Select it, call 31 and 27, check the DPB, and print.
+; A = drive. Select it, call 31 and 27, check the fixed 8 MB DPB, count
+; the used bits in the 128-byte vector, and print both.
 test_drive:
         ld (curdrv), a
         call select_drive
@@ -822,58 +834,29 @@ test_drive:
         ld c, 31
         ld de, 0
         call 5
-        ld (dpbptr), hl
         ld de, BDOS_DPB
         or a
         sbc hl, de
         jp nz, badh
         ld hl, (BDOS_DPB+5)
-        ld (dsm), hl
+        ld de, 0x03FF
+        or a
+        sbc hl, de
+        jp nz, bad
         ld a, (BDOS_DPB+2)
-        ld (bsh), a
+        cp 6
+        jp nz, bad
         ld a, (BDOS_DPB+3)
-        ld (blm), a
+        cp 63
+        jp nz, bad
         ld a, (BDOS_DPB+4)
-        ld (exm), a
-        ld hl, (BDOS_DPB+7)
-        ld (drm), hl
-        ld a, (exm)
         or a
         jp nz, bad
-        ld hl, (drm)
+        ld hl, (BDOS_DPB+7)
         ld de, 0x01FF
         or a
         sbc hl, de
         jp nz, bad
-        ld a, (bsh)
-        cp 4
-        jr z, bsh4
-        cp 5
-        jp nz, bad
-        ld a, (blm)
-        cp 31
-        jp nz, bad
-        jr bshok
-bsh4:   ld a, (blm)
-        cp 15
-        jp nz, bad
-bshok:  ld hl, (dsm)
-        ld a, h
-        and 0x03
-        rrca
-        rrca
-        rrca
-        ld b, a
-        ld a, l
-        rrca
-        rrca
-        rrca
-        and 0x1F
-        or b
-        inc a
-        ld (vlen), a
-        cp 129
-        jp nc, bad
         ld c, 27
         ld de, 0
         call 5
@@ -882,34 +865,50 @@ bshok:  ld hl, (dsm)
         sbc hl, de
         jp nz, badh
         ld hl, BDOS_REC
-        ld a, (vlen)
-        ld b, a
-vloop:  ld a, (hl)
-        cp 0xFF
-        jp nz, bad
+        ld de, 0
+        ld b, 128
+vbyte:  ld a, (hl)
+        ld c, 8
+vbit:   rla
+        jr nc, vnext
+        inc de
+vnext:  dec c
+        jr nz, vbit
         inc hl
-        djnz vloop
+        djnz vbyte
+        ld a, (curdrv)
+        or a
+        jr nz, store_b
+        ld (used_a), de
+        jr show
+store_b:
+        ld (used_b), de
+show:   push de
         ld hl, fld_dsm
         call puts
-        ld hl, (dsm)
+        ld hl, (BDOS_DPB+5)
         call hex16
         ld hl, fld_bsh
         call puts
-        ld a, (bsh)
+        ld a, (BDOS_DPB+2)
         call hex8
         ld hl, fld_blm
         call puts
-        ld a, (blm)
+        ld a, (BDOS_DPB+3)
         call hex8
         ld hl, fld_len
         call puts
-        ld a, (vlen)
+        ld a, 128
         call hex8
+        ld hl, fld_used
+        call puts
+        pop hl
+        call hex16
         ld hl, crlf
         call puts
         ret
-; Drive D is empty. It must report DSM 0, LEN 1, and a vector whose
-; first byte is 0x7F (block 0 free, padding allocated).
+; Drive D is empty. It gets the same fixed DPB and a vector with every
+; one of the 1024 bits free.
 test_empty:
         ld a, 3
         call select_drive
@@ -921,11 +920,15 @@ test_empty:
         sbc hl, de
         jp nz, badh
         ld hl, (BDOS_DPB+5)
-        ld a, h
-        or l
+        ld de, 0x03FF
+        or a
+        sbc hl, de
         jp nz, bad
         ld a, (BDOS_DPB+2)
-        cp 4
+        cp 6
+        jp nz, bad
+        ld a, (BDOS_DPB+3)
+        cp 63
         jp nz, bad
         ld c, 27
         ld de, 0
@@ -934,9 +937,13 @@ test_empty:
         or a
         sbc hl, de
         jp nz, badh
-        ld a, (BDOS_REC)
-        cp 0x7F
+        ld hl, BDOS_REC
+        ld b, 128
+eloop:  ld a, (hl)
+        or a
         jp nz, bad
+        inc hl
+        djnz eloop
         ld c, 9
         ld de, empty_ok
         call 5
@@ -983,17 +990,13 @@ hex1:   and 0x0F
         jp putc
 curdrv: defb 0
 failed: defb 0
-dsm:    defw 0
-drm:    defw 0
-dpbptr: defw 0
-vlen:   defb 0
-bsh:    defb 0
-blm:    defb 0
-exm:    defb 0
+used_a: defw 0
+used_b: defw 0
 fld_dsm: defb " DSM=",0
 fld_bsh: defb " BSH=",0
 fld_blm: defb " BLM=",0
 fld_len: defb " LEN=",0
+fld_used: defb " USED=",0
 crlf:   defb 13,10,0
 ok:     defb "ALV=OK",13,10,'$'
 empty_ok: defb "EMPTY=OK",13,10,'$'
@@ -1413,12 +1416,15 @@ for line in pathlib.Path(sys.argv[2]).read_text().splitlines():
     if len(parts) >= 3 and parts[1] == "=" and parts[2].startswith("$"):
         syms[parts[0]] = int(parts[2][1:], 16)
 prtflag = syms["prtflag"]
-# CKEY. BIOS CONIN, then RX=hh. The prompt uses BIOS CONOUT so no BDOS
-# typeahead buffer sits between the prompt and the read.
+# CKEY. BDOS function 6 input, then RX=hh. The key path is cooked, so
+# the Ctrl-\ prefix still steps the client. BIOS CONIN is raw for XMODEM
+# /X0 and is covered by the XMODEM packet proof instead.
 pathlib.Path(proof, "ckey.asm").write_text("""        org 0x100
 loop:   ld hl, kmsg
         call puts
-        call 0xFF09
+        ld c, 6
+        ld e, 0xFF
+        call 5
         push af
         ld hl, rmsg
         call puts
@@ -1523,6 +1529,7 @@ PY
   z88dk-z80asm -b fn1.asm && z88dk-z80asm -b rawread.asm && \
   z88dk-z80asm -b rawrd2.asm && z88dk-z80asm -b punch.asm )
 
+CPMIDE=${CPM_IDE:-/home/phillip/src/CPM-IDE}
 FAULTFAT="$PROOF/fault-fat16.bin"
 rm -rf "$PROOF/fault-src"
 mkdir -p "$PROOF/fault-src/A" "$PROOF/fault-src/B" "$PROOF/fault-src/D"
@@ -1533,6 +1540,7 @@ done
 for name in ckey fn1 rawread rawrd2 punch; do
     cp "$PROOF/$name.bin" "$PROOF/fault-src/B/$(printf '%s' "$name" | tr 'a-z' 'A-Z').COM"
 done
+cp "$CPMIDE/CPM Drives/DRI-CPM22/XMODEM.COM" "$PROOF/fault-src/B/XMODEM.COM"
 python3 - "$PROOF/fault-src" << 'PY'
 import pathlib, sys
 src = pathlib.Path(sys.argv[1])
@@ -1595,14 +1603,14 @@ PY
 
 # The three real CP/M space tools run against one dedicated volume so
 # their file sizes do not change the fault fixtures. The DPB they read
-# is the drive's, not the old 8 MB block.
-CPMIDE=${CPM_IDE:-/home/phillip/src/CPM-IDE}
+# is the fixed 8 MB block.
 TOOLFAT="$PROOF/tool-fat16.bin"
 rm -rf "$PROOF/tool-src"
 mkdir -p "$PROOF/tool-src/A"
 cp "$CPMIDE/CPM Drives/DRI-CPM22/STAT.COM" "$PROOF/tool-src/A/STAT.COM"
 cp "$CPMIDE/CPM Drives/DRI-CPM22/sd.com" "$PROOF/tool-src/A/SD.COM"
 cp "$CPMIDE/CPM Drives/DRI-CPM22/survey.com" "$PROOF/tool-src/A/SURVEY.COM"
+cp "$PROOF/alv.bin" "$PROOF/tool-src/A/ALV.COM"
 python3 "$REPO/tests/fixtures/mkfat_system.py" "$TOOLFAT" --src "$PROOF/tool-src"
 python3 - "$TOOLFAT" << 'PY'
 import struct, sys
@@ -1635,6 +1643,9 @@ fault_run() {
     set +e
     env MK_PRODUCT_SHELL=1 \
         MK_PRODUCT_LINES="$lines" \
+        MK_FIFO_MAX="${MK_FIFO_MAX:-4}" \
+        MK_STREAM_CHUNK="${MK_STREAM_CHUNK:-134}" \
+        MK_STREAM_GAP="${MK_STREAM_GAP:-0}" \
         MK_DRIVES_CONSOLES_PROOF="$PROOF/$name-host-io.txt" \
         MK_DRIVES_CONSOLES_FAT="$FAULTFAT" \
         "$@" \
@@ -1876,9 +1887,10 @@ PY
 
 FAULTFAT=$CAP_SAVE
 
-# C2. Function 31 and function 27 must agree on the drive's block size
-# and DSM, the vector must land in bdos_rec, and neither call may write
-# the TPA. The probe fills 0x8000; 0xE6FE is the CCP stack top and is
+# C2. Function 31 and function 27 must agree on the fixed 8 MB
+# capacity: BSH 6, BLM 63, DSM 1023, and a 128-byte vector in bdos_rec
+# (SD and SURVEY scale free space by BSH-3). Only the used 8 KB blocks
+# are set. The probe fills 0x8000; 0xE6FE is the CCP stack top and is
 # deliberately not touched.
 fault_run alv 'cpm . 1|A:ALV|exit|halt'
 python3 - "$PROOF/alv-banner.txt" "$PROOF/alv-ticks.err" "$PROOF/fault-src" << 'PY'
@@ -1890,7 +1902,7 @@ fail = []
 if "ALV=OK" not in text:
     fail.append("function 27/31 probe failed")
 if "EMPTY=OK" not in text:
-    fail.append("empty-drive vector was not 0x7F / DSM 0")
+    fail.append("empty-drive vector was not all free / fixed DSM")
 for bad in ("ALV=BAD", "ALV=BADHL", "ALV=CLOBBERED"):
     if bad in text:
         fail.append(f"{bad} in the allocation-vector probe")
@@ -1898,25 +1910,21 @@ if "FAIL" in text or "FAIL" in err:
     fail.append("fail text")
 rows = {}
 for m in re.finditer(r"([AB]): DSM=([0-9A-F]{4}) BSH=([0-9A-F]{2}) "
-                     r"BLM=([0-9A-F]{2}) LEN=([0-9A-F]{2})", text):
+                     r"BLM=([0-9A-F]{2}) LEN=([0-9A-F]{2}) "
+                     r"USED=([0-9A-F]{4})", text):
     rows[m.group(1)] = (int(m.group(2), 16), int(m.group(3), 16),
-                        int(m.group(4), 16), int(m.group(5), 16))
+                        int(m.group(4), 16), int(m.group(5), 16),
+                        int(m.group(6), 16))
 if set(rows) != {"A", "B"}:
-    fail.append(f"per-drive rows {rows}")
+    fail.append(f"DPB rows {rows}")
 else:
-    for letter, (dsm, bsh, blm, vlen) in rows.items():
-        if vlen != (dsm >> 3) + 1:
-            fail.append(f"{letter}: LEN {vlen} != {(dsm >> 3) + 1}")
-        if bsh == 4 and blm != 15:
-            fail.append(f"{letter}: BSH 4 with BLM {blm}")
-        if bsh == 5 and blm != 31:
-            fail.append(f"{letter}: BSH 5 with BLM {blm}")
-        if bsh not in (4, 5):
-            fail.append(f"{letter}: BSH {bsh}")
-        if dsm > 1023:
-            fail.append(f"{letter}: DSM {dsm} above 1023")
-    if rows["A"][0] == rows["B"][0]:
-        fail.append("drives A and B report the same DSM")
+    for letter, (dsm, bsh, blm, vlen, used) in rows.items():
+        if (dsm, bsh, blm, vlen) != (0x03FF, 6, 63, 128):
+            fail.append(f"{letter}: DPB {dsm:X} {bsh:X} {blm:X} {vlen:X}")
+        if not 0 < used <= 1024:
+            fail.append(f"{letter}: USED {used}")
+    if not (rows["A"][4] > rows["B"][4] > 0):
+        fail.append(f"used bits do not follow the files: {rows}")
 if fail:
     print(text[-3000:])
     print("\n".join(fail))
@@ -2194,11 +2202,12 @@ if fail:
 print("product shellstep PASS")
 PY
 
-# Reader device. XMODEM /X1 reads BIOS READER and writes BIOS PUNCH.
-# BDOS 3 is the same device. Both must be blocking and prefix-free, so
-# every byte (including 0x1C and the 0x1C 0x1B / 0x1C 0x1D / 0x1C 0x1C
-# pairs) reaches the program unchanged. The two runs split the 256-byte
-# stream between BIOS READER and BDOS 3.
+# Reader device. XMODEM /X0 reads BIOS CONIN, and /X1 reads BIOS READER
+# and writes BIOS PUNCH. BDOS 3 is the same reader. All must be blocking
+# and prefix-free, so every byte (including 0x1C and the 0x1C 0x1B /
+# 0x1C 0x1D / 0x1C 0x1C pairs) reaches the program unchanged. The two
+# runs split the 256-byte stream between BIOS READER and BDOS 3; the
+# packet test below covers BIOS CONIN.
 RAW0=$(python3 -c 'print("".join(format(i, "02X") for i in range(256)))')
 RAW1=$(python3 -c 'print("1C1B1C1D1C1C00FF" * 32)')
 fault_run raw0 "cpm . 1|B:RAWREAD|^$RAW0|exit|halt"
@@ -2262,20 +2271,104 @@ if fail:
 print("product punch PASS")
 PY
 
-# The real space tools. With a per-drive DPB, STAT and SD both report
-# zero free space for a letter that is only its files. SURVEY reads the
-# same short vector and still reports the TPA the TPA contract pins.
-TOOL_SAVE=$FAULTFAT
-FAULTFAT=$TOOLFAT
-MK_COUNTER=130000000 fault_run tools 'cpm . 1|A:STAT|A:SD|A:SURVEY|exit|halt'
-FAULTFAT=$TOOL_SAVE
-python3 - "$PROOF/tools-banner.txt" "$PROOF/tools-ticks.err" << 'PY'
+# XMODEM /X0. The transfer port is BIOS CONIN, which is now a raw read:
+# the packet's 0x1C/0x1B/0x1D bytes are data, not the port-step prefix.
+# A complete one-block hostile file must land, and the console must show
+# only text. The sender waits for the C poll after the 10-second purge;
+# the model's ~ trigger matches "with CRCsC" and then streams the packet.
+XMPACKET=$(python3 - << 'PY'
+def crc16(data):
+    crc = 0
+    for b in data:
+        crc ^= b << 8
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x1021) & 0xFFFF if crc & 0x8000 \
+                  else (crc << 1) & 0xFFFF
+    return crc
+packet = b""
+for block in range(1, 15):
+    data = bytes([0x1C, 0x1B, 0x1C, 0x1D, 0x1C, 0x1C, 0x1B, 0x1D]) * 16
+    data = bytes([(b + block) & 0xFF for b in data])
+    c = crc16(data)
+    packet += bytes([0x01, block, 0xFF - block]) + data
+    packet += bytes([c >> 8, c & 0xFF])
+packet += bytes([0x04])
+print(packet.hex().upper())
+PY
+)
+MK_FIFO_MAX=256 MK_STREAM_CHUNK=133 MK_STREAM_GAP=4000000 MK_COUNTER=700000000 \
+fault_run xmodem "cpm . 1|B:XMODEM B:HOSTILE.BIN /R /X0|~with CRCsC:^$XMPACKET|DIR B:|exit|halt"
+python3 - "$PROOF/xmodem-banner.txt" "$PROOF/xmodem-ticks.err" << 'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
 err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
 fail = []
-for needle in ("A: R/W, Space: 0k", "Free: 0k", "Drive A:",
-               "bytes in", "BDOS at E906", "59654 Bytes in TPA"):
+for needle in ("Receiving via CON", "Received 14 blocks", "HOSTILE  BIN"):
+    if needle not in text:
+        fail.append(f"missing {needle!r}")
+recv = text.find("Received 14 blocks")
+early = text.find("Returned")
+if recv < 0:
+    recv = len(text)
+if early >= 0 and early < recv:
+    fail.append("the port moved during the XMODEM receive")
+for bad in ("timeout", "Can,t sync", "bad block", "Cancelled"):
+    if bad in text:
+        fail.append(f"{bad!r} in the XMODEM run")
+for ch in ("\x1b", "\x1c", "\x1d", "\x00"):
+    if ch in text:
+        fail.append("binary byte echoed to the console")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("fail text")
+if "HALT" not in text:
+    fail.append("shell did not reach halt")
+if fail:
+    print(text[-5000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product XMODEM /X0 PASS")
+PY
+
+# The real space tools. Function 31 gives every letter the fixed 8 MB
+# DPB and function 27 marks only the used 8 KB blocks. STAT, SD, and
+# SURVEY must all report the same free figure, and that figure plus the
+# used blocks must be the 8192K capacity.
+TOOL_SAVE=$FAULTFAT
+FAULTFAT=$TOOLFAT
+MK_COUNTER=130000000 fault_run tools 'cpm . 1|A:ALV|A:STAT|A:SD|A:SURVEY|exit|halt'
+FAULTFAT=$TOOL_SAVE
+python3 - "$PROOF/tools-banner.txt" "$PROOF/tools-ticks.err" << 'PY'
+import pathlib, re, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+m = re.search(r"A: DSM=([0-9A-F]{4}) BSH=([0-9A-F]{2}) "
+              r"BLM=([0-9A-F]{2}) LEN=([0-9A-F]{2}) "
+              r"USED=([0-9A-F]{4})", text)
+if not m:
+    fail.append("tool-fixture ALV row missing")
+    used = None
+else:
+    dsm, bsh, blm, vlen, used = (int(m.group(i), 16) for i in range(1, 6))
+    if (dsm, bsh, blm, vlen) != (0x03FF, 6, 63, 128):
+        fail.append(f"tool DPB {dsm:X} {bsh:X} {blm:X} {vlen:X}")
+space = re.search(r"A: R/W, Space: (\d+)k", text)
+free = re.search(r"Free: (\d+)k", text)
+remain = re.search(r"with (\d+)K bytes remaining", text)
+if not space:
+    fail.append("STAT space line missing")
+if not free:
+    fail.append("SD free line missing")
+if not remain:
+    fail.append("SURVEY remaining line missing")
+if space and free and remain:
+    values = (int(space.group(1)), int(free.group(1)), int(remain.group(1)))
+    if len(set(values)) != 1:
+        fail.append(f"the three space tools disagree: {values}")
+    elif used is not None and values[0] + used * 8 != 8192:
+        fail.append(f"free {values[0]} + used {used}*8 is not 8192K")
+for needle in ("Drive A:", "bytes in", "BDOS at E906",
+               "59654 Bytes in TPA"):
     if needle not in text:
         fail.append(f"missing {needle!r}")
 if "FAIL" in text or "FAIL" in err:

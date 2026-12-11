@@ -136,7 +136,7 @@ The stub’s mutable state is absolute. From `bdos_fcb` through `open_drv` the b
 | --- | --- |
 | `bdos_fcb` | 36 |
 | `bdos_rec` | 128 |
-| `bdos_line` | 258 |
+| `bdos_line` | 257 |
 | `bdos_usrstack` through `charbuf` | 16 |
 | stack up to `bdos_stack` | 160 |
 | `open_ok`, `open_name`, `open_drv` | 13 |

@@ -69,7 +69,7 @@ The index wraps when the next pointer is the end marker.
 That marker value is `0xFFFF`.
 A blocked task leaves its list, and a wake inserts it at the tail.
 
-The product ready lists and TCBs sit in the shell bank at `0x0200`. The shell bank is `BBR` `0xF0`. Offsets from `KDATA` are in `src/kernel/z180.inc`. Link addresses are in `build/images/product/system.map`. The canary is `0xFF5D`. Boot binds ASCI0 to the shell and leaves ASCI1 unbound. The shell moves a port with `Ctrl-[` and `Ctrl-]`. A client receives those bytes as data and moves a port with the `Ctrl-\` prefix. `FN_BIND` readies a blocked task that gains the port, unless that task is the disk waiter or already on a console chain. The result byte is 0. A client with no port yields in BIOS `CONIN` and stays ready. `banks` names that client warm and prints the directory `cpm` mounted. A stopped or running row names that directory too. A cold row does not. The shell row is `0 shell` while the shell holds ASCI0. The shell with no port parks in the console gate. A console call that blocked in the gate returns once with A = 0. `cpm n` on a running client binds this port to that client. The shell's `Ctrl-[` and `Ctrl-]`, and `Ctrl-\` `Ctrl-[` or `Ctrl-\` `Ctrl-]` from a client, move a port the same way. A client that has not been started stays unbound until one of those actions.
+The product ready lists and TCBs sit in the shell bank at `0x0200`. The shell bank is `BBR` `0xF0`. Offsets from `KDATA` are in `src/kernel/z180.inc`. Link addresses are in `build/images/product/system.map`. The canary is `0xFF5D`. Boot binds ASCI0 to the shell and leaves ASCI1 unbound. The shell moves a port with `Ctrl-[` and `Ctrl-]`. A client receives those bytes as data and moves a port with the `Ctrl-\` prefix on cooked console calls; BIOS CONIN, BIOS READER, and BDOS 3 are raw. `FN_BIND` readies a blocked task that gains the port, unless that task is the disk waiter or already on a console chain. The result byte is 0. A client with no port yields in BIOS `CONIN` and stays ready. `banks` names that client warm and prints the directory `cpm` mounted. A stopped or running row names that directory too. A cold row does not. The shell row is `0 shell` while the shell holds ASCI0. The shell with no port parks in the console gate. A console call that blocked in the gate returns once with A = 0. `cpm n` on a running client binds this port to that client. The shell's `Ctrl-[` and `Ctrl-]`, and `Ctrl-\` `Ctrl-[` or `Ctrl-\` `Ctrl-]` from a client, move a port the same way. A client that has not been started stays unbound until one of those actions.
 
 The labels below are the working image. They are the `bss_bank0` block at `KDATA` in `src/kernel/system.asm`. That block is in the shell bank, `BBR` `0xF0`. A client bank does not hold these words. The link is `build/images/product/system.map`.
 
@@ -339,7 +339,7 @@ BDOS entry shape matches CPM-IDE 3.0 (and classic BDOS): 6 serial bytes at +0 (`
 | 10 line editor | `go_line` calls the CPM-IDE `ed_line` in this bank (`src/cpm/bdos.asm:88–109`). |
 | 13–24 and 33–35 | `disk_go`. The disk thread runs the ROM. |
 | 25, 26, 32 | Stay in this bank: current drive, DMA address, user number (`src/cpm/bdos.asm`). |
-| 3 reader | The product `reader` jumps to `cpm_bios_reader_body`: a blocking, prefix-free read on the caller's port. BIOS READER uses the same body and BIOS PUNCH writes to the console. |
+| 3 reader | The product `reader` jumps to `cpm_bios_reader_body`: a blocking, prefix-free read on the caller's port. BIOS READER and BIOS CONIN use the same body, so XMODEM `/X0` and `/X1` are raw. BIOS PUNCH writes to the console. |
 | 27 | `disk_go`; the disk thread runs `vec_used` and `alv_geo`, paints the drive's short vector in `bdos_rec`, and ships it to the caller. No client TPA is written and no 512-byte window exists. |
 | 31 | `disk_go`; the disk thread builds the current drive's DPB and ships it into `bdos_dpb`. |
 | 28 write protect, 30 attributes | `disk_go`; the ROM sets the drive R/O bit or the file attribute. |
@@ -407,7 +407,7 @@ A zero FCB drive byte means the current drive. `ow_id` writes that letter back i
 - Functions 13, 14, and 24 pass E and do not copy an FCB.
 - Function 18 does not stage DE.
 - Functions 21 and 34 copy the 128-byte DMA record in before the call.
-- Product functions 27 and 31 copy no FCB. Function 27 returns the drive's short allocation vector in `bdos_rec`; function 31 returns the drive's DPB in `bdos_dpb`.
+- Product functions 27 and 31 copy no FCB. Function 27 returns the fixed 128-byte allocation vector in `bdos_rec`; function 31 returns the fixed 8 MB DPB in `bdos_dpb`.
 - Other staged calls copy 36 bytes of FCB into `bdos_fcb` inside `disk_ctx`.
 - Then `syscall` with `FN_DISK`.
 
@@ -415,7 +415,7 @@ A zero FCB drive byte means the current drive. `ow_id` writes that letter back i
 
 ### 6.2 On the disk thread
 
-The thread clears the FAT work area and enters the accept loop. It does not mount at boot. `disk_ensure` starts the card, calls `fat_mount`, and counts free clusters into the volume record on the first request. That count is not written to the card. A missing card leaves the volume unmounted, and the next request tries again. Letter clusters come from the shell drive row. A sector lands in `secbuf`. DMA0 copies one 128-byte record out of that buffer. The client record is `bdos_rec` in the stub; the disk thread ships it across the bank boundary once per call with a 128-byte burst, and `disk_ctx` no longer carries it. Function 27 counts the letter's 2 KB blocks and returns its short vector in `bdos_rec`; function 31 returns that letter's DPB in `bdos_dpb`. Neither writes the TPA.
+The thread clears the FAT work area and enters the accept loop. It does not mount at boot. `disk_ensure` starts the card, calls `fat_mount`, and counts free clusters into the volume record on the first request. That count is not written to the card. A missing card leaves the volume unmounted, and the next request tries again. Letter clusters come from the shell drive row. A sector lands in `secbuf`. DMA0 copies one 128-byte record out of that buffer. The client record is `bdos_rec` in the stub; the disk thread ships it across the bank boundary once per call with a 128-byte burst, and `disk_ctx` no longer carries it. Function 27 counts the letter's 2 KB blocks, converts that count to 8 KB blocks, and returns the 128-byte vector in `bdos_rec`; function 31 returns the fixed 8 MB DPB in `bdos_dpb`. Neither writes the TPA.
 
 The loop is `FN_ACCEPT`.
 
