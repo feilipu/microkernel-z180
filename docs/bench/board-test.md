@@ -4,7 +4,7 @@ This file is the live test of the chip in the SC131. Continue from the first ste
 
 The console is the existing `rc-screen` session. Do not open a second session. Do not send `halt`. Do not send Ctrl-\.
 
-The chip is seated in the SC131. It was programmed in place on 10 December 2026 from HEAD `16830ea`. The file is `build/images/plan/socket.bin`, 524288 bytes, length `0x1FF7E`, CRC `0xB9FE`, sha256 `01b46bdae40f03561e3aed2059e9431428bed1ce4c5f3406b6332e1fa136c297`. Sector 0 was not in the payload. The board cold-booted this file. The banner is `SC131 yash`, the machine line, the copyright line, and `Type help for commands.` `pack_plan` reported `proof_main` `0xF869`, `shell_task` `0x56B1`, `shell_end` `0xB1FF`, client `0x47B3`, common `0xFB6C`, and `fat` `0xC9AD`. The console was left at `>`. The previous payload was CRC `0xD8D7`.
+The chip is seated in the SC131. It was programmed in place on 10 December 2026 from HEAD `c85d317`. The file is `build/images/plan/socket.bin`, 524288 bytes, length `0x1FF7E`, CRC `0xD190`, sha256 `14b3ecc8e7c8dc953b58dfb8518a6a88e954fb4ba6204296e85447630735406f`. Sector 0 was not in the payload. The board cold-booted this file. The banner is `SC131 yash`, the machine line, the copyright line, and `Type help for commands.` `pack_plan` reported `proof_main` `0xF81E`, `shell_task` `0x56B1`, `shell_end` `0xB1FF`, client `0x47B3`, common `0xFB42`, and `fat` `0xCA64`. The console was left at `>`. The previous payload was CRC `0xB9FE`.
 
 The log below starts from the earlier seated file, CRC `0x8624`. Sector 0 stays in the chip on an in-situ program. The burner payload is the socket file from offset `0x1000` for `0x1FF7E` bytes. That is 130942 bytes, 1023 XMODEM-128 CRC blocks, and two `0x1A` pad bytes.
 
@@ -28,6 +28,10 @@ The flash robustness build was socket-programmed as CRC `0xBB15`, sha256 `b620e5
 Exercise each of these lengths, in bytes: 0, 1, 127, 128, 129, 255, 256, 511, 512, 513, 1024, 4095, 4096, 4097, 32768, 65536, and one file above 65536.
 
 ## Log
+
+### Seated image, CRC 0xD190
+
+`flash` printed `Retype yes to program the chip.` The sender read 1023 XMODEM-128 CRC blocks at about 8 KB/s and the burner ACKed EOT. The chip programmed and cold-booted. CRC `0xD190`. The banner is `SC131 yash`, the machine line, the copyright line, and `Type help for commands.` The prompt returned. This is the image from HEAD `c85d317`; it moves the kernel entry frame into a per-task TCB slot. `TE` was not run on this seat. The card kept the files loaded on the previous seat. One CP/M XMODEM receive of `TMP.SUB` into the 62-entry `SYS/H` clobbered two directory entries (`C-ORIG.COM`, `C309.COM`) and part of a third name. `xget` restored those three files and `REN` set the canonical names; `SYS/H` then listed 62 files, 1568768 bytes. Do not create files in a large CP/M directory on this image until that is fixed.
 
 ### Seated image, CRC 0xB9FE
 

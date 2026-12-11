@@ -1,6 +1,6 @@
 # CP/M TPA handoff
 
-The contract below is the CP/M 2.2 rule and the plan in `docs/design/microkernel-z180-design.md`. The built image (CRC `0xB9FE`) implements it, and that image is seated. This file is the record of what changed. Do not treat the earlier `0ef440d` image (CRC `0xF719`) as the plan.
+The contract below is the CP/M 2.2 rule and the plan in `docs/design/microkernel-z180-design.md`. The built image (CRC `0xD190`) implements it, and that image is seated. This file is the record of what changed. Do not treat the earlier `0ef440d` image (CRC `0xF719`) as the plan.
 
 A transient program knows `CALL 5` and the word at `0001`. The word at `0006` is the BDOS entry, `0xE906`. That address is the lowest byte the system owns. The TPA is `0x0100` up to that byte. The program sets its stack there and may store through the CCP. The kernel has no stack and no storage in that range. The kernel stack is the common stack at `0xFFDE`. The kernel canary is `0x5A` at `0xFF5D`.
 
@@ -64,7 +64,7 @@ Do not add a 512-byte buffer in a client bank. `secbuf` is the host buffer. Comm
 
 ## Docs and the seated chip
 
-The architecture pages state this contract. The built image gets its CRC from `pack_plan`; do not invent one. CRC `0xB9FE` is seated. `tests/storage/product/check.sh` requires `0x1ff7e` and the built CRC in `docs/architecture/targets.md`; update both from the packer's own output after any further change.
+The architecture pages state this contract. The built image gets its CRC from `pack_plan`; do not invent one. CRC `0xD190` is seated. `tests/storage/product/check.sh` requires `0x1ff7e` and the built CRC in `docs/architecture/targets.md`; update both from the packer's own output after any further change. CRC `0xB9FE` was the previous seat.
 
 ## Deviations recorded by the build
 
@@ -74,7 +74,7 @@ The architecture pages state this contract. The built image gets its CRC from `p
 - **BIOS disk entries (F4).** Disk I/O stays on BDOS. HOME/SELDSK/SETTRK/SETSEC/SETDMA/READ/WRITE return `A = 1`.
 - **ASCI0 receive ring.** The product shrinks the ring from 256 to 128 bytes (96-byte `/RTS` threshold, 9.2 ms) to fund the common CCP reloader and `dma_rec`. ASCI1 stays at 256/128 because it has no `/RTS`. The proof images keep 256.
 
-## Frame slot (rebuild after `0xB9FE`)
+## Frame slot (rebuild after `0xB9FE`, seated as `0xD190`)
 
 The STAT hang showed that the kernel's 22-byte entry image cannot live on
 the program's stack: STAT keeps its saved caller SP at `0x1532`, 34 bytes
