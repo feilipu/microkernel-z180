@@ -2251,6 +2251,9 @@ entry_bbr:      defb 0
 spur_hits:      defw 0
 asci0_rx_wake:  defb 0
 asci1_rx_wake:  defb 0
+; One byte per ASCI port. 1 while BIOS READER or BDOS 3 is waiting.
+; port_turn delivers that byte without the Ctrl-\ check and clears it.
+con_rdr:        defs 2, 0
 svc_slot:       defb 0
 svc_port:       defb 0
 svc_arg:        defb 0

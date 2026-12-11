@@ -339,8 +339,9 @@ BDOS entry shape matches CPM-IDE 3.0 (and classic BDOS): 6 serial bytes at +0 (`
 | 10 line editor | `go_line` calls the CPM-IDE `ed_line` in this bank (`src/cpm/bdos.asm:88–109`). |
 | 13–24 and 33–35 | `disk_go`. The disk thread runs the ROM. |
 | 25, 26, 32 | Stay in this bank: current drive, DMA address, user number (`src/cpm/bdos.asm`). |
-| 27 | `disk_go` runs the ROM, which paints the allocation bitmap in `fatwin`; the bitmap stays with that thread. The product returns `HL = 0xFFFF` and writes no client bank. The seated image copied 512 bytes to `0xDE00`. That store is `docs/handoff/cpm-tpa.md`. |
-| 31 | Stays in this bank. `getdpb` returns `bdos_dpb`. |
+| 3 reader | The product `reader` jumps to `cpm_bios_reader_body`: a blocking, prefix-free read on the caller's port. BIOS READER uses the same body and BIOS PUNCH writes to the console. |
+| 27 | `disk_go`; the disk thread runs `vec_used` and `alv_geo`, paints the drive's short vector in `bdos_rec`, and ships it to the caller. No client TPA is written and no 512-byte window exists. |
+| 31 | `disk_go`; the disk thread builds the current drive's DPB and ships it into `bdos_dpb`. |
 | 28 write protect, 30 attributes | `disk_go`; the ROM sets the drive R/O bit or the file attribute. |
 | 29 R/O vector | `getrov`; returns this bank's `bdos_ro`. |
 | 36 set random record, 40 zero-fill write | `disk_go`; the ROM computes the random field and writes with zero fill. |
@@ -406,7 +407,7 @@ A zero FCB drive byte means the current drive. `ow_id` writes that letter back i
 - Functions 13, 14, and 24 pass E and do not copy an FCB.
 - Function 18 does not stage DE.
 - Functions 21 and 34 copy the 128-byte DMA record in before the call.
-- Product function 27 does not copy an FCB.
+- Product functions 27 and 31 copy no FCB. Function 27 returns the drive's short allocation vector in `bdos_rec`; function 31 returns the drive's DPB in `bdos_dpb`.
 - Other staged calls copy 36 bytes of FCB into `bdos_fcb` inside `disk_ctx`.
 - Then `syscall` with `FN_DISK`.
 
@@ -414,7 +415,7 @@ A zero FCB drive byte means the current drive. `ow_id` writes that letter back i
 
 ### 6.2 On the disk thread
 
-The thread clears the FAT work area and enters the accept loop. It does not mount at boot. `disk_ensure` starts the card, calls `fat_mount`, and counts free clusters into the volume record on the first request. That count is not written to the card. A missing card leaves the volume unmounted, and the next request tries again. Letter clusters come from the shell drive row. A sector lands in `secbuf`. DMA0 copies one 128-byte record out of that buffer. The client record is `bdos_rec` in the stub; the disk thread ships it across the bank boundary once per call with a 128-byte burst, and `disk_ctx` no longer carries it. Function 27 paints the allocation bitmap in `fatwin` and refuses the client vector with `HL = 0xFFFF`; no client bank is written. Function 31 does not enter this thread.
+The thread clears the FAT work area and enters the accept loop. It does not mount at boot. `disk_ensure` starts the card, calls `fat_mount`, and counts free clusters into the volume record on the first request. That count is not written to the card. A missing card leaves the volume unmounted, and the next request tries again. Letter clusters come from the shell drive row. A sector lands in `secbuf`. DMA0 copies one 128-byte record out of that buffer. The client record is `bdos_rec` in the stub; the disk thread ships it across the bank boundary once per call with a 128-byte burst, and `disk_ctx` no longer carries it. Function 27 counts the letter's 2 KB blocks and returns its short vector in `bdos_rec`; function 31 returns that letter's DPB in `bdos_dpb`. Neither writes the TPA.
 
 The loop is `FN_ACCEPT`.
 

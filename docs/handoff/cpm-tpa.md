@@ -1,6 +1,6 @@
 # CP/M TPA handoff
 
-The contract below is the CP/M 2.2 rule and the plan in `docs/design/microkernel-z180-design.md`. The built image (CRC `0xD190`) implements it, and that image is seated. This file is the record of what changed. Do not treat the earlier `0ef440d` image (CRC `0xF719`) as the plan.
+The contract below is the CP/M 2.2 rule and the plan in `docs/design/microkernel-z180-design.md`. The seated image is CRC `0xD190`; it implemented the earlier function 27 refusal. The current tree builds a new image with the per-drive DPB/vector and the raw reader device described below; its CRC is in `docs/architecture/targets.md`. This file is the record of what changed. Do not treat the earlier `0ef440d` image (CRC `0xF719`) as the plan.
 
 A transient program knows `CALL 5` and the word at `0001`. The word at `0006` is the BDOS entry, `0xE906`. That address is the lowest byte the system owns. The TPA is `0x0100` up to that byte. The program sets its stack there and may store through the CCP. The kernel has no stack and no storage in that range. The kernel stack is the common stack at `0xFFDE`. The kernel canary is `0x5A` at `0xFF5D`.
 
@@ -47,29 +47,37 @@ The seated image copies `0xE000`–`0xE8FF` from bank 0 on a return, on function
 
 ## 3. Disk buffers
 
-`bdos_rec` is already the 128-byte buffer in the stub (`src/cpm/bdos.asm`). Keep it. The illegal store is the allocation bitmap in the TPA.
+`bdos_rec` is the 128-byte record buffer in the stub (`src/cpm/bdos.asm`, `0xEF7E` on the build map). Every disk record moves between the caller's DMA address and this buffer with DMA0. Function 27 and function 31 also use it as the shell-side build buffer:
 
 | Site | What it does |
 | --- | --- |
-| `src/disk/disk.asm` `CPM_ALV` | `0xDE00`. The comment says a program loses its own data there on function 27. |
-| `src/disk/disk.asm` `vec_ship` | DMA-copies 512 bytes from `fatwin` to `CPM_ALV` and returns that address. |
-| `src/monitor/bdosdisk.asm` | Two stores of `_cpm_ccp_head - 512` (`0xDE00`) on the product path, then `copy_to_bank`. |
-| `src/cpm/bdos.asm` `copy_dma_in`, `copy_dma_out` | `ldir` of 128 bytes between the caller's DMA address and `bdos_rec`. |
-| `src/monitor/monitor.asm` `secbuf` | `defs 512` at line 6504. The seated map has `secbuf` at `0xA7C7`, section `code_bank0`. |
-| `src/monitor/dma.asm` | Comment says `secbuf` is at `0xF200`. That comment is stale. |
+| `src/cpm/bdos.asm` `bdos_dpb` | 15-byte DPB in the stub (`0xED32`). A later function 27 does not disturb it. |
+| `src/cpm/bdos.asm` `bdos_rec` | 128-byte record and the function 27/31 build buffer (`0xEF7E`). |
+| `src/disk/disk.asm` `alv_rom` | Function 27. `vec_used` counts the current drive's 2 KB blocks, `alv_geo` picks BSH/DSM, and the used map is filled in `bdos_rec`. |
+| `src/disk/disk.asm` `dpb_rom` | Function 31. Builds SPT 128, the drive's BSH/BLM/DSM, EXM 0, DRM 512, and zero AL0/AL1/CKS/OFF in `bdos_rec`. |
+| `src/disk/disk.asm` `rec_ship_in` | DMA-copies the 128-byte record or the function 27 vector from the shell `bdos_rec` to the caller's bank. |
+| `src/disk/disk.asm` `dpb_ship_in` | DMA-copies the 15-byte DPB from the shell `bdos_rec` to the caller's `bdos_dpb`. |
+| `src/cpm/bdos.asm` `copy_dma_in`, `copy_dma_out` | `ldir`/DMA between the caller's DMA address and `bdos_rec`. |
+| `src/monitor/monitor.asm` `secbuf` | `defs 512` in the shell bank; the disk server's host sector buffer. |
 
-The seated image does not write the bitmap at `0xDE00`. It refuses function 27 with `HL = 0xFFFF`: no readable 512-byte window exists above `0xE906` in a client bank, and the bitmap stays with the disk server. The rows above that still name `0xDE00` are the `0ef440d` image. The precondition is that no in-tree caller depends on the vector; the `ALV.COM` proof asserts the refusal and the kept TPA. Supporting the call is the separate BDOS page-growth decision recorded below. The seated image moves the 128-byte record between `secbuf` and the client with DMA0. `src/monitor/dma.asm` `dma_run` is the cycle-steal path. Counts below 64 stay on `ldir` today (`DMA_MIN`). A 128-byte record is above that floor.
+Function 27 returns a vector of `ceil((DSM+1)/8)` bytes, never more than 128. `DSM` is the drive's used 2 KB blocks (8 KB blocks above 1024), capped by `vec_used` at 8 MB. The vector is the drive's allocated map, so a letter that is only its files reports zero free space; STAT and SD both print `0k`. `EXM` stays 0 because this BDOS builds 128-record extents, and the DPB reports that geometry. There is no 512-byte window in a client bank and no page move: `FBASE` is `0xE906` and the TPA stays `0x0100`–`0xE905`, 59398 bytes.
 
-Do not add a 512-byte buffer in a client bank. `secbuf` is the host buffer. Common memory is the other place the plan allows. `BBR` 0 is the flash window and is not a write buffer. The built image ships the record in `bdos_rec` and moves it across the bank boundary once per call with a 128-byte DMA0 burst; `disk_ctx` no longer carries the record.
+The rows in earlier revisions that name `CPM_ALV` `0xDE00` are the `0ef440d` image. The `ALV.COM` proof now fills a TPA sentinel at `0x8000`, calls functions 31 and 27 for A and B, and checks that the DPB pointer is `bdos_dpb`, the vector pointer is `bdos_rec`, the vector length is `(DSM>>3)+1`, and the sentinel is untouched. It does not fill `0xE6FE`/`0xE6FF`; those are the CCP stack top. The proof previously failed because the fill reached them.
+
+The real `STAT.COM`, `SD.COM`, and `SURVEY.COM` read the same short vector. STAT and SD report `Space: 0k` and `Free: 0k`. SURVEY's "bytes remaining" line is its own fixed 64 MB formula, not a DPB free-space count; its "bytes in" line and its directory walk now use the short vector, and its TPA figure is `59654`, which pins the unaffected TPA.
+
+Do not add a 512-byte buffer in a client bank. `secbuf` is the host buffer. Common memory is the other place the plan allows. `BBR` 0 is the flash window and is not a write buffer. `disk_ctx` does not carry the record.
+
 
 ## Docs and the seated chip
 
-The architecture pages state this contract. The built image gets its CRC from `pack_plan`; do not invent one. CRC `0xD190` is seated. `tests/storage/product/check.sh` requires `0x1ff7e` and the built CRC in `docs/architecture/targets.md`; update both from the packer's own output after any further change. CRC `0xB9FE` was the previous seat.
+The architecture pages state this contract. The built image gets its CRC from `pack_plan`; do not invent one. The current tree packs to CRC `0x7DC1` with length `0x1FF7E`. CRC `0xD190` is seated; it is the image from HEAD `c85d317` and does not contain the per-drive DPB/vector or the raw reader device. `tests/storage/product/check.sh` requires `0x1ff7e` and `0xd190` in `docs/architecture/targets.md`; update the current-tree CRC there from the packer's own output after any further change. CRC `0xB9FE` was the previous seat.
 
 ## Deviations recorded by the build
 
 - **BDOS function 1 console checks.** The copied DRI entry echoed a byte and returned it. CP/M 2.2 manual 5-11 says function 1 checks `CTRL-S` and `CTRL-P`. The generated fragment now consumes both: `CTRL-P` toggles the list echo, `CTRL-S` takes its resume key (`CTRL-S CTRL-C` warm-boots), and the read repeats. Function 2 and function 9 gain the same `CTRL-P` case in `ckconsol`; `CTRL-S` was already there. Function 6 stays uncooked. The BDOS stub stack is 128 bytes instead of 160 to fund the added code; 128 is still 2.6 times the DRI 48-byte stack and no product path nests deeper. `tools/adapt/drives_consoles.py` `port_input_check` applies the two anchored edits, so the CPM-IDE source is still the origin. The personality test image keeps its own 160-byte copy.
-- **Function 27 (HL = 0xFFFF).** No in-tree caller depends on the allocation vector. The full rework is the BDOS page growth: CCP `0xD000`, BDOS `0xD900`, entry `0xD906`, TPA `0x0100`–`0xD905`, with the 512-byte window in the client stub. The captain's standing cost acceptance covers the one-page TPA shrink. This change does not take it.
+- **Function 27 and function 31 (per-drive DPB).** Function 31 used to return one fixed 8 MB block for every letter. Function 27 then had no 512-byte window above `0xE906` and refused with `HL = 0xFFFF`. The product now sends both functions to the disk thread. `vec_used` counts the current letter's 2 KB blocks; `alv_geo` uses 2 KB blocks while DSM fits in 1023 and 8 KB blocks above that, so DSM is at most 1023 and the vector is at most 128 bytes. Function 31 returns a per-drive DPB from `bdos_dpb`; function 27 returns a short vector in `bdos_rec`. STAT, SD, and SURVEY size their bit scan from the DPB they were given, so none reads past the vector. There is no 512-byte window, no page move, and no TPA loss. `EXM` stays 0 because this BDOS builds 128-record extents. SURVEY's fixed "bytes remaining" formula is its own display, not a DPB count.
+- **Reader device (XMODEM `/X1`).** BDOS function 3 and BIOS READER are the same blocking device. `cpm_bios_reader_body` sets one `con_rdr` byte for the caller's port, enters `FN_CONIN`, and `port_turn` delivers every byte unchanged and clears the flag. The read blocks until a byte arrives; a task with no port returns 0 and stays ready. The flag is cleared on create, exit, clear, and a port move. BIOS PUNCH writes the byte to the console, so XMODEM's `/X1` "RDR/PUN" selection receives raw data and sends its ACK/NAK on the same serial port. The console `Ctrl-\` prefix, the shell's single-key step, and function 6 are unchanged; the failed function-6 gate stays out.
 - **CCP COM-load cap (F1).** The vendored CCP compares the load end against `CBASE` (`0xE000`), so the largest accepted COM ends at `0xDF00`; the contract top is `0xE806`. The deviation is the safe direction. The fix is a CPM-IDE change, not a post-link patch.
 - **Console CR LF, and a 1Ah read tail.** A terminal that sends `CR LF` left the LF as a pending key. The CCP `TYPE` loop saw it through BDOS 11 after the first byte and stopped, so a text file printed one byte or nothing. Function 11 now peeks the receive ring through `cpm_bios_peek`; a head byte of `0Ah` is consumed and reports no key. The BIOS entry still sees binary data: XMODEM uses BIOS console calls, not BDOS 11. The copied CPM-IDE read fill used `00h` for a short tail and a zero record; the product build fills both with `1Ah`, the CP/M text EOF mark, so `TYPE` stops at the last byte instead of printing NULs. `tools/adapt/drives_consoles.py` `port_read_pad` applies the two anchored edits to the product image only; the proof image keeps the old fill.
 - **BIOS disk entries (F4).** Disk I/O stays on BDOS. HOME/SELDSK/SETTRK/SETSEC/SETDMA/READ/WRITE return `A = 1`.

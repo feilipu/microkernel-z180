@@ -279,17 +279,15 @@ A `?` in the extent returns every extent of the file.
 A number in the extent returns that extent only.
 The compiler drive has no `OPTIM.COM`, so a Hi-Tech run does not pass `-O`.
 
-Function 27 is refused with `HL = 0xFFFF` in the product image.
-The allocation bitmap stays with the disk server and is not written into the TPA.
-No in-tree caller depends on the vector; the refusal is an owned deviation in `docs/handoff/cpm-tpa.md`.
+Function 27 returns the current letter's allocation vector in `bdos_rec`.
+The vector is `ceil((DSM+1)/8)` bytes, at most 128, and is not written into the TPA.
+Function 31 returns the same letter's DPB in `bdos_dpb`.
+DSM is the letter's used blocks; BSH is 4 (2 KB) while DSM fits in 1023, and 5 (8 KB) above that.
+A set bit is one allocated block, so a letter that is only its files reports no free block.
 The CP/M record buffer is `bdos_rec`, 128 bytes, inside the BDOS.
 The host sector buffer is `secbuf`, 512 bytes, in the disk server's bank or in common memory.
 A client read or write is a host disk call. DMA0 copies one 128-byte record out of `secbuf`.
-Function 31 returns the disk parameter block in HL.
-That block is `bdos_dpb` in the client bank. The block shift is 4.
-B returns the same high byte as H.
-Each letter uses one parameter block of 8 MB and 2 KB blocks.
-A clear bit is one free 2 KB block, and the vector holds 4096 bits.
+The BDOS returns the DPB address in HL; B returns the same high byte as H.
 DMAP shows the same file count in each user column.
 
 The BIOS jump table is at `0xFF00`.

@@ -947,6 +947,25 @@ cpm_io_loop:
         jr nz, cpm_io_loop
         ret
 
+; cpm_bios_reader_body. BIOS READER and BDOS 3. A blocking read with
+; the console prefix bypassed. con_rdr marks the port while the read
+; waits; port_turn delivers every byte unchanged and clears it. A task
+; with no port returns 0: the BIOS caller retries and stays ready. The
+; flag is also cleared on create, exit, clear, and a port move.
+; Call. Any reader. Return. A holds the byte. Clobber. AF, BC, DE, HL.
+cpm_bios_reader_body:
+        call cpm_bios_port
+        ld a, b
+        inc a
+        jr z, cpm_bios_none
+        ld hl, con_rdr
+        ld e, b
+        ld d, 0
+        add hl, de
+        ld (hl), 1
+        ld c, FN_CONIN
+        jp syscall
+
 ; cpm_bios_conout_body. BIOS CONOUT. The character arrives in C.
 ; A port queues the byte. No port stores it and returns, so the
 ; client keeps running. The stored bytes go out when a port arrives.
@@ -1210,10 +1229,10 @@ cpm_bios_list:
         jp cpm_bios_err
 
 cpm_bios_punch:
-        jp cpm_bios_err
+        jp cpm_bios_conout_body
 
 cpm_bios_reader:
-        jp cpm_bios_err
+        jp cpm_bios_reader_body
 
 cpm_bios_home:
         jp cpm_bios_err

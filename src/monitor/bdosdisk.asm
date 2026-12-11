@@ -2372,31 +2372,16 @@ ba_copy:
         xor a
         ld (copy_n+2), a
         ld (copy_n+3), a
-        ; The product vector is the 512 bytes under the CCP.
-        ; The standalone vector is bios_alv. That address is product
-        ; BDOS code. A zero bank is bank 7.
-        IF PRODUCT
-        ld hl, _cpm_ccp_head - 512
-        ELSE
         ld hl, bios_alv
-        ENDIF
         ld de, secbuf
         ld a, (cpm_bbr)
         or a
         jr nz, ba_bbr
-        IF PRODUCT
-        ld a, BBR_CL6
-        ELSE
         ld a, 0x80
-        ENDIF
 ba_bbr:
         ld c, a
         call copy_to_bank
-        IF PRODUCT
-        ld hl, _cpm_ccp_head - 512
-        ELSE
         ld hl, bios_alv
-        ENDIF
         jp bdr_ptr
         ENDIF
 

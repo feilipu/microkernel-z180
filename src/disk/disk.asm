@@ -221,9 +221,16 @@ disk_after:
         jr z, da_in
         cp 33
         jr z, da_in
+        cp 27
+        jr z, da_in
+        cp 31
+        jr z, da_dpb
         jr da_go
 da_in:
         call rec_ship_in
+        jr da_go
+da_dpb:
+        call dpb_ship_in
 da_go:
         ENDIF
         call ctx_push
@@ -291,26 +298,152 @@ disk_reg_bad:
         ld (status), hl
         ret
 
-; disk_rom. ROM call. Runs rom_go for the staged function and stores HL
-; in status. Function 27 is refused in the product image: the bitmap
-; stays in fatwin with the disk server and no client bank is written.
-; Call. C holds the function. Return. Status stored.
-; Clobber. AF, BC, DE, HL.
+; disk_rom. ROM call. Runs the staged function, or builds the small
+; per-drive allocation data for product functions 27 and 31.
+; Function 27 fills bdos_rec with ceil((DSM+1)/8) bytes, at most 128.
+; Function 31 fills the first 15 bytes of bdos_rec with the drive's DPB.
+; disk_after ships bdos_rec to the caller. Call. C holds the function.
+; Return. Status stored. Clobber. AF, BC, DE, HL.
 disk_rom:
-        call rom_go
         IF PRODUCT
         ld a, (fn_save)
         cp 27
-        jr nz, disk_rom_store
-        ; No readable 512-byte window exists above 0xE906 in a client
-        ; bank, so the vector is not offered. The caller must not
-        ; dereference it. Recorded as an owned deviation in the handoff.
-        ld hl, 0xFFFF
+        jr z, alv_rom
+        cp 31
+        jr z, dpb_rom
         ENDIF
+        call rom_go
 
 disk_rom_store:
         ld (status), hl
         ret
+
+        IF PRODUCT
+; alv_rom. Function 27. Build the current drive's allocation vector in
+; the 128-byte shell record. The vector is the used 2 KB blocks rounded
+; to the chosen block size; all of DSM+1 bits are allocated, so the
+; reported remaining space is zero. An empty letter reports one free
+; 2 KB block (DSM 0, byte 0 bit 7 clear). Call. Disk thread, current
+; drive installed. Return. status = bdos_rec. Clobber. AF, BC, DE, HL.
+alv_rom:
+        call vec_used           ; DE = 2 KB blocks used, 0..4096
+        ld a, d
+        or e
+        push af                 ; Z when the letter is empty
+        call alv_geo            ; B = BSH, C = BLM, A = bytes, HL = DSM
+        ; Fill the whole 128-byte record. A caller that reads past the
+        ; DPB-sized vector then sees allocated padding, not another
+        ; client's stale record bytes.
+        ld hl, bdos_rec
+        ld b, 128
+        ld a, 0xFF
+alv_fill:
+        ld (hl), a
+        inc hl
+        djnz alv_fill
+        pop af
+        jr nz, alv_done
+        ld hl, bdos_rec
+        ld (hl), 0x7F           ; block 0 free; padding bits allocated
+alv_done:
+        ld hl, bdos_rec
+        ld (status), hl
+        ret
+
+; dpb_rom. Function 31. Build the current drive's DPB in the 128-byte
+; shell record, then ship it into the caller's bdos_dpb. SPT 128,
+; EXM 0, DRM 512, AL0/AL1/CKS/OFF zero. BSH and DSM come from alv_geo,
+; so STAT, SD, and SURVEY size the same vector that function 27
+; returns. Call. Disk thread, current drive installed.
+; Return. status = bdos_dpb. Clobber. AF, BC, DE, HL.
+dpb_rom:
+        call vec_used           ; DE = 2 KB blocks used
+        call alv_geo            ; B = BSH, C = BLM, HL = DSM
+        push hl                 ; DSM
+        push bc                 ; BSH, BLM
+        ld hl, bdos_rec
+        ld (hl), 128            ; SPT low
+        inc hl
+        ld (hl), 0              ; SPT high
+        inc hl
+        pop bc
+        ld (hl), b              ; BSH
+        inc hl
+        ld (hl), c              ; BLM
+        inc hl
+        ld (hl), 0              ; EXM 0: 128 records per extent
+        pop de
+        inc hl
+        ld (hl), e              ; DSM low
+        inc hl
+        ld (hl), d              ; DSM high
+        inc hl
+        ld (hl), 0xFF           ; DRM low, 512 entries
+        inc hl
+        ld (hl), 0x01           ; DRM high
+        inc hl
+        ld (hl), 0              ; AL0
+        inc hl
+        ld (hl), 0              ; AL1
+        inc hl
+        ld (hl), 0              ; CKS low
+        inc hl
+        ld (hl), 0              ; CKS high
+        inc hl
+        ld (hl), 0              ; OFF low
+        inc hl
+        ld (hl), 0              ; OFF high
+        ld hl, bdos_dpb         ; the caller's stable copy
+        ld (status), hl
+        ret
+
+; alv_geo. Geometry for a drive with DE 2 KB blocks used. 2 KB blocks
+; while DSM fits in 10 bits; 8 KB blocks above that. The 8 MB cap in
+; vec_used makes 8 KB the largest block needed: 1024 blocks, DSM 1023,
+; 128 vector bytes.
+; Return. B = BSH, C = BLM, HL = DSM, A = vector bytes (1..128).
+; Clobber. AF, BC, DE, HL.
+alv_geo:
+        ld hl, 1024
+        or a
+        sbc hl, de
+        jr c, ag_8k             ; DE > 1024
+        ld b, 4
+        ld c, 15
+        jr ag_blocks
+
+ag_8k:
+        ld hl, 3                ; ceil(DE / 4) 8 KB blocks
+        add hl, de
+        srl h
+        rr l
+        srl h
+        rr l
+        ex de, hl
+        ld b, 5
+        ld c, 31
+
+ag_blocks:
+        ld a, d
+        or e
+        jr nz, ag_nonzero
+        inc de                  ; an empty letter still has block 0
+ag_nonzero:
+        push de                 ; blocks = DSM + 1
+        ld hl, 7                ; bytes = ceil(blocks / 8)
+        add hl, de
+        srl h
+        rr l
+        srl h
+        rr l
+        srl h
+        rr l
+        ld a, l
+        pop de
+        dec de                  ; DSM = blocks - 1
+        ex de, hl
+        ret
+        ENDIF
 
 ; disk_mount_bad. Mount failed. Stash the minifat code from L (1 sector
 ; error, 3 not ready, 13 no filesystem per the mini-fat.md error contract;
@@ -523,6 +656,26 @@ rec_ship_go:
         ld (dma_src), hl
         ld (dma_dst), hl
         ld hl, 128
+        ld (dma_len), hl
+        jp dma_span_burst
+
+; dpb_ship_in. DMA the 15-byte DPB from the shell bdos_rec into the
+; caller's bdos_dpb. The DPB is stable there across a later function 27,
+; which uses bdos_rec.
+; Call. disk_waiter holds the TCB. Return. Copied. Clobber. AF, HL.
+dpb_ship_in:
+        ld hl, (disk_waiter)
+        inc hl
+        inc hl
+        ld a, (hl)
+        ld (dma_dst_bbr), a
+        ld a, BBR_SHELL
+        ld (dma_src_bbr), a
+        ld hl, bdos_rec
+        ld (dma_src), hl
+        ld hl, bdos_dpb
+        ld (dma_dst), hl
+        ld hl, 15
         ld (dma_len), hl
         jp dma_span_burst
         ENDIF

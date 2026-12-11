@@ -1859,6 +1859,8 @@ port_clear_hl:
         push hl
         ld de, 0
         ld (PORT_TASK0), de
+        xor a
+        ld (con_rdr), a
         pop hl
         set 0, b
 
@@ -1871,6 +1873,8 @@ pch_1:
         jr nz, pch_back
         ld de, 0
         ld (PORT_TASK1), de
+        xor a
+        ld (con_rdr + 1), a
         set 1, b
 
 ; pch_back. Hand a freed port to a shell that has none.
@@ -2287,6 +2291,9 @@ bind_bad:
 ; down and Ctrl-\ Ctrl-] steps up. A lone prefix is consumed. A byte
 ; after the prefix that is neither key is delivered as data, so an
 ; application that receives 0x1C still gets the next byte.
+; Two raw paths skip the prefix and deliver the byte unchanged: the
+; shell's xget (con_raw) and a pending BIOS READER or BDOS 3 call
+; (con_rdr, one byte per port).
 ; A move rebinds this port. The mover is not given the key.
 ; Call. A holds the byte. Shell bank mapped. conin_port is 0 or 1.
 ; Return. Carry clear: A is delivered, HL is kept (wake_port uses HL
@@ -2295,18 +2302,31 @@ bind_bad:
 ; Clobber. On a consumed key, AF, BC, DE, HL. A delivered byte keeps A.
 port_turn:
         push af
+        push hl
         ld a, (con_raw)
         or a
-        jr z, pt_on
-        ; xget file data: a stale prefix must not eat a file byte.
+        jr nz, pt_raw
+        ld a, (conin_port)
+        ld e, a
+        ld d, 0
+        ld hl, con_rdr
+        add hl, de
+        ld a, (hl)
+        or a
+        jr z, pt_normal
+        ld (hl), 0              ; the reader's raw flag is spent
+pt_raw:
+        ; xget file data or a reader byte: a stale prefix must not eat it.
         xor a
         ld (con_pfx), a
         ld (con_pfx + 1), a
+        pop hl
         pop af
         or a
         ret
 
-pt_on:
+pt_normal:
+        pop hl
         pop af
         ld b, a                 ; B keeps the byte: a call must not lose it
         push hl                 ; HL is a live chain link on the delivery path
@@ -2425,6 +2445,14 @@ pt_stay:
 
 pt_go:
         call con_pfx_clear
+        push de
+        ld a, (conin_port)
+        ld e, a
+        ld d, 0
+        ld hl, con_rdr
+        add hl, de
+        ld (hl), 0              ; this port's reader flag moves with it
+        pop de
         ld a, d
         call pt_tcb
         push hl
@@ -2529,7 +2557,9 @@ pt_is_shell:
         ret
 
 ; con_pfx_clear. Drop both Ctrl-\ prefixes. A create, clear, exit, or
-; bind changes which task would see the next byte.
+; bind changes which task would see the next byte. The raw reader flag
+; is per port and is cleared by pt_go or port_clear_hl, so a move on
+; one port does not strip a reader waiting on the other.
 ; Call. Shell bank mapped. Return. Cleared. Clobber. AF.
 con_pfx_clear:
         xor a

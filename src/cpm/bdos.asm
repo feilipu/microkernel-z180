@@ -33,10 +33,10 @@
 ; below bdos_stack. A stub longer than 0x700 bytes fails the page
 ; pad below.
 ;
-; Functions 13-24, 28, 30, 33-36, and 40 run on the disk thread. The
-; product image also sends function 27 there, which refuses it. 25, 26,
-; 29, 31, 32, 37-39 stay in this bank. The included fragments are
-; cpm22bdos.asm, unchanged.
+; Functions 13-24, 27, 28, 30, 31, 33-36, and 40 run on the disk thread.
+; Function 27 builds the drive's short vector in bdos_rec; function 31
+; builds the drive's DPB in bdos_dpb. 25, 26, 29, 32, 37-39 stay in this
+; bank. The included fragments are cpm22bdos.asm, unchanged.
 
 ; ccp. BDOS base. Equals _cpm_bdos_head/bdos; same offsets, jumps,
 ; and error bytes as CPM-IDE 3.0. Call. Never directly; page zero
@@ -103,7 +103,15 @@ functns:
         ELSE
         defw not_ready
         ENDIF
-        defw disk_go, disk_go, getrov, getdpb
+        defw disk_go, disk_go, getrov
+; Function 31 needs the current drive's used blocks, which only the disk
+; thread can read. The product table sends it to disk_go with A = 31.
+; The proof keeps the static 8 MB block.
+        IF PRODUCT
+        defw disk_go
+        ELSE
+        defw getdpb
+        ENDIF
         defw getuser, disk_go, disk_go, disk_go, disk_go, not_ready, rtn, rtn
         defw disk_go
 
@@ -164,12 +172,15 @@ getrov:
         ld hl, (bdos_ro)
         jr set_hl
 
-; getdpb. BDOS 31, disk parameter block. The address is this bank's
-; bdos_dpb. SD reads BSH at byte 2 and shifts the free-block count
-; left by BSH minus 3. Call. Function 31. Return. status holds
-; bdos_dpb. Clobber. HL.
+; getdpb. BDOS 31, disk parameter block. The product table points
+; function 31 at disk_go, which asks the disk thread for the current
+; drive's block size and DSM. The proof uses this static block.
+; SD reads BSH at byte 2 and shifts the free-block count left by BSH
+; minus 3. Call. Function 31. Return. status holds bdos_dpb.
+; Clobber. HL.
 getdpb:
         ld hl, bdos_dpb
+
 ; set_hl. Store the word in HL as the result. Call. HL holds the word.
 ; Return. status holds it. Clobber. None.
 set_hl:
@@ -183,11 +194,17 @@ punch:
 list:
         ret
 
-; reader. Reader device. Returns EOF (0x1A) at once. Call. BDOS 3.
-; Return. A holds 0x1A. Clobber. AF.
+; reader. Reader device. The product reads the console ring with the
+; per-port raw flag set, so every byte is data and the read blocks until
+; one arrives. The proof keeps EOF (0x1A). Call. BDOS 3.
+; Return. A holds the byte. Clobber. AF, BC, DE, HL.
 reader:
+        IF PRODUCT
+        jp cpm_bios_reader_body
+        ELSE
         ld a, 0x1A
         ret
+        ENDIF
 
 ; const. BDOS 11, console status. Binds the port and asks FN_CONST.
 ; Call. C holds the BDOS function. Return. A holds the status.
@@ -253,7 +270,9 @@ bind_port:
 ; Stage into disk_ctx, then let the disk thread run rom_go. Function 18
 ; does not stage DE and does not copy an FCB back. Search 17 and 18
 ; leave srch_on alone. Other calls clear it. Product function 27 has
-; no FCB: the ROM builds the bitmap and the disk thread ships it.
+; no FCB: the disk thread builds the drive's vector and ships it in
+; bdos_rec. Product function 31 has no FCB either: the disk thread
+; builds the drive's DPB and ships it straight into bdos_dpb.
 disk_go:
         ; Interrupts stay enabled. The disk thread is blocked in
         ; FN_ACCEPT until this syscall queues the caller, so it does
@@ -281,6 +300,8 @@ disk_go:
         jr z, dg_call
         IF PRODUCT
         cp 27
+        jr z, dg_call
+        cp 31
         jr z, dg_call
         ENDIF
         cp 21

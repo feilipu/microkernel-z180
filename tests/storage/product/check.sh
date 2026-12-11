@@ -630,6 +630,8 @@ for name, var in (
     ("TCB_G", "K_TCB_G"),
     ("TCB_SHELL", "K_TCB_SHELL"),
     ("TCB_IDLE", "K_TCB_IDLE"),
+    ("bdos_rec", "K_BDOS_REC"),
+    ("bdos_dpb", "K_BDOS_DPB"),
 ):
     print(f"{var}={syms[name]:X}")
 for name, var in (("cq0_head", "K_CQ0"),):
@@ -646,9 +648,10 @@ PY
 # FRGN.COM calls every privileged or unknown syscall from a client bank
 # and checks that each one resumes the caller with A = 0xFF. A halt
 # anywhere in the list stops the run.
-python3 - "$PROOF" "$K_SYSCALL" "$K_CCP" << 'PY'
+python3 - "$PROOF" "$K_SYSCALL" "$K_CCP" "$K_BDOS_REC" "$K_BDOS_DPB" << 'PY'
 import pathlib, sys
-proof, syscall, ccp = sys.argv[1], sys.argv[2], sys.argv[3]
+proof, syscall, ccp, bdos_rec, bdos_dpb = (
+    sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5])
 pathlib.Path(proof, "frgn.asm").write_text(f"""        org 0x100
 SYSCALL equ 0x{syscall}
 start:
@@ -753,45 +756,399 @@ SYSCALL equ 0x{syscall}
         ld b, 0
         jp SYSCALL
 """)
-pathlib.Path(proof, "alv.asm").write_text("""        org 0x100
-        ld hl, 0xDE00
-        ld de, 0xDE01
-        ld bc, 0x01FF
+pathlib.Path(proof, "alv.asm").write_text(f"""        org 0x100
+BDOS_REC equ 0x{bdos_rec}
+BDOS_DPB equ 0x{bdos_dpb}
+        ; A TPA sentinel that function 27 must not touch. 0xE6FE is the
+        ; CCP stack top and stays out of the probe.
+        ld hl, 0x8000
+        ld de, 0x8001
+        ld bc, 0x00FF
         ld (hl), 0xAA
         ldir
-        ld c, 27
-        ld de, 0
-        call 5
-        ld a, h
-        and l
-        inc a
-        jr nz, bad
-        ld hl, 0xDE00
-        ld bc, 0x0200
-chk:    ld a, (hl)
+        xor a
+        call test_drive
+        ld a, 1
+        call test_drive
+        ld a, 3
+        call test_empty
+        xor a
+        call select_drive
+        ld hl, 0x8000
+        ld bc, 0x0100
+sent:   ld a, (hl)
         cp 0xAA
         jr nz, clob
         inc hl
         dec bc
         ld a, b
         or c
+        jr nz, sent
+        ld a, (failed)
+        or a
+        jr nz, alv_end
+        ld c, 9
+        ld de, ok
+        call 5
+alv_end:
+        ret
+clob:   ld a, 1
+        ld (failed), a
+        ld c, 9
+        ld de, cl
+        call 5
+        ret
+badh:   ld a, 1
+        ld (failed), a
+        ld c, 9
+        ld de, badhmsg
+        call 5
+        ret
+bad:    ld a, 1
+        ld (failed), a
+        ld c, 9
+        ld de, badmsg
+        call 5
+        ret
+; A = drive. Select it, call 31 and 27, check the DPB, and print.
+test_drive:
+        ld (curdrv), a
+        call select_drive
+        ld a, (curdrv)
+        add a, 'A'
+        call putc
+        ld a, ':'
+        call putc
+        ld c, 31
+        ld de, 0
+        call 5
+        ld (dpbptr), hl
+        ld de, BDOS_DPB
+        or a
+        sbc hl, de
+        jp nz, badh
+        ld hl, (BDOS_DPB+5)
+        ld (dsm), hl
+        ld a, (BDOS_DPB+2)
+        ld (bsh), a
+        ld a, (BDOS_DPB+3)
+        ld (blm), a
+        ld a, (BDOS_DPB+4)
+        ld (exm), a
+        ld hl, (BDOS_DPB+7)
+        ld (drm), hl
+        ld a, (exm)
+        or a
+        jp nz, bad
+        ld hl, (drm)
+        ld de, 0x01FF
+        or a
+        sbc hl, de
+        jp nz, bad
+        ld a, (bsh)
+        cp 4
+        jr z, bsh4
+        cp 5
+        jp nz, bad
+        ld a, (blm)
+        cp 31
+        jp nz, bad
+        jr bshok
+bsh4:   ld a, (blm)
+        cp 15
+        jp nz, bad
+bshok:  ld hl, (dsm)
+        ld a, h
+        and 0x03
+        rrca
+        rrca
+        rrca
+        ld b, a
+        ld a, l
+        rrca
+        rrca
+        rrca
+        and 0x1F
+        or b
+        inc a
+        ld (vlen), a
+        cp 129
+        jp nc, bad
+        ld c, 27
+        ld de, 0
+        call 5
+        ld de, BDOS_REC
+        or a
+        sbc hl, de
+        jp nz, badh
+        ld hl, BDOS_REC
+        ld a, (vlen)
+        ld b, a
+vloop:  ld a, (hl)
+        cp 0xFF
+        jp nz, bad
+        inc hl
+        djnz vloop
+        ld hl, fld_dsm
+        call puts
+        ld hl, (dsm)
+        call hex16
+        ld hl, fld_bsh
+        call puts
+        ld a, (bsh)
+        call hex8
+        ld hl, fld_blm
+        call puts
+        ld a, (blm)
+        call hex8
+        ld hl, fld_len
+        call puts
+        ld a, (vlen)
+        call hex8
+        ld hl, crlf
+        call puts
+        ret
+; Drive D is empty. It must report DSM 0, LEN 1, and a vector whose
+; first byte is 0x7F (block 0 free, padding allocated).
+test_empty:
+        ld a, 3
+        call select_drive
+        ld c, 31
+        ld de, 0
+        call 5
+        ld de, BDOS_DPB
+        or a
+        sbc hl, de
+        jp nz, badh
+        ld hl, (BDOS_DPB+5)
+        ld a, h
+        or l
+        jp nz, bad
+        ld a, (BDOS_DPB+2)
+        cp 4
+        jp nz, bad
+        ld c, 27
+        ld de, 0
+        call 5
+        ld de, BDOS_REC
+        or a
+        sbc hl, de
+        jp nz, badh
+        ld a, (BDOS_REC)
+        cp 0x7F
+        jp nz, bad
+        ld c, 9
+        ld de, empty_ok
+        call 5
+        ret
+
+select_drive:
+        ld e, a
+        ld c, 14
+        call 5
+        ret
+putc:   push af
+        ld c, 2
+        ld e, a
+        call 5
+        pop af
+        ret
+puts:   ld a, (hl)
+        or a
+        ret z
+        push hl
+        call putc
+        pop hl
+        inc hl
+        jr puts
+hex16:  push hl
+        ld a, h
+        call hex8
+        pop hl
+        ld a, l
+        call hex8
+        ret
+hex8:   push af
+        rrca
+        rrca
+        rrca
+        rrca
+        call hex1
+        pop af
+hex1:   and 0x0F
+        add a, 0x90
+        daa
+        adc a, 0x40
+        daa
+        jp putc
+curdrv: defb 0
+failed: defb 0
+dsm:    defw 0
+drm:    defw 0
+dpbptr: defw 0
+vlen:   defb 0
+bsh:    defb 0
+blm:    defb 0
+exm:    defb 0
+fld_dsm: defb " DSM=",0
+fld_bsh: defb " BSH=",0
+fld_blm: defb " BLM=",0
+fld_len: defb " LEN=",0
+crlf:   defb 13,10,0
+ok:     defb "ALV=OK",13,10,'$'
+empty_ok: defb "EMPTY=OK",13,10,'$'
+badmsg: defb "ALV=BAD",13,10,'$'
+badhmsg: defb "ALV=BADHL",13,10,'$'
+cl:     defb "ALV=CLOBBERED",13,10,'$'
+""")
+for pat, name in ((0, "rawread"), (1, "rawrd2")):
+    pathlib.Path(proof, name + ".asm").write_text(f"""        org 0x100
+BUF equ 0x2000
+defc PAT = {pat}
+        ld c, 9
+        ld de, prompt
+        call 5
+        ld hl, BUF
+        ld (wptr), hl
+        ld b, 128
+        call read_bios
+        ld b, 128
+        call read_bdos
+        ld hl, BUF
+        ld (ptr), hl
+        ld hl, 0
+        ld (idx), hl
+        ld hl, 256
+        ld (cnt), hl
+        xor a
+        ld (c1c), a
+chk:    ld hl, (ptr)
+        ld c, (hl)
+        inc hl
+        ld (ptr), hl
+        ld a, c
+        cp 0x1C
+        jr nz, no1c
+        ld hl, c1c
+        inc (hl)
+no1c:   ld hl, (idx)
+        ld a, l
+        IF PAT = 0
+        cp c
+        jr nz, bad
+        ELSE
+        and 7
+        ld hl, pattab
+        ld e, a
+        ld d, 0
+        add hl, de
+        ld a, (hl)
+        cp c
+        jr nz, bad
+        ENDIF
+        ld hl, (idx)
+        inc hl
+        ld (idx), hl
+        ld hl, (cnt)
+        dec hl
+        ld (cnt), hl
+        ld a, h
+        or l
         jr nz, chk
+        ld c, 9
+        ld de, cmsg
+        call 5
+        ld a, (c1c)
+        call hex8
+        ld c, 9
+        ld de, crlf
+        call 5
         ld c, 9
         ld de, ok
         call 5
         ret
 bad:    ld c, 9
-        ld de, badh
+        ld de, bmsg
         call 5
         ret
-clob:   ld c, 9
-        ld de, cl
-        call 5
+read_bios:
+        push bc
+        call bios_reader
+        ld hl, (wptr)
+        ld (hl), a
+        inc hl
+        ld (wptr), hl
+        pop bc
+        djnz read_bios
         ret
-ok:     defb "ALV=KEPT",13,10,'$'
-badh:   defb "ALV=BADHL",13,10,'$'
-cl:     defb "ALV=CLOBBERED",13,10,'$'
+read_bdos:
+        push bc
+        ld c, 3
+        call 5
+        ld hl, (wptr)
+        ld (hl), a
+        inc hl
+        ld (wptr), hl
+        pop bc
+        djnz read_bdos
+        ret
+bios_reader:
+        ld a, 0x15
+        jp callbios
+callbios:
+        ld hl, (0x0001)
+        ld l, a
+        jp (hl)
+putc:   push af
+        ld c, 2
+        ld e, a
+        call 5
+        pop af
+        ret
+hex8:   push af
+        rrca
+        rrca
+        rrca
+        rrca
+        call hex1
+        pop af
+hex1:   and 0x0F
+        add a, 0x90
+        daa
+        adc a, 0x40
+        daa
+        jp putc
+wptr:   defw 0
+ptr:    defw 0
+idx:    defw 0
+cnt:    defw 0
+c1c:    defb 0
+pattab: defb 0x1C,0x1B,0x1C,0x1D,0x1C,0x1C,0x00,0xFF
+prompt: defb "A>$"
+cmsg:   defb "C1C=$"
+crlf:   defb 13,10,'$'
+ok:     defb "RAW=OK",13,10,'$'
+bmsg:   defb "RAW=BAD",13,10,'$'
 """)
+
+pathlib.Path(proof, "punch.asm").write_text("""        org 0x100
+        ld hl, msg
+pl:     ld a, (hl)
+        or a
+        ret z
+        push hl
+        ld c, a
+        ld a, 0x12
+        ld hl, (0x0001)
+        ld l, a
+        call jphl
+        pop hl
+        inc hl
+        jr pl
+jphl:   jp (hl)
+msg:    defb "PUNCH=OK",13,10,0
+""")
+
 pathlib.Path(proof, "ret.asm").write_text("""        org 0x100
         ld hl, 0xE000
         ld de, 0xE001
@@ -1163,16 +1520,17 @@ PY
   z88dk-z80asm -b stream1.asm && z88dk-z80asm -b stream2.asm && \
   z88dk-z80asm -b bios.asm && z88dk-z80asm -b capok.asm && \
   z88dk-z80asm -b capno.asm && z88dk-z80asm -b ckey.asm && \
-  z88dk-z80asm -b fn1.asm )
+  z88dk-z80asm -b fn1.asm && z88dk-z80asm -b rawread.asm && \
+  z88dk-z80asm -b rawrd2.asm && z88dk-z80asm -b punch.asm )
 
 FAULTFAT="$PROOF/fault-fat16.bin"
 rm -rf "$PROOF/fault-src"
-mkdir -p "$PROOF/fault-src/A" "$PROOF/fault-src/B"
+mkdir -p "$PROOF/fault-src/A" "$PROOF/fault-src/B" "$PROOF/fault-src/D"
 for name in frgn deep spin1 spin2 canary spfail alv ret wboot jp0 rand rov \
             stream1 stream2 bios; do
     cp "$PROOF/$name.bin" "$PROOF/fault-src/A/$(printf '%s' "$name" | tr 'a-z' 'A-Z').COM"
 done
-for name in ckey fn1; do
+for name in ckey fn1 rawread rawrd2 punch; do
     cp "$PROOF/$name.bin" "$PROOF/fault-src/B/$(printf '%s' "$name" | tr 'a-z' 'A-Z').COM"
 done
 python3 - "$PROOF/fault-src" << 'PY'
@@ -1201,6 +1559,7 @@ def plant(off, letter, cluster):
     struct.pack_into("<H", image, off + 20, (cluster >> 16) & 0xFFFF)
 plant(root, "A", 2)
 plant(root + 32, "B", 6)
+plant(root + 64, "D", 11)
 path.write_bytes(image)
 PY
 
@@ -1234,11 +1593,45 @@ plant(root + 32, "B", 6)
 path.write_bytes(image)
 PY
 
+# The three real CP/M space tools run against one dedicated volume so
+# their file sizes do not change the fault fixtures. The DPB they read
+# is the drive's, not the old 8 MB block.
+CPMIDE=${CPM_IDE:-/home/phillip/src/CPM-IDE}
+TOOLFAT="$PROOF/tool-fat16.bin"
+rm -rf "$PROOF/tool-src"
+mkdir -p "$PROOF/tool-src/A"
+cp "$CPMIDE/CPM Drives/DRI-CPM22/STAT.COM" "$PROOF/tool-src/A/STAT.COM"
+cp "$CPMIDE/CPM Drives/DRI-CPM22/sd.com" "$PROOF/tool-src/A/SD.COM"
+cp "$CPMIDE/CPM Drives/DRI-CPM22/survey.com" "$PROOF/tool-src/A/SURVEY.COM"
+python3 "$REPO/tests/fixtures/mkfat_system.py" "$TOOLFAT" --src "$PROOF/tool-src"
+python3 - "$TOOLFAT" << 'PY'
+import struct, sys
+from pathlib import Path
+path = Path(sys.argv[1])
+image = bytearray(path.read_bytes())
+bps = struct.unpack_from("<H", image, 11)[0]
+reserved = struct.unpack_from("<H", image, 14)[0]
+fats = image[16]
+spf = struct.unpack_from("<H", image, 22)[0]
+root = (reserved + fats * spf) * bps
+def plant(off, letter, cluster):
+    image[off:off + 11] = letter.encode() + b" " * 10
+    image[off + 11] = 0x10
+    for i in range(12, 32):
+        image[off + i] = 0
+    struct.pack_into("<H", image, off + 26, cluster & 0xFFFF)
+    struct.pack_into("<H", image, off + 20, (cluster >> 16) & 0xFFFF)
+plant(root, "A", 2)
+plant(root + 32, "B", 6)
+path.write_bytes(image)
+PY
+
 fault_run() {
     name=$1
     lines=$2
     shift 2
     rm -f "$PROOF/$name-banner.txt" "$PROOF/$name-ticks.err"
+    counter=${MK_COUNTER:-90000000}
     set +e
     env MK_PRODUCT_SHELL=1 \
         MK_PRODUCT_LINES="$lines" \
@@ -1247,7 +1640,7 @@ fault_run() {
         "$@" \
         "$TICKS" -mz180 -x "$BUILD/system.map" -end proof_done \
         -int 128 -lua "$REPO/tests/models/storage-system.lua" \
-        -counter 90000000 "$BUILD/system-raw.bin" \
+        -counter "$counter" "$BUILD/system-raw.bin" \
         >"$PROOF/$name-banner.txt" 2>"$PROOF/$name-ticks.err"
     rc=$?
     set -e
@@ -1483,19 +1876,47 @@ PY
 
 FAULTFAT=$CAP_SAVE
 
-# C2. Function 27 must not write the allocation bitmap into the TPA.
+# C2. Function 31 and function 27 must agree on the drive's block size
+# and DSM, the vector must land in bdos_rec, and neither call may write
+# the TPA. The probe fills 0x8000; 0xE6FE is the CCP stack top and is
+# deliberately not touched.
 fault_run alv 'cpm . 1|A:ALV|exit|halt'
-python3 - "$PROOF/alv-banner.txt" "$PROOF/alv-ticks.err" << 'PY'
-import pathlib, sys
+python3 - "$PROOF/alv-banner.txt" "$PROOF/alv-ticks.err" "$PROOF/fault-src" << 'PY'
+import pathlib, re, sys
 text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
 err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+src = pathlib.Path(sys.argv[3])
 fail = []
-if "ALV=KEPT" not in text:
-    fail.append("function 27 wrote the TPA or returned a readable vector")
-if "ALV=CLOBBERED" in text or "ALV=BADHL" in text:
-    fail.append("allocation-vector probe failed")
+if "ALV=OK" not in text:
+    fail.append("function 27/31 probe failed")
+if "EMPTY=OK" not in text:
+    fail.append("empty-drive vector was not 0x7F / DSM 0")
+for bad in ("ALV=BAD", "ALV=BADHL", "ALV=CLOBBERED"):
+    if bad in text:
+        fail.append(f"{bad} in the allocation-vector probe")
 if "FAIL" in text or "FAIL" in err:
     fail.append("fail text")
+rows = {}
+for m in re.finditer(r"([AB]): DSM=([0-9A-F]{4}) BSH=([0-9A-F]{2}) "
+                     r"BLM=([0-9A-F]{2}) LEN=([0-9A-F]{2})", text):
+    rows[m.group(1)] = (int(m.group(2), 16), int(m.group(3), 16),
+                        int(m.group(4), 16), int(m.group(5), 16))
+if set(rows) != {"A", "B"}:
+    fail.append(f"per-drive rows {rows}")
+else:
+    for letter, (dsm, bsh, blm, vlen) in rows.items():
+        if vlen != (dsm >> 3) + 1:
+            fail.append(f"{letter}: LEN {vlen} != {(dsm >> 3) + 1}")
+        if bsh == 4 and blm != 15:
+            fail.append(f"{letter}: BSH 4 with BLM {blm}")
+        if bsh == 5 and blm != 31:
+            fail.append(f"{letter}: BSH 5 with BLM {blm}")
+        if bsh not in (4, 5):
+            fail.append(f"{letter}: BSH {bsh}")
+        if dsm > 1023:
+            fail.append(f"{letter}: DSM {dsm} above 1023")
+    if rows["A"][0] == rows["B"][0]:
+        fail.append("drives A and B report the same DSM")
 if fail:
     print(text[-3000:])
     print("\n".join(fail))
@@ -1771,6 +2192,99 @@ if fail:
     print("\n".join(fail))
     raise SystemExit(1)
 print("product shellstep PASS")
+PY
+
+# Reader device. XMODEM /X1 reads BIOS READER and writes BIOS PUNCH.
+# BDOS 3 is the same device. Both must be blocking and prefix-free, so
+# every byte (including 0x1C and the 0x1C 0x1B / 0x1C 0x1D / 0x1C 0x1C
+# pairs) reaches the program unchanged. The two runs split the 256-byte
+# stream between BIOS READER and BDOS 3.
+RAW0=$(python3 -c 'print("".join(format(i, "02X") for i in range(256)))')
+RAW1=$(python3 -c 'print("1C1B1C1D1C1C00FF" * 32)')
+fault_run raw0 "cpm . 1|B:RAWREAD|^$RAW0|exit|halt"
+python3 - "$PROOF/raw0-banner.txt" "$PROOF/raw0-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+if "RAW=OK" not in text:
+    fail.append("all-values reader stream was not delivered")
+if "C1C=01" not in text:
+    fail.append("the 0x1C count is not 1")
+if "RAW=BAD" in text:
+    fail.append("a reader byte was lost or changed")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("fail text")
+if fail:
+    print(text[-3000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product raw all-values PASS")
+PY
+
+fault_run raw1 "cpm . 1|B:RAWRD2|^$RAW1|exit|halt"
+python3 - "$PROOF/raw1-banner.txt" "$PROOF/raw1-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+if "RAW=OK" not in text:
+    fail.append("0x1C pair stream was not delivered")
+if "C1C=80" not in text:
+    fail.append("the 0x1C pair count is not 128")
+if "RAW=BAD" in text:
+    fail.append("a reader byte was lost or changed")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("fail text")
+if fail:
+    print(text[-3000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product raw 0x1C pairs PASS")
+PY
+
+# BIOS PUNCH is the XMODEM /X1 output direction. It must reach the
+# console unchanged.
+fault_run punch 'cpm . 1|B:PUNCH|exit|halt'
+python3 - "$PROOF/punch-banner.txt" "$PROOF/punch-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+if "PUNCH=OK" not in text:
+    fail.append("BIOS PUNCH did not reach the console")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("fail text")
+if fail:
+    print(text[-3000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product punch PASS")
+PY
+
+# The real space tools. With a per-drive DPB, STAT and SD both report
+# zero free space for a letter that is only its files. SURVEY reads the
+# same short vector and still reports the TPA the TPA contract pins.
+TOOL_SAVE=$FAULTFAT
+FAULTFAT=$TOOLFAT
+MK_COUNTER=130000000 fault_run tools 'cpm . 1|A:STAT|A:SD|A:SURVEY|exit|halt'
+FAULTFAT=$TOOL_SAVE
+python3 - "$PROOF/tools-banner.txt" "$PROOF/tools-ticks.err" << 'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+err = pathlib.Path(sys.argv[2]).read_text(errors="replace")
+fail = []
+for needle in ("A: R/W, Space: 0k", "Free: 0k", "Drive A:",
+               "bytes in", "BDOS at E906", "59654 Bytes in TPA"):
+    if needle not in text:
+        fail.append(f"missing {needle!r}")
+if "FAIL" in text or "FAIL" in err:
+    fail.append("fail text")
+if fail:
+    print(text[-4000:])
+    print("\n".join(fail))
+    raise SystemExit(1)
+print("product tools PASS")
 PY
 
 # BDOS function 1 checks CTRL-P and CTRL-S on input (manual 5-11).

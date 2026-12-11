@@ -52,7 +52,7 @@ Common RAM is the 4 KB window at `0xF000`. In this shell it ends at `0xFF4C`. Th
 
 The card is FAT32 on the SC131 SD port. `cpm` mounts `A` through `P` from letter directories. Users 0 to 15 share one directory on each drive. The FCB stores the start cluster and the size. A later read uses that chain when the lock is gone.
 
-Function 27 returns the allocation vector. Function 31 returns one disk parameter block for every letter. That block is 8 MB with 2 KB blocks. The BIOS jump table is at `0xEF00`. `WBOOT` is at `0xEF03`. The TPA runs from `0x0100` to `0xE900`.
+Function 27 returns the allocation vector. Function 31 returns the DPB for the current letter. The DPB is per drive: DSM is that letter's used blocks, with 2 KB blocks while DSM fits in 1023 and 8 KB blocks above that, so the vector is at most 128 bytes. The BIOS jump table is at `0xEF00`. `WBOOT` is at `0xEF03`. The TPA runs from `0x0100` to `0xE900`.
 
 `flash` programs the shell in place. It compares 4096-byte sectors. It does not erase sector 0. `fl_reset` stays at `0x007B`.
 
