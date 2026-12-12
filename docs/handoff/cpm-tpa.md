@@ -6,7 +6,7 @@ A transient program knows `CALL 5` and the word at `0001`. The word at `0006` is
 
 The CCP is linked at `0xE000` and occupies the top of the TPA. It is copied back from bank 0 (`BBR` 0) before it is fetched again. The copy runs on a return from the program (the site after `CALL 0100`), on BDOS function 0, and on a warm boot (`JP 0` or BIOS WBOOT with ITC bit 7 clear). A TRAP still kills the client. Read the user and the drive before the copy. Those bytes live in the BDOS stub and the warm boot passes them to the CCP in C. Copy `0xE000` through the byte before `0xE900`. Leave the live stub in place.
 
-The CP/M record buffer is `bdos_rec`, 128 bytes, inside the BDOS stub above `0xE906`. The host sector buffer is `secbuf`, 512 bytes. On the seated map it is `0xA7C7` in the shell bank (`code_bank0`, the disk server). A later link moves it; read `secbuf` in `build/images/product/system.map`. Common memory is the other legal place. The disk thread owns the transfer. A sector lands in `secbuf`. One DMA copies the 128-byte record from the shell `bdos_rec` to the caller's `bdos_dma`, which may sit in the TPA. The thread does not keep a CPU pointer into that bank. It passes the logical address and the bank nibble to DMA0.
+The CP/M record buffer is `bdos_rec`, 128 bytes, inside the BDOS stub above `0xE906`. The host sector buffer is `secbuf`, 512 bytes. On the seated map it is `0xAB0E` in the shell bank (`code_bank0`, the disk server). A later link moves it; read `secbuf` in `build/images/product/system.map`. Common memory is the other legal place. The disk thread owns the transfer. A sector lands in `secbuf`. One DMA copies the 128-byte record from the shell `bdos_rec` to the caller's `bdos_dma`, which may sit in the TPA. The thread does not keep a CPU pointer into that bank. It passes the logical address and the bank nibble to DMA0.
 
 Shell, disk, and idle are kernel tasks in the shell bank. Their stacks (`0xE900`, `0xE100`, `0xE500`) are not a client TPA. Leave those frames alone.
 
@@ -72,7 +72,7 @@ Do not add a 512-byte buffer in a client bank. `secbuf` is the host buffer. Comm
 
 ## Docs and the seated chip
 
-The architecture pages state this contract. The built image gets its CRC from `pack_plan`; do not invent one. The current tree packs to CRC `0xDAE7` with length `0x1FF7E`, and that image is seated. It carries the fixed DPB/vector, the per-file 8 KB map, the `/X0` raw path, and the reader device. CRC `0xEA45` and CRC `0xD190` were the two previous seats. `tests/storage/product/check.sh` requires `0x1ff7e` and `0xdae7` in `docs/architecture/targets.md`; update the current-tree CRC there from the packer's own output after any further change.
+The architecture pages state this contract. The built image gets its CRC from `pack_plan`; do not invent one. The current tree packs to CRC `0xA1DC` with length `0x1FF7E`, and that image is seated. It carries the fixed DPB/vector, the per-file 8 KB map, the `/X0` raw path, and the reader device. CRC `0xDAE7` was the previous seat. CRC `0xEA45` and CRC `0xD190` were the two seats before that. `tests/storage/product/check.sh` requires `0x1ff7e` and `0xa1dc` in `docs/architecture/targets.md`; update the current-tree CRC there from the packer's own output after any further change.
 
 ## Deviations recorded by the build
 
