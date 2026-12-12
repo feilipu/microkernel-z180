@@ -1,0 +1,7 @@
+BBR                             = $00F9 ; const, local, , , , z180.inc:51
+DCNTL_IWI1                      = $0020 ; const, local, , , , z180.inc:74
+DCNTL_MWI0                      = $0040 ; const, local, , , , z180.inc:73
+STAT0_FE                        = $0010 ; const, local, , , , z180.inc:65
+STAT0_OVRN                      = $0040 ; const, local, , , , z180.inc:63
+STAT0_PE                        = $0020 ; const, local, , , , z180.inc:64
+kernel_entry                    = $0000 ; addr, local, , , code_kernel, kernelstub.asm:31

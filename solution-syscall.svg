@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 640" font-family="ui-sans-serif, sans-serif">
+  <rect width="980" height="640" fill="#f6f4ef"/>
+  <text x="24" y="32" font-size="18" font-weight="700" fill="#1b242c">Syscall and interrupt control flow</text>
+  <text x="24" y="52" font-size="12" fill="#3d4a54">A task runs with interrupts on. The kernel turns them off only across the frame and the device body.</text>
+
+  <text x="24" y="84" font-size="13" font-weight="700" fill="#1b242c">Syscall</text>
+  <g font-size="12" fill="#1b242c">
+    <rect x="24" y="96" width="150" height="44" fill="#d7e6d1" stroke="#1b242c"/>
+    <text x="48" y="122">Task, IFF on</text>
+    <rect x="200" y="96" width="170" height="44" fill="#f4d6d6" stroke="#1b242c"/>
+    <text x="228" y="114">syscall 0xF235</text>
+    <text x="248" y="130">DI, frame</text>
+    <rect x="396" y="96" width="190" height="44" fill="#f7e7c2" stroke="#1b242c"/>
+    <text x="412" y="114">Map bank 0xF0</text>
+    <text x="412" y="130">Kernel stack 0xFFDE</text>
+    <rect x="612" y="96" width="170" height="44" fill="#d7e6d1" stroke="#1b242c"/>
+    <text x="648" y="114">EI</text>
+    <text x="628" y="130">svc_dispatch</text>
+    <rect x="808" y="96" width="148" height="44" fill="#d7e6d1" stroke="#1b242c"/>
+    <text x="832" y="122">Resume, EI</text>
+    <line x1="174" y1="118" x2="200" y2="118" stroke="#1b242c"/>
+    <line x1="370" y1="118" x2="396" y2="118" stroke="#1b242c"/>
+    <line x1="586" y1="118" x2="612" y2="118" stroke="#1b242c"/>
+    <line x1="782" y1="118" x2="808" y2="118" stroke="#1b242c"/>
+  </g>
+
+  <text x="24" y="176" font-size="13" font-weight="700" fill="#1b242c">Console input</text>
+  <g font-size="12" fill="#1b242c">
+    <rect x="24" y="188" width="200" height="44" fill="#d7e6d1" stroke="#1b242c"/>
+    <text x="48" y="214">getc, FN_CONIN</text>
+    <rect x="250" y="188" width="220" height="44" fill="#f7e7c2" stroke="#1b242c"/>
+    <text x="270" y="206">Byte in the ring: return it</text>
+    <text x="292" y="224">Interrupts stay on</text>
+    <rect x="496" y="188" width="230" height="44" fill="#f4d6d6" stroke="#1b242c"/>
+    <text x="516" y="206">Empty: block, arm, DI</text>
+    <text x="540" y="224">Recheck the wake flag</text>
+    <rect x="752" y="188" width="204" height="44" fill="#d7e6d1" stroke="#1b242c"/>
+    <text x="776" y="206">EI, nu_decision</text>
+    <text x="800" y="224">Idle may halt</text>
+    <line x1="224" y1="210" x2="250" y2="210" stroke="#1b242c"/>
+    <line x1="470" y1="210" x2="496" y2="210" stroke="#1b242c"/>
+    <line x1="726" y1="210" x2="752" y2="210" stroke="#1b242c"/>
+  </g>
+  <text x="24" y="252" font-size="12" fill="#3d4a54">The tick or the ASCI service sets asci0_rx_wake. wake_consoles then resumes the shell.</text>
+
+  <text x="24" y="284" font-size="13" font-weight="700" fill="#1b242c">Hardware interrupt</text>
+  <g font-size="12" fill="#1b242c">
+    <rect x="24" y="296" width="170" height="48" fill="#f4d6d6" stroke="#1b242c"/>
+    <text x="44" y="316">IM 2 vector</text>
+    <text x="44" y="334">IFF stays clear</text>
+    <rect x="220" y="296" width="190" height="48" fill="#f4d6d6" stroke="#1b242c"/>
+    <text x="248" y="316">isr_frame 0xF21E</text>
+    <text x="236" y="334">Saves the task image</text>
+    <rect x="436" y="296" width="200" height="48" fill="#f4d6d6" stroke="#1b242c"/>
+    <text x="470" y="316">serve 0xF2EB</text>
+    <text x="444" y="334">ASCI body or PRT clear</text>
+    <rect x="662" y="296" width="294" height="48" fill="#d7e6d1" stroke="#1b242c"/>
+    <text x="690" y="316">EI, then nu_decision</text>
+    <text x="684" y="334">Selects the next ready task</text>
+    <line x1="194" y1="320" x2="220" y2="320" stroke="#1b242c"/>
+    <line x1="410" y1="320" x2="436" y2="320" stroke="#1b242c"/>
+    <line x1="636" y1="320" x2="662" y2="320" stroke="#1b242c"/>
+  </g>
+
+  <text x="24" y="376" font-size="13" font-weight="700" fill="#1b242c">Receive-interrupt bit</text>
+  <g font-size="12" fill="#1b242c">
+    <rect x="24" y="388" width="300" height="56" fill="#fff" stroke="#1b242c"/>
+    <text x="36" y="410">Init writes STAT with RIE set.</text>
+    <text x="36" y="428">A later TIE update can write RIE as 0.</text>
+    <rect x="350" y="388" width="300" height="56" fill="#fff" stroke="#1b242c"/>
+    <text x="362" y="410">Each TIE update now ORs RIE.</text>
+    <text x="362" y="428">The inserted word is in the ASCI driver.</text>
+    <rect x="676" y="388" width="280" height="56" fill="#fff" stroke="#1b242c"/>
+    <text x="688" y="410">rx_keep on each PRT tick.</text>
+    <text x="688" y="428">Takes RDRF, then writes RIE.</text>
+  </g>
+
+  <text x="24" y="476" font-size="12" fill="#3d4a54">serve0 and serve1 call the ASCI body and leave BBR unchanged.</text>
+  <text x="24" y="494" font-size="12" fill="#3d4a54">The ring bytes and the count bytes both live in common RAM.</text>
+  <text x="24" y="512" font-size="12" fill="#3d4a54">Transmit of the banner uses the same ASCI interrupt. A full banner shows that the vector returns.</text>
+  <text x="24" y="542" font-size="12" fill="#3d4a54">PRT0 is higher priority than ASCI0. rx_keep runs inside the PRT service, with interrupts off.</text>
+  <text x="24" y="560" font-size="12" fill="#3d4a54">The ASCI service routine returns with RET. The nucleus executes EI and RETI after serve.</text>
+  <text x="24" y="590" font-size="12" fill="#3d4a54">disk_go leaves interrupts enabled while it stages the FCB. syscall disables them only for the entry frame.</text>
+  <text x="24" y="608" font-size="12" fill="#3d4a54">The disk thread then runs with interrupts on, in bank 0xF0, until its next syscall.</text>
+</svg>

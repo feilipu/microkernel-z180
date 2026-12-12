@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 620" font-family="ui-sans-serif, sans-serif">
+  <rect width="980" height="620" fill="#f6f4ef"/>
+  <text x="24" y="32" font-size="18" font-weight="700" fill="#1b242c">Client bank after cpm</text>
+  <text x="24" y="52" font-size="12" fill="#3d4a54">Banks 1 to 7 use BBR 0x90 to 0xF0. client_load copies 0xE000 for 0x1000 bytes from flash.</text>
+
+  <g font-size="12" fill="#1b242c">
+    <rect x="24" y="74" width="560" height="88" fill="#fff" stroke="#1b242c"/>
+    <text x="32" y="94">Page zero, planted by plant_page0</text>
+    <text x="32" y="112">0x0000  JP 0xE000, the CCP head.</text>
+    <text x="32" y="130">0x0005  JP 0xE924, the public BDOS entry.</text>
+    <text x="32" y="148">0x0035  holds 0xE900. 0x0066 is inside the FCB. 0x0080 is the DMA byte.</text>
+    <rect x="24" y="162" width="560" height="36" fill="#e8eef6" stroke="#1b242c"/>
+    <text x="32" y="184">0x0100  TPA. A COM runs here. The CCP stack word is 0xE900.</text>
+    <rect x="24" y="198" width="560" height="36" fill="#d5e3f5" stroke="#1b242c"/>
+    <text x="32" y="220">0xE000  CCP. _cpm_ccp_head. Warm start is this address.</text>
+    <rect x="24" y="234" width="560" height="52" fill="#d6e4f7" stroke="#1b242c"/>
+    <text x="32" y="254">0xE91E  BDOS stub, 0x06E2 bytes, through 0xEFFF.</text>
+    <text x="32" y="272">0xE924 public entry. 0xE92F fbase. 0xE964 functns.</text>
+    <rect x="24" y="286" width="560" height="36" fill="#f0c9bc" stroke="#1b242c"/>
+    <text x="32" y="308">0xF000  Common kernel. The client does not have a private BIOS here.</text>
+  </g>
+
+  <text x="610" y="92" font-size="13" font-weight="700" fill="#1b242c">Disk call</text>
+  <g font-size="12" fill="#1b242c">
+    <rect x="610" y="104" width="346" height="36" fill="#d5e3f5" stroke="#1b242c"/>
+    <text x="622" y="126">CCP or COM calls BDOS at 0x0005</text>
+    <rect x="610" y="156" width="346" height="36" fill="#f4d6d6" stroke="#1b242c"/>
+    <text x="622" y="178">disk_go leaves interrupts enabled and stages the FCB</text>
+    <rect x="610" y="208" width="346" height="36" fill="#f7e7c2" stroke="#1b242c"/>
+    <text x="622" y="230">FN_DISK in the common kernel</text>
+    <rect x="610" y="260" width="346" height="48" fill="#d7e6d1" stroke="#1b242c"/>
+    <text x="622" y="280">Disk thread in bank 0xF0</text>
+    <text x="622" y="298">minifat, bd_rom, and the SD card</text>
+    <line x1="783" y1="140" x2="783" y2="156" stroke="#1b242c"/>
+    <line x1="783" y1="192" x2="783" y2="208" stroke="#1b242c"/>
+    <line x1="783" y1="244" x2="783" y2="260" stroke="#1b242c"/>
+  </g>
+
+  <text x="24" y="360" font-size="13" font-weight="700" fill="#1b242c">What cpm does</text>
+  <g font-size="12" fill="#1b242c">
+    <rect x="24" y="372" width="180" height="40" fill="#d7e6d1" stroke="#1b242c"/>
+    <text x="48" y="396">yash do_cpm</text>
+    <rect x="230" y="372" width="180" height="40" fill="#d7e6d1" stroke="#1b242c"/>
+    <text x="258" y="396">ccp_client</text>
+    <rect x="436" y="372" width="180" height="40" fill="#f7e7c2" stroke="#1b242c"/>
+    <text x="470" y="396">FN_CLIENT</text>
+    <rect x="642" y="372" width="314" height="40" fill="#d5e3f5" stroke="#1b242c"/>
+    <text x="668" y="396">Copy, plant page zero, start CCP</text>
+    <line x1="204" y1="392" x2="230" y2="392" stroke="#1b242c"/>
+    <line x1="410" y1="392" x2="436" y2="392" stroke="#1b242c"/>
+    <line x1="616" y1="392" x2="642" y2="392" stroke="#1b242c"/>
+  </g>
+  <text x="24" y="440" font-size="12" fill="#3d4a54">cpm 0 is refused. cpm 1 is client 0 at BBR 0x80. cpm 7 is BBR 0xE0. The shell is BBR 0xF0.</text>
+  <text x="24" y="458" font-size="12" fill="#3d4a54">A second create of that bank prints busy. The shell does not call FN_RELEASE.</text>
+  <text x="24" y="476" font-size="12" fill="#3d4a54">The task PC is the CCP at 0xE000. It is not the old print-client loop.</text>
+  <text x="24" y="506" font-size="12" fill="#3d4a54">Console bytes use the common syscall. con assigns a port. The shell keeps one port.</text>
+  <text x="24" y="524" font-size="12" fill="#3d4a54">__Exit disables interrupts, restores CBR 0xF0, and jumps to client_exit in the shell bank.</text>
+  <text x="24" y="542" font-size="12" fill="#3d4a54">client_exit drops that client's port. The shell is already in its command loop.</text>
+  <text x="24" y="572" font-size="12" fill="#3d4a54">The flash copy at BBR 0 address 0xE000 is the source. The shell stacks do not modify that copy.</text>
+  <text x="24" y="590" font-size="12" fill="#3d4a54">The socket also stores 0x0F7E bytes at 0x20000. client_load does not read that address.</text>
+</svg>

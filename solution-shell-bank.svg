@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 820" font-family="ui-sans-serif, sans-serif">
+  <rect width="980" height="820" fill="#f6f4ef"/>
+  <text x="24" y="32" font-size="18" font-weight="700" fill="#1b242c">Shell bank 0xF0, logical map</text>
+  <text x="24" y="52" font-size="12" fill="#3d4a54">RAM at physical 0xF0000. install_bank fills 0x0000 to 0xEFFF. Function addresses here are an old link.</text>
+
+  <g font-size="12" fill="#1b242c">
+    <rect x="24" y="70" width="620" height="28" fill="#efe4cf" stroke="#1b242c"/>
+    <text x="32" y="88">0x0000  Boot ROM and planload, copied by install_bank. Not the yash entry.</text>
+    <rect x="24" y="98" width="620" height="28" fill="#eeeae2" stroke="#1b242c"/>
+    <text x="32" y="116">0x1000  shell_main. JP proof_main, then padding to 0x2000.</text>
+    <rect x="24" y="126" width="620" height="36" fill="#d5e3f5" stroke="#1b242c"/>
+    <text x="32" y="144">0x2032  BDOS disk gate through the disk thread at 0x330C.</text>
+    <text x="32" y="158">romfns, gate, file functions, then disk_thread, disk_ensure, drive map.</text>
+    <rect x="24" y="162" width="620" height="28" fill="#e4dff5" stroke="#1b242c"/>
+    <text x="32" y="180">0x3833  bios_wboot and trap_dispatch. Page-zero helpers for a client.</text>
+    <rect x="24" y="190" width="620" height="36" fill="#f7e7c2" stroke="#1b242c"/>
+    <text x="32" y="208">0x39A2  Host proof bodies through 0x4E0A. task_a, share proof, report.</text>
+    <text x="32" y="222">They are in the image. shell_bind does not start them.</text>
+    <rect x="24" y="226" width="620" height="44" fill="#d7e6d1" stroke="#1b242c"/>
+    <text x="32" y="244">0x4E0B  shell_task. yash banner, mon_prompt, getline at 0x553B.</text>
+    <text x="32" y="262">dispatch 0x55FF. do_cpm 0x5E2B. do_flash 0x60C9. do_xget 0x60CC.</text>
+    <rect x="24" y="270" width="620" height="36" fill="#d5ead8" stroke="#1b242c"/>
+    <text x="32" y="288">0x72F0  dir_load. Directory reads for the shell file commands.</text>
+    <text x="32" y="302">0x7FCB  bd_rom. Directory and record path used by the disk thread.</text>
+    <rect x="24" y="306" width="620" height="36" fill="#d7e6d1" stroke="#1b242c"/>
+    <text x="32" y="324">0x9272  do_rm, do_cp, and do_mv. shell_end is 0xA04E.</text>
+    <text x="32" y="338">0x97B6  ccp_client. 0x9893 line. 0x98E3 secbuf, 512 bytes.</text>
+    <rect x="24" y="342" width="620" height="36" fill="#f0c9bc" stroke="#1b242c"/>
+    <text x="32" y="360">0xA04E  Scheduler tail. nu_decision 0xA32A. wake_consoles 0xA269.</text>
+    <text x="32" y="374">0xA3EE  install_bank. 0xA407  idle_task. 0xA414  dma_span.</text>
+    <rect x="24" y="378" width="620" height="28" fill="#e7eef8" stroke="#1b242c"/>
+    <text x="32" y="396">0xA45E  minifat code through 0xB7CF. Names are fat_* and dir_*.</text>
+    <rect x="24" y="406" width="620" height="28" fill="#efe4f5" stroke="#1b242c"/>
+    <text x="32" y="424">0xB7CF  FAT BSS through 0xBA84. Includes fatwin, 512 bytes.</text>
+    <rect x="24" y="434" width="620" height="28" fill="#f7f1d8" stroke="#1b242c"/>
+    <text x="32" y="452">0xC000 to 0xDFFF is free RAM. Product rings are in common RAM.</text>
+    <rect x="24" y="462" width="620" height="52" fill="#f8d7d2" stroke="#1b242c"/>
+    <text x="32" y="480">0xE000  CCP image, then the BDOS stub at 0xE91E.</text>
+    <text x="32" y="496">Disk stack 0xE11E. Idle stack 0xE51E. Shell stack 0xE91E.</text>
+    <text x="32" y="512">Those stacks overwrite this copy. client_load reads the flash copy.</text>
+    <rect x="24" y="514" width="620" height="28" fill="#f0c9bc" stroke="#1b242c"/>
+    <text x="32" y="532">0xF000  Common window. The shell bank does not hold this code.</text>
+  </g>
+
+  <text x="670" y="88" font-size="13" font-weight="700" fill="#1b242c">Kernel data, 0x0200</text>
+  <g font-size="12" fill="#1b242c">
+    <rect x="670" y="98" width="286" height="200" fill="#fff" stroke="#1b242c"/>
+    <text x="680" y="118">0x0200  READY0</text>
+    <text x="680" y="136">0x020A  READY1</text>
+    <text x="680" y="154">0x0214  READY2</text>
+    <text x="680" y="172">0x021E  READY3</text>
+    <text x="680" y="196">0x0228  TCB_DISK</text>
+    <text x="680" y="214">0x02B8  TCB_IDLE</text>
+    <text x="680" y="232">0x02CA  TCB_SHELL</text>
+    <text x="680" y="256">0x02EC  cq0_head</text>
+    <text x="680" y="274">0x02F6  CLIENT_HAVE</text>
+  </g>
+
+  <text x="670" y="328" font-size="13" font-weight="700" fill="#1b242c">Stacks, 128 bytes</text>
+  <g font-size="12" fill="#1b242c">
+    <rect x="670" y="338" width="286" height="88" fill="#fff" stroke="#1b242c"/>
+    <text x="680" y="358">Disk   top 0xE11E   canary 0xE09D</text>
+    <text x="680" y="376">Idle   top 0xE51E   canary 0xE49D</text>
+    <text x="680" y="394">Shell  top 0xE91E   canary 0xE89D</text>
+    <text x="680" y="412">Canary byte is 0xA5. Priority 3 is the shell.</text>
+  </g>
+
+  <text x="24" y="574" font-size="12" fill="#3d4a54">yash runs with interrupts on. getc calls FN_CONIN and blocks, so the disk thread can run.</text>
+  <text x="24" y="592" font-size="12" fill="#3d4a54">do_cpm calls ccp_client. Bank 0 is refused. Bank n is client n-1.</text>
+  <text x="24" y="610" font-size="12" fill="#3d4a54">ccp_client uses FN_CLIENT and returns. The shell does not call FN_RELEASE.</text>
+  <text x="24" y="640" font-size="13" font-weight="700" fill="#1b242c">Command path</text>
+  <g font-size="12" fill="#1b242c">
+    <rect x="24" y="652" width="140" height="36" fill="#d7e6d1" stroke="#1b242c"/>
+    <text x="36" y="674">shell_task</text>
+    <rect x="190" y="652" width="140" height="36" fill="#d7e6d1" stroke="#1b242c"/>
+    <text x="214" y="674">getline</text>
+    <rect x="356" y="652" width="140" height="36" fill="#d7e6d1" stroke="#1b242c"/>
+    <text x="380" y="674">dispatch</text>
+    <rect x="522" y="652" width="150" height="36" fill="#d5e3f5" stroke="#1b242c"/>
+    <text x="548" y="674">ccp_client</text>
+    <rect x="698" y="652" width="250" height="36" fill="#d5e3f5" stroke="#1b242c"/>
+    <text x="724" y="674">FN_CLIENT in common</text>
+    <line x1="164" y1="670" x2="190" y2="670" stroke="#1b242c"/>
+    <line x1="330" y1="670" x2="356" y2="670" stroke="#1b242c"/>
+    <line x1="496" y1="670" x2="522" y2="670" stroke="#1b242c"/>
+    <line x1="672" y1="670" x2="698" y2="670" stroke="#1b242c"/>
+  </g>
+  <text x="24" y="720" font-size="12" fill="#3d4a54">help, banks, ls, cd, cp, mv, rm, and xget stay in this bank. They call the disk thread for the card.</text>
+  <text x="24" y="738" font-size="12" fill="#3d4a54">flash disables interrupts and jumps to boot ROM 0x0003. The burner then runs from RAM.</text>
+  <text x="24" y="768" font-size="12" fill="#3d4a54">Monitor code from 0x4E0B to 0xA04E is the yash client. Code below 0x4E0B is disk, BIOS, and proof.</text>
+  <text x="24" y="786" font-size="12" fill="#3d4a54">Kernel list code must run with BBR 0xF0 mapped. Read the address from system.map.</text>
+</svg>

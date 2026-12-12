@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 700" font-family="ui-sans-serif, sans-serif">
+  <rect width="980" height="700" fill="#f6f4ef"/>
+  <text x="24" y="32" font-size="18" font-weight="700" fill="#1b242c">Common RAM, logical 0xF000 to 0xFFFF</text>
+  <text x="24" y="52" font-size="12" fill="#3d4a54">Physical 0xFF000. Every bank sees this window. The tail of the linked kernel is 0xFA48.</text>
+
+  <g font-size="12" fill="#1b242c">
+    <rect x="24" y="70" width="460" height="44" fill="#f7f1d8" stroke="#1b242c"/>
+    <text x="32" y="88">0xF000  ASCI counts and pointers. Rings start at 0xFB00.</text>
+    <text x="32" y="106">RxCount, RxIn, RxOut, TxCount for port 0 and port 1.</text>
+    <rect x="24" y="114" width="460" height="36" fill="#f0c9bc" stroke="#1b242c"/>
+    <text x="32" y="136">0xF018  asm_asci0_interrupt. 0xF092  asm_asci1_interrupt.</text>
+    <rect x="24" y="150" width="460" height="36" fill="#f0c9bc" stroke="#1b242c"/>
+    <text x="32" y="172">0xF0FD  asm_asci0_getc. 0xF137  asm_asci0_putc. Init at 0xF1C5.</text>
+    <rect x="24" y="186" width="460" height="52" fill="#f4d6d6" stroke="#1b242c"/>
+    <text x="32" y="206">0xF207  prt0_isr. 0xF216  asci0_isr. 0xF21B  asci1_isr.</text>
+    <text x="32" y="224">0xF21E  isr_frame. Interrupts are off on this path.</text>
+    <rect x="24" y="238" width="460" height="36" fill="#f7e7c2" stroke="#1b242c"/>
+    <text x="32" y="260">0xF235  syscall. Disables, builds the frame, then enables.</text>
+    <rect x="24" y="274" width="460" height="52" fill="#f7e7c2" stroke="#1b242c"/>
+    <text x="32" y="294">0xF2EB  serve. 0xF303  serve0. 0xF307  serve1.</text>
+    <text x="32" y="312">0xF30B  rx_keep. Forces the receive-interrupt bit.</text>
+    <rect x="24" y="326" width="460" height="36" fill="#f7e7c2" stroke="#1b242c"/>
+    <text x="32" y="348">0xF336  svc_dispatch. Kill, com, conin, conout, disk.</text>
+    <rect x="24" y="362" width="460" height="36" fill="#f7e7c2" stroke="#1b242c"/>
+    <text x="32" y="384">0xF686  task_resume. 0xF794  spur_isr. 0xF86E  pxCurrentTCB.</text>
+    <rect x="24" y="398" width="460" height="52" fill="#d7e6d1" stroke="#1b242c"/>
+    <text x="32" y="418">proof_main. Starts PRT0 and copies the shell bank. See system.map.</text>
+    <text x="32" y="436">0xF93E  plant_page0. 0xF9F1  __Exit. 0xFA01  flash_enter.</text>
+  </g>
+
+  <g font-size="12" fill="#1b242c">
+    <rect x="510" y="70" width="446" height="36" fill="#efe4cf" stroke="#1b242c"/>
+    <text x="518" y="92">0xFA48  End of the linked common code in this image.</text>
+    <rect x="510" y="106" width="446" height="44" fill="#efe4cf" stroke="#1b242c"/>
+    <text x="518" y="124">0xFB00  ASCI rings through 0xFE7F. RX 256. TX 128.</text>
+    <text x="518" y="142">RX0 0xFB00. TX0 0xFC00. RX1 0xFD00. TX1 0xFE00.</text>
+    <rect x="510" y="150" width="446" height="36" fill="#f7f1d8" stroke="#1b242c"/>
+    <text x="518" y="172">0xFF5D  Kernel canary 0x5A. Stack top is 0xFFDE.</text>
+    <rect x="510" y="186" width="446" height="100" fill="#f4d6d6" stroke="#1b242c"/>
+    <text x="518" y="206">0xFFE0  Interrupt vectors. I is 0xFF. IL is 0xE0.</text>
+    <text x="518" y="224">FFE0 INT1 and INT2 go to spur_isr.</text>
+    <text x="518" y="242">FFE4 PRT0 goes to 0xF207.</text>
+    <text x="518" y="260">FFEE ASCI0 goes to 0xF216. FFF0 ASCI1 goes to 0xF21B.</text>
+    <text x="518" y="278">DMA, CSI/O, and the other slots go to spur_isr.</text>
+    <rect x="510" y="296" width="446" height="88" fill="#fff" stroke="#1b242c"/>
+    <text x="518" y="316">Common scalars</text>
+    <text x="518" y="334">0xF86E pxCurrentTCB    0xF870 in_kernel</text>
+    <text x="518" y="352">0xF872 nest_depth      0xF873 entry_kind</text>
+    <text x="518" y="370">0xF87A asci0_rx_wake   0xFA46 tick_count</text>
+  </g>
+
+  <text x="24" y="480" font-size="13" font-weight="700" fill="#1b242c">Interrupt return</text>
+  <g font-size="12" fill="#1b242c">
+    <rect x="24" y="492" width="200" height="40" fill="#f4d6d6" stroke="#1b242c"/>
+    <text x="40" y="516">Vector, IFF clear</text>
+    <rect x="250" y="492" width="200" height="40" fill="#f4d6d6" stroke="#1b242c"/>
+    <text x="292" y="516">serve / rx_keep</text>
+    <rect x="476" y="492" width="200" height="40" fill="#d7e6d1" stroke="#1b242c"/>
+    <text x="530" y="516">EI</text>
+    <rect x="702" y="492" width="250" height="40" fill="#d7e6d1" stroke="#1b242c"/>
+    <text x="748" y="516">nu_decision 0xA32A</text>
+    <line x1="224" y1="512" x2="250" y2="512" stroke="#1b242c"/>
+    <line x1="450" y1="512" x2="476" y2="512" stroke="#1b242c"/>
+    <line x1="676" y1="512" x2="702" y2="512" stroke="#1b242c"/>
+  </g>
+  <text x="24" y="560" font-size="12" fill="#3d4a54">nu_decision is in the shell bank. The scheduler maps BBR 0xF0 before it runs.</text>
+  <text x="24" y="578" font-size="12" fill="#3d4a54">rx_keep runs from the PRT branch. It reads a waiting byte, then writes the receive-interrupt bit.</text>
+  <text x="24" y="596" font-size="12" fill="#3d4a54">The ASCI status write that changes TIE also forces that bit. tools/rx_rie.py inserts those words.</text>
+  <text x="24" y="626" font-size="12" fill="#3d4a54">The kernel stack is 128 bytes under 0xFFDE. A nested interrupt uses the same stack. The limit is 5.</text>
+  <text x="24" y="644" font-size="12" fill="#3d4a54">The proof common tail is 0xFAB8. This product tail is 0xFA48.</text>
+  <text x="24" y="674" font-size="12" fill="#3d4a54">flash_enter disables interrupts, sets BBR 0 and CBR 0xF0, then jumps to 0x0003.</text>
+</svg>

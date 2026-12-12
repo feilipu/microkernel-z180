@@ -4,7 +4,7 @@ This file is the live test of the chip in the SC131. Continue from the first ste
 
 The console is the existing `rc-screen` session. Do not open a second session. Do not send `halt`. Do not send Ctrl-\.
 
-The chip is seated in the SC131. It was programmed in place on 10 December 2026 from HEAD `c85d317`. The file is `build/images/plan/socket.bin`, 524288 bytes, length `0x1FF7E`, CRC `0xD190`, sha256 `14b3ecc8e7c8dc953b58dfb8518a6a88e954fb4ba6204296e85447630735406f`. Sector 0 was not in the payload. The board cold-booted this file. The banner is `SC131 yash`, the machine line, the copyright line, and `Type help for commands.` `pack_plan` reported `proof_main` `0xF81E`, `shell_task` `0x56B1`, `shell_end` `0xB1FF`, client `0x47B3`, common `0xFB42`, and `fat` `0xCA64`. The console was left at `>`. The previous payload was CRC `0xB9FE`.
+The chip is seated in the SC131. It was programmed in place on 12 December 2026 from HEAD `4766dcc` plus the per-file 8 KB allocation map. The file is `build/images/plan/socket.bin`, 524288 bytes, length `0x1FF7E`, CRC `0xDAE7`, sha256 `0add40a8afbc3f65de5573a3c45efb14a56ecaef0410e8ca9bcc2459255d255a`. Sector 0 was not in the payload. The board cold-booted this file. The banner is `SC131 yash`, the machine line, the copyright line, and `Type help for commands.` `pack_plan` reported `proof_main` `0xF820`, `shell_task` `0x57EC`, `shell_end` `0xB369`, client `0x48C5`, common `0xFB7D`, and `fat` `0xCBCE`. The console was left at `>`. The previous payloads this day were CRC `0xEA45` and CRC `0x7DC1`; before them, `0xD190` and `0xB9FE`.
 
 The log below starts from the earlier seated file, CRC `0x8624`. Sector 0 stays in the chip on an in-situ program. The burner payload is the socket file from offset `0x1000` for `0x1FF7E` bytes. That is 130942 bytes, 1023 XMODEM-128 CRC blocks, and two `0x1A` pad bytes.
 
@@ -28,6 +28,25 @@ The flash robustness build was socket-programmed as CRC `0xBB15`, sha256 `b620e5
 Exercise each of these lengths, in bytes: 0, 1, 127, 128, 129, 255, 256, 511, 512, 513, 1024, 4095, 4096, 4097, 32768, 65536, and one file above 65536.
 
 ## Log
+
+### Seated image, CRC 0xDAE7
+
+`flash` printed `Retype yes to program the chip.` The sender read 1023 XMODEM-128 CRC blocks and the burner ACKed EOT. The chip programmed and cold-booted to CRC `0xDAE7`. This is HEAD `4766dcc` plus the per-file 8 KB allocation map.
+
+`cpm SYS` from `/` printed `Bank 1` and entered the client at `A>`.
+
+`A:XMODEM KTEST.COM /R /X0` received 230 records (29,440 bytes) in 33 s. `MD5 KTEST.COM` printed `16d40ce02b4987567737d0d088aecabf`, the host digest of `KERMIT.COM`. No port move and no echoed block bytes.
+
+Free space on A:, 48 files, 479232 bytes in the shell `ls`:
+`STAT` printed `A: R/W, Space: 7496k`.
+`SD` printed `Drive A0 Files: 48/696k Free: 7496k`.
+`SURVEY` printed `Drive A: 696K bytes in 48 files with 7496K bytes remaining`.
+`STAT DSK:` printed `8192K` capacity, 512 directory entries, 64 records/block.
+Each file is rounded to whole 8 KB blocks: 87 blocks = 696K. `8192 - 696 = 7496`. SD's files and free add to 8192K.
+
+### Seated image, CRC 0xEA45
+
+`flash` and cold boot, CRC `0xEA45`, HEAD `4766dcc`. `cpm SYS` entered `A>`. `A:XMODEM KTEST.COM /R /X0` received 230 records and the digest matched. The three space tools agreed at `7672K`, but the used count was `ceil(vec_used_2k / 4) = 65` blocks (520K), not the 87 blocks (696K) of per-file 8 KB allocation; SD printed `Files: 48/696k Free: 7672k`, which sums past 8192K. The per-file map replaced it.
 
 ### Seated image, CRC 0xD190
 

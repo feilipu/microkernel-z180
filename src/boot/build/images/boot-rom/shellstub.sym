@@ -1,0 +1,12 @@
+DCNTL_IWI1                      = $0020 ; const, local, , , , z180.inc:74
+DCNTL_MWI0                      = $0040 ; const, local, , , , z180.inc:73
+STAT0                           = $00C4 ; const, local, , , , z180.inc:34
+STAT0_FE                        = $0010 ; const, local, , , , z180.inc:65
+STAT0_OVRN                      = $0040 ; const, local, , , , z180.inc:63
+STAT0_PE                        = $0020 ; const, local, , , , z180.inc:64
+STAT0_TDRE                      = $0002 ; const, local, , , , z180.inc:67
+TDR0                            = $00C6 ; const, local, , , , z180.inc:36
+shell_halt                      = $0005 ; addr, local, , , code_shell, shellstub.asm:35
+shell_loop                      = $0000 ; addr, local, , , code_shell, shellstub.asm:31
+shell_putc                      = $0006 ; addr, local, , , code_shell, shellstub.asm:38
+shell_wait                      = $0007 ; addr, local, , , code_shell, shellstub.asm:41

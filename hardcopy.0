@@ -1,0 +1,58 @@
+0 shell
+
+> exit
+yash: unknown command
+
+> ^C
+> ^C
+> ^C
+>
+
+> help
+36.864 MHz, 1 memory wait, 3 I/O waits, ASCI0 115200 8N2, ASCI1 115200 8N2, CSI/O SD
+Microkernel Z180, Copyright 2026 feilipu, MIT
+SC131 yash - SC131 shell
+
+System:
+  disk - show card sectors and bytes
+  flash - reset into the ROM burner
+  halt - print HALT and stop
+  help - print this listing
+
+Disk:
+  format yes - cold-format SD as MBR FAT32
+  mkcpm name - make CP/M drive tree name/A-P
+  cd [path] - working directory, . is here and .. is the parent
+  pwd - print the working directory
+  ls [path] - list a directory, * and ? match a pattern
+  cp src dst - copy a file
+  mv src dst - rename or move a file
+  rm name - delete a file
+  xget name - receive working directory file by XMODEM-128 CRC
+
+Client:
+  cpm - mount A-P on the next free bank and start that task
+  cpm path [n] - mount that directory, . is here and .. is the parent
+  cpm n - start bank n, or take this port when it is running
+  Ctrl-[ / Ctrl-] - step this port at the shell prompt
+  Ctrl-\ Ctrl-[ / Ctrl-] - step this port from a client
+  Ctrl-P / Ctrl-N - replay previous / next command
+  Ctrl-C aborts a line, Ctrl-U or Ctrl-X erases it
+  DEL cold-restarts (Ctrl-Alt-Backspace)
+  banks - cold, warm, stopped, or running, and a live directory
+  rmb n - clear task n
+
+Hardware:
+  LED on - shell, off - bank, slow - disk read, fast - disk write
+
+>
+
+>
+
+> cpm 1
+Bank 1
+
+H>
+H>
+H>
+H>

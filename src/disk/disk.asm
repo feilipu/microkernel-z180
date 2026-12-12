@@ -310,7 +310,7 @@ disk_rom:
         cp 27
         jr z, alv_rom
         cp 31
-        jr z, dpb_rom
+        jp z, dpb_rom
         ENDIF
         call rom_go
 
@@ -321,18 +321,13 @@ disk_rom_store:
         IF PRODUCT
 ; alv_rom. Function 27. Build the fixed 8 MB drive's allocation vector
 ; in the 128-byte shell record. All 1024 bits start free (clear); only
-; the 8 KB blocks that vec_used counts are set used. DSM is 1023 for
+; the 8 KB blocks that alv_used_8k counts are set used. DSM is 1023 for
 ; every letter, so the vector is always 128 bytes and fits bdos_rec.
 ; Call. Disk thread, current drive installed. Return. status = bdos_rec.
 ; Clobber. AF, BC, DE, HL.
 alv_rom:
-        call vec_used           ; DE = 2 KB blocks used, 0..4096
-        ld hl, 3                ; four 2 KB blocks make one 8 KB block
-        add hl, de
-        srl h
-        rr l
-        srl h
-        rr l                    ; HL = 8 KB blocks used, 0..1024
+        call alv_used_8k        ; DE = 8 KB blocks used, 0..1024
+        ex de, hl
         push hl
         ld hl, bdos_rec
         ld b, 128
@@ -361,6 +356,108 @@ alv_next:
 alv_done:
         ld hl, bdos_rec
         ld (status), hl
+        ret
+
+; alv_used_8k. Sum ceil(size / 8192) over the current drive's files.
+; Each file is rounded on its own, so a file's last 8 KB block is not
+; shared with the next file. That is the CP/M block accounting: 87
+; blocks on the SC131 A: drive, not the 65 that four 2 KB units per
+; block would give. The total is capped at 1024 blocks.
+; Call. Disk thread, current drive installed.
+; Return. DE = 8 KB blocks used. Clobber. AF, BC, HL.
+alv_used_8k:
+        ld hl, 0
+        push hl
+        ld a, (bdos_drive)
+        call drv_mounted
+        jr nc, au_done
+        ld hl, 0
+        call dir_sdi
+        jr nc, au_done
+au_ent:
+        ld hl, (dir_ptr)
+        ld a, (hl)
+        or a
+        jr z, au_done
+        cp 0xE5
+        jr z, au_next
+        call attr_skip
+        jr c, au_next
+        call au_one
+        pop hl
+        add hl, de
+        ld a, h
+        cp 4                    ; 1024 is 0x0400
+        jr c, au_push
+        ld hl, 1024
+        push hl
+        jr au_done
+au_push:
+        push hl
+au_next:
+        call dir_next
+        jr c, au_ent
+au_done:
+        pop de
+        ret
+
+; au_one. DE = ceil(size / 8192) for the entry at dir_ptr. The FAT
+; size is four bytes at offset 28. Remainder is byte 0 plus the low
+; five bits of byte 1; the block count is size >> 13 with round up.
+; Call. dir_ptr set. Return. DE holds the blocks. Clobber. AF, BC, DE, HL.
+au_one:
+        ld hl, (dir_ptr)
+        ld de, 28
+        add hl, de
+        ld a, (hl)              ; size byte 0
+        ld c, a
+        inc hl
+        ld a, (hl)              ; size byte 1
+        and 0x1F                ; low 13 bits of the size
+        or c
+        ld c, a                 ; nonzero: round up
+        ld a, (hl)              ; size byte 1
+        rrca
+        rrca
+        rrca
+        rrca
+        rrca                    ; byte 1 >> 5
+        and 0x07
+        ld e, a
+        inc hl
+        ld a, (hl)              ; size byte 2
+        ld d, a
+        and 0x07
+        rlca
+        rlca
+        rlca                    ; (byte 2 & 7) << 3
+        or e
+        ld e, a
+        ld a, d
+        rrca
+        rrca
+        rrca
+        rrca
+        rrca                    ; byte 2 >> 5
+        and 0x07
+        ld d, a
+        inc hl
+        ld a, (hl)              ; size byte 3
+        and 0x1F
+        rlca
+        rlca
+        rlca                    ; byte 3 << 3
+        or d
+        ld d, a
+        ld a, c
+        or a
+        jr z, au_round
+        inc de
+au_round:
+        ld a, d
+        cp 4
+        ret c
+        ld de, 1024
         ret
 
 ; dpb_rom. Function 31. Build the fixed 8 MB DPB in the 128-byte shell

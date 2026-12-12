@@ -1,0 +1,1 @@
+phase=0 cycles=114853405 flood=0 del0=41 dma_on=true runs=1026 bytes=257918 ovrn0=0 prt=256 reads=0 writes=0 wait=0 inj=false pc=AD5A bbr=F0

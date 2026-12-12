@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 880" font-family="ui-sans-serif, sans-serif">
+  <rect width="980" height="880" fill="#f6f4ef"/>
+  <text x="24" y="32" font-size="18" font-weight="700" fill="#1b242c">ROM source and copy stage</text>
+  <text x="24" y="52" font-size="12" fill="#3d4a54">Cold boot runs from flash until planload jumps to proof_main. The seated CRC is in docs/bench/board-test.md.</text>
+
+  <g font-size="12" fill="#1b242c">
+    <rect x="24" y="72" width="300" height="64" fill="#efe4cf" stroke="#1b242c"/>
+    <text x="36" y="94">1. Reset fetches flash 0x0000</text>
+    <text x="36" y="112">jp boot_main at 0x0085</text>
+    <text x="36" y="128">Runs in place. Interrupts off.</text>
+
+    <rect x="340" y="72" width="300" height="64" fill="#efe4cf" stroke="#1b242c"/>
+    <text x="352" y="94">2. check_flash at 0x012A</text>
+    <text x="352" y="112">Call from flash 0x00AB</text>
+    <text x="352" y="128">Valid header jumps from 0x00B1</text>
+
+    <rect x="656" y="72" width="300" height="64" fill="#e7d3a8" stroke="#1b242c"/>
+    <text x="668" y="94">3. planload at flash 0x1000</text>
+    <text x="668" y="112">jp plan_start at 0x100C</text>
+    <text x="668" y="128">Still flash. No stack.</text>
+  </g>
+
+  <g font-size="12" fill="#1b242c">
+    <rect x="24" y="160" width="460" height="72" fill="#f0c9bc" stroke="#1b242c"/>
+    <text x="36" y="182">4. Kernel DMA. plan_kern waits at 0x1048</text>
+    <text x="36" y="200">Flash 0x0F000 to physical 0xFF000</text>
+    <text x="36" y="218">Length 0x1000. Common RAM is then live.</text>
+
+    <rect x="500" y="160" width="456" height="72" fill="#d7e6d1" stroke="#1b242c"/>
+    <text x="512" y="182">5. Shell DMA. plan_shell waits at 0x1077</text>
+    <text x="512" y="200">Flash 0x10000 to physical 0xF0000</text>
+    <text x="512" y="218">Length 0xF000. Bank 0xF0 holds the product image.</text>
+  </g>
+
+  <g font-size="12" fill="#1b242c">
+    <rect x="24" y="256" width="460" height="72" fill="#f0c9bc" stroke="#1b242c"/>
+    <text x="36" y="278">6. Jump at flash 0x1089</text>
+    <text x="36" y="296">I is 0xFF. IL is 0xE0. Mode 2.</text>
+    <text x="36" y="314">Enters proof_main. Address in system.map.</text>
+
+    <rect x="500" y="256" width="456" height="72" fill="#f7e7c2" stroke="#1b242c"/>
+    <text x="512" y="278">7. install_bank runs while BBR is 0</text>
+    <text x="512" y="296">Copies flash 0x00000 for 0xF000 bytes</text>
+    <text x="512" y="314">into bank 0xF0. This write is final.</text>
+  </g>
+
+  <text x="24" y="360" font-size="13" font-weight="700" fill="#1b242c">Where a function address comes from</text>
+  <g font-size="12" fill="#1b242c">
+    <rect x="24" y="372" width="932" height="28" fill="#e4e0d6" stroke="#1b242c"/>
+    <text x="36" y="390">Final address</text>
+    <text x="250" y="390">Flash source</text>
+    <text x="520" y="390">Stage</text>
+
+    <rect x="24" y="400" width="932" height="36" fill="#f0c9bc" stroke="#1b242c"/>
+    <text x="36" y="422">Common 0xF000 to 0xFFFF</text>
+    <text x="250" y="422">Same offset, 0x0F000 up</text>
+    <text x="520" y="422">Stage 4 only</text>
+
+    <rect x="24" y="436" width="932" height="36" fill="#d7e6d1" stroke="#1b242c"/>
+    <text x="36" y="458">Shell 0x2000 to 0xEFFF</text>
+    <text x="250" y="458">Same offset, also at 0x10000 plus address</text>
+    <text x="520" y="458">Stage 5, then stage 7 remains</text>
+
+    <rect x="24" y="472" width="932" height="36" fill="#efe4cf" stroke="#1b242c"/>
+    <text x="36" y="494">Shell 0x0000 to 0x1FFF</text>
+    <text x="250" y="494">Boot ROM, then planload</text>
+    <text x="520" y="494">Stage 7 replaces the linked bytes</text>
+
+    <rect x="24" y="508" width="932" height="36" fill="#f7e7c2" stroke="#1b242c"/>
+    <text x="36" y="530">Lists at 0x0200</text>
+    <text x="250" y="530">Not left as a ROM image</text>
+    <text x="520" y="530">Rebuilt after stage 7</text>
+
+    <rect x="24" y="544" width="932" height="36" fill="#d5e3f5" stroke="#1b242c"/>
+    <text x="36" y="566">Client 0xE000 to 0xEFFF</text>
+    <text x="250" y="566">Flash 0x0E000, length 0x1000</text>
+    <text x="520" y="566">client_load on cpm, not at boot</text>
+  </g>
+
+  <text x="24" y="612" font-size="13" font-weight="700" fill="#1b242c">First calls after the kernel is in RAM</text>
+  <g font-size="12" fill="#1b242c">
+    <rect x="24" y="624" width="180" height="52" fill="#f0c9bc" stroke="#1b242c"/>
+    <text x="36" y="644">proof_main</text>
+    <text x="36" y="662">Common RAM. See system.map.</text>
+    <rect x="220" y="624" width="180" height="52" fill="#f7e7c2" stroke="#1b242c"/>
+    <text x="232" y="644">install_bank</text>
+    <text x="232" y="662">Flash, BBR is 0</text>
+    <rect x="416" y="624" width="180" height="52" fill="#f0c9bc" stroke="#1b242c"/>
+    <text x="428" y="644">ASCI init. NMI is not handled.</text>
+    <text x="428" y="662">Common RAM</text>
+    <rect x="612" y="624" width="160" height="52" fill="#f0c9bc" stroke="#1b242c"/>
+    <text x="624" y="644">list_init</text>
+    <text x="624" y="662">Common RAM</text>
+    <rect x="788" y="624" width="168" height="52" fill="#d7e6d1" stroke="#1b242c"/>
+    <text x="800" y="644">shell_bind</text>
+    <text x="800" y="662">Shell bank</text>
+    <line x1="204" y1="650" x2="220" y2="650" stroke="#1b242c"/>
+    <line x1="400" y1="650" x2="416" y2="650" stroke="#1b242c"/>
+    <line x1="596" y1="650" x2="612" y2="650" stroke="#1b242c"/>
+    <line x1="772" y1="650" x2="788" y2="650" stroke="#1b242c"/>
+  </g>
+
+  <g font-size="12" fill="#1b242c">
+    <rect x="24" y="700" width="300" height="52" fill="#d7e6d1" stroke="#1b242c"/>
+    <text x="36" y="720">nu_decision</text>
+    <text x="36" y="738">Shell bank 0xF0. See system.map.</text>
+    <rect x="340" y="700" width="300" height="52" fill="#d7e6d1" stroke="#1b242c"/>
+    <text x="352" y="720">shell_task</text>
+    <text x="352" y="738">Shell bank 0xF0. See system.map.</text>
+    <rect x="656" y="700" width="300" height="52" fill="#d5e3f5" stroke="#1b242c"/>
+    <text x="668" y="720">Later, cpm only</text>
+    <text x="668" y="738">client_load from flash 0x0E000</text>
+  </g>
+
+  <text x="24" y="784" font-size="12" fill="#3d4a54">Socket 0x20000 is a CRC copy of the CCP. client_load does not read it.</text>
+  <text x="24" y="804" font-size="12" fill="#3d4a54">shell_main at 0x1000 is overwritten in RAM. The yash entry is shell_task.</text>
+  <text x="24" y="824" font-size="12" fill="#3d4a54">A host ticks run enters start in system-raw.bin. It does not run planload.</text>
+  <text x="24" y="848" font-size="12" fill="#3d4a54">The flash command later enters burn_enter at flash 0x0003. Cold boot does not.</text>
+</svg>

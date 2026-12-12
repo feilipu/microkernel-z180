@@ -340,7 +340,7 @@ BDOS entry shape matches CPM-IDE 3.0 (and classic BDOS): 6 serial bytes at +0 (`
 | 13–24 and 33–35 | `disk_go`. The disk thread runs the ROM. |
 | 25, 26, 32 | Stay in this bank: current drive, DMA address, user number (`src/cpm/bdos.asm`). |
 | 3 reader | The product `reader` jumps to `cpm_bios_reader_body`: a blocking, prefix-free read on the caller's port. BIOS READER and BIOS CONIN use the same body, so XMODEM `/X0` and `/X1` are raw. BIOS PUNCH writes to the console. |
-| 27 | `disk_go`; the disk thread runs `vec_used` and `alv_geo`, paints the drive's short vector in `bdos_rec`, and ships it to the caller. No client TPA is written and no 512-byte window exists. |
+| 27 | `disk_go`; the disk thread runs `alv_used_8k`, paints the fixed 128-byte vector in `bdos_rec`, and ships it to the caller. No client TPA is written and no 512-byte window exists. |
 | 31 | `disk_go`; the disk thread builds the current drive's DPB and ships it into `bdos_dpb`. |
 | 28 write protect, 30 attributes | `disk_go`; the ROM sets the drive R/O bit or the file attribute. |
 | 29 R/O vector | `getrov`; returns this bank's `bdos_ro`. |
@@ -415,7 +415,7 @@ A zero FCB drive byte means the current drive. `ow_id` writes that letter back i
 
 ### 6.2 On the disk thread
 
-The thread clears the FAT work area and enters the accept loop. It does not mount at boot. `disk_ensure` starts the card, calls `fat_mount`, and counts free clusters into the volume record on the first request. That count is not written to the card. A missing card leaves the volume unmounted, and the next request tries again. Letter clusters come from the shell drive row. A sector lands in `secbuf`. DMA0 copies one 128-byte record out of that buffer. The client record is `bdos_rec` in the stub; the disk thread ships it across the bank boundary once per call with a 128-byte burst, and `disk_ctx` no longer carries it. Function 27 counts the letter's 2 KB blocks, converts that count to 8 KB blocks, and returns the 128-byte vector in `bdos_rec`; function 31 returns the fixed 8 MB DPB in `bdos_dpb`. Neither writes the TPA.
+The thread clears the FAT work area and enters the accept loop. It does not mount at boot. `disk_ensure` starts the card, calls `fat_mount`, and counts free clusters into the volume record on the first request. That count is not written to the card. A missing card leaves the volume unmounted, and the next request tries again. Letter clusters come from the shell drive row. A sector lands in `secbuf`. DMA0 copies one 128-byte record out of that buffer. The client record is `bdos_rec` in the stub; the disk thread ships it across the bank boundary once per call with a 128-byte burst, and `disk_ctx` no longer carries it. Function 27 rounds each letter file to whole 8 KB blocks and returns the 128-byte vector in `bdos_rec`; function 31 returns the fixed 8 MB DPB in `bdos_dpb`. Neither writes the TPA.
 
 The loop is `FN_ACCEPT`.
 

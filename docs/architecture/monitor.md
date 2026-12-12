@@ -283,7 +283,7 @@ Function 27 returns the fixed 8 MB allocation vector in `bdos_rec`.
 The vector is always 128 bytes and is not written into the TPA.
 Function 31 returns the same fixed DPB in `bdos_dpb` for every letter:
 BSH 6, BLM 63, DSM 1023, EXM 0, DRM 512.
-All 1024 bits start free; a set bit is one allocated 8 KB block, and only the blocks that `vec_used` counts are set.
+All 1024 bits start free; a set bit is one allocated 8 KB block, and each file is rounded up to whole blocks before its bits are set.
 A zero guard follows `bdos_rec` because SURVEY 1.0 reads one byte past the vector at this DSM.
 The CP/M record buffer is `bdos_rec`, 128 bytes, inside the BDOS.
 The host sector buffer is `secbuf`, 512 bytes, in the disk server's bank or in common memory.
