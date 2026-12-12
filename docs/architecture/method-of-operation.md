@@ -50,7 +50,7 @@ The product map is `src/kernel/z180.inc`. The same table is in `docs/architectur
 
 The microkernel lives in common RAM. The shell is a task. The disk thread and idle run in the shell bank and share its page zero. A TRAP kills the task that is current. There is no recovery task when that task is the shell. `JP 0` while the shell is current reloads the shell stack and restarts the command loop. `JP 0` in the disk thread or in idle kills that task. The scheduler walk lives in the shell bank and the scheduler maps that bank before the walk; a client that writes `BBR` can map it too — clients are trusted CP/M programs (see §7).
 
-The shell bank holds the shell program and the disk server. The host sector buffer is `secbuf`, 512 bytes, at `0xA7C7` in the seated map of that bank. The CP/M record buffer is `bdos_rec`, 128 bytes, inside the client BDOS stub. DMA0 copies one 128-byte record out of `secbuf`. The ASCI rings are in common RAM at `0xFB80`–`0xFE7F`. Serve does not switch `BBR` to touch them. Boot copies the disk server into the shell bank. A client calls the disk through the common syscall. A shell file command submits one job to that same thread. There is no card hold; `FN_DLOCK` and `FN_DUNLOCK` are not defined.
+The shell bank holds the shell program and the disk server. The host sector buffer is `secbuf`, 512 bytes, in that bank. The seated map placed it at `0xA7C7`. The current link's address is the `secbuf` symbol in `build/images/product/system.map`. The CP/M record buffer is `bdos_rec`, 128 bytes, inside the client BDOS stub. A sector lands in `secbuf`. The product record DMA is one burst from the shell `bdos_rec` to the caller's `bdos_dma`. Function 27 uses the same logical address, so that burst lands in the caller's `bdos_rec`. The ASCI rings are in common RAM at `0xFB80`–`0xFE7F`. Serve does not switch `BBR` to touch them. Boot copies the disk server into the shell bank. A client calls the disk through the common syscall. A shell file command submits one job to that same thread. There is no card hold; `FN_DLOCK` and `FN_DUNLOCK` are not defined.
 
 Common RAM keeps the switch, the interrupt code, and the tick count. The ready lists and the TCBs stay at `0x0200` in the shell bank. They are not in common RAM.
 
@@ -212,9 +212,10 @@ A client bank does not hold the ready lists. A store at `0x0200` in a client is 
 
 | Logical range | Resident |
 | --- | --- |
-| `0xF000`–`0xFB7F` | The ASCI driver, interrupt entry, `serve`, `task_resume`, `proof_main`, `flash_enter`, `ccp_reload`, and `dma_rec`. `nu_decision` is in the shell bank. Common code ends at or before `0xFB80`. In the seated map `common_code_end` is `0xFB6C`, so 20 bytes remain. |
+| `0xF000`–`0xFB7F` | The ASCI driver, interrupt entry, `serve`, `task_resume`, `proof_main`, `flash_enter`, `ccp_reload`, and `dma_rec`. `nu_decision` is in the shell bank. Common code ends at or before `0xFB80`. In the current map `common_code_end` is `0xFB76`, so 10 bytes remain. |
 | `0xFB80`–`0xFBFF` | ASCI0 receive. 128 bytes. |
 | `0xFC00`–`0xFC7F` | ASCI0 transmit. 128 bytes. |
+| `0xFC80`–`0xFCFF` | Common hole. `alv_gen` is 16 bytes. `port_cache` is 8: `0xFF` is a miss, `2` is unbound, and `0` or `1` is the port. `port_turn` still moves the port, and a `PORT_TASK` change clears the cache. The transmit budgets and `led_mode_c` follow. The in-bank reader body and the allocation-cache helpers use the rest of the hole. |
 | `0xFD00`–`0xFDFF` | ASCI1 receive. 256 bytes. |
 | `0xFE00`–`0xFE7F` | ASCI1 transmit. 128 bytes. |
 | `0xFF00`–`0xFF32` | The BIOS jump table. WBOOT is `0xFF03`. |
@@ -289,11 +290,11 @@ A yield from that task does not run the disk thread.
 
 `build_frame` (`src/kernel/system.asm`) maps the thread's bank, plants the task canary, and builds a FreeRTOS Z180 register image once: PC, AF, a synthesised IFF word, then the remaining registers. It copies the 22-byte image into the TCB frame slot and writes the return PC at `frame_top - 2`, so `TCB_SP` points at that PC. The IFF word is `ld a, 0x7F` / `inc a`, which sets the overflow flag. The restore treats overflow as "interrupts were enabled". The list item is inserted at the tail of that priority's ready list.
 
-`cpm` is a placement into an existing TCB. `client_load` DMA-copies the CCP from bank 0 into the asked bank, patches the return site, and calls `plant_page0`. `cpm 0` is refused. `JP 0` at the end of a program enters `cpm_bios_wboot` at `0xFF03`. A program return, a warm boot, and BDOS function 0 enter `ccp_reload`, which copies `0xE000`–`0xE8FF` back from bank 0 in 18 128-byte DMA bursts, re-applies the return-site patch, and enters `_cpm_ccp_head` with C = (user << 4) | drive. The reloader is register-only and parks SP on `bdos_stack` at entry, so an interrupt frame cannot land in the copy. The live stub at `0xE900`–`0xEFFF` is not copied.
+`cpm` is a placement into an existing TCB. `client_load` DMA-copies the CCP from bank 0 into the asked bank. `plant_page0` plants page zero and writes `JP ccp_reload` at the return site. `cpm 0` is refused. `JP 0` at the end of a program enters `cpm_bios_wboot` at `0xFF03`. A program return, a warm boot, and BDOS function 0 enter `ccp_reload`, which copies `0xE000`–`0xE8FF` back from bank 0 in one 2304-byte DMA burst, re-applies the return-site patch, and enters `_cpm_ccp_head` with C = (user << 4) | drive. The reloader is register-only and parks SP on `bdos_stack` at entry, so an interrupt frame cannot land in the copy. The live stub at `0xE900`–`0xEFFF` is not copied. The allocation cache sits past `0xE8FF`, so a program exit does not clear it.
 
 ### 3.2 Run
 
-`nu_decision` wakes any console whose ring has a byte, checks the kernel canary, then walks ready lists from `READY_TOP` downward (`src/kernel/nucleus.asm:1437–1482`). The first list with a non-zero count is taken. `select_next` returns that list's next owner. A TCB whose state is blocked at that point stops in `fail_spin`. A blocked thread is removed from its list when it blocks, so a healthy list contains ready threads only.
+`nu_decision` wakes any console whose ring has a byte, checks the kernel canary, then walks ready lists from `READY_TOP` downward (`src/kernel/nucleus.asm`). The first list with a non-zero count is taken. `select_next` returns that list's next owner. A TCB whose state is blocked at that point stops in `fail_spin`. A blocked thread is removed from its list when it blocks, so a healthy list contains ready threads only. On the product image `nu_decision` is `dec_head`. It still wakes consoles and transmit waiters. It resumes the current task without the walk when those wakes changed no ready count and that task is the only ready task on the highest non-empty band. Two ready clients still walk. The orange lamp runs every tick in the slow and fast modes, and every 32 ticks in hold and bank mode.
 
 `task_resume` loads SP and BBR from the TCB and forces `I` to `0xFF`.
 It writes `BBR`, switches to that stack, and pops the image.
@@ -335,13 +336,14 @@ BDOS entry shape matches CPM-IDE 3.0 (and classic BDOS): 6 serial bytes at +0 (`
 | BDOS function | Where it runs |
 | --- | --- |
 | 0 warm boot | `cpm_bios_wboot` at `0xFF03`. A TRAP kills the task. Otherwise `ccp_reload` copies the CCP back from bank 0 and restarts it. |
-| 1, 2, 11 console | `const`, `conin`, `conout` call `syscall` with `FN_CONST`, `FN_CONIN`, `FN_CONOUT`. |
+| 1, 2, 11 console | Product function 2 is `cpm_bios_conout_body` in common. The port lookup hits `port_cache`, and the byte still enters `FN_CONOUT`. Product function 11 is `fn11`: the status check stays in this bank, and an empty console yields once, then returns 0. Function 1 waits in `cpm_bios_conin_body`. The proof image calls `FN_CONST`, `FN_CONIN`, and `FN_CONOUT`. |
 | 10 line editor | `go_line` calls the CPM-IDE `ed_line` in this bank (`src/cpm/bdos.asm:88–109`). |
-| 13–24 and 33–35 | `disk_go`. The disk thread runs the ROM. |
+| 13–23 and 33–35 | `disk_go`. The disk thread runs the ROM. Function 13 still pulls and pushes the whole context. |
 | 25, 26, 32 | Stay in this bank: current drive, DMA address, user number (`src/cpm/bdos.asm`). |
 | 3 reader | The product `reader` jumps to `cpm_bios_reader_body`: a blocking, prefix-free read on the caller's port. BIOS READER and BIOS CONIN use the same body, so XMODEM `/X0` and `/X1` are raw. BIOS PUNCH writes to the console. |
-| 27 | `disk_go`; the disk thread runs `alv_used_8k`, paints the fixed 128-byte vector in `bdos_rec`, and ships it to the caller. No client TPA is written and no 512-byte window exists. |
-| 31 | `disk_go`; the disk thread builds the current drive's DPB and ships it into `bdos_dpb`. |
+| 24 login vector | `fn24` in this bank. It returns `bdos_login`. No disk call. |
+| 27 | A hit in `alv_try` returns `bdos_rec` with no disk call. A miss peeks the function byte and the drive byte by DMA, builds the vector in the shell `bdos_rec`, and ships that vector to the caller's `bdos_rec`. The status word is `bdos_rec`. No client TPA is written and no 512-byte window exists. |
+| 31 | `fn31` in this bank. It returns the fixed `bdos_dpb` already in the stub. No disk call. |
 | 28 write protect, 30 attributes | `disk_go`; the ROM sets the drive R/O bit or the file attribute. |
 | 29 R/O vector | `getrov`; returns this bank's `bdos_ro`. |
 | 36 set random record, 40 zero-fill write | `disk_go`; the ROM computes the random field and writes with zero fill. |
@@ -368,7 +370,7 @@ A result returns through `return_a`, which stores the byte in the TCB and resume
 
 Console output calls `asm_asci0_putc` or `asm_asci1_putc`. Console input calls `asm_asci0_getc` or `asm_asci1_getc`. Those bodies are the z88dk SCZ180 driver, generated into `asci.inc` by `tools/adapt/drives_consoles.py`. The nucleus calls them and does not reimplement the ring.
 
-Transmit is interrupt-driven in normal operation on both channels under the same top/bottom-half discipline as receive: `sys_conout` queues via `putc` (which arms `TIE` when queuing), the `serve` top half drains one byte per `TIE`+`TDRE`, and `wake_tx` in `nu_decision` sends the pending byte and readies that writer when the ring has space. When the ring is full, or a writer is already waiting, the caller blocks on that port's chain and keeps the byte in `TCB_RES`. There is no polling spin. Boot stays polled (sector 0, the loader, install, and the host-port `putc` use direct `TDR` writes with no `TIE` and no ISR) because the rings, TCBs, vectors, and `in_kernel` are not up yet. Enabling `TIE` before those exist reads an uninitialised `TxCount` and writes `TDR` while `TDRE` is clear. Handover is after `proof_main` sets `in_kernel`, kernel SP, rings, `IL`/`IM2`, and PRT: tasks use `sys_conout`, which arms `TIE` only when queuing, and the ISR owns the drain. Tick/char budgets stay consistent: `CHAR_T` 3520 T-states per byte, `TICK_T` 144000 per 256 Hz tick.
+Transmit is interrupt-driven in normal operation on both channels under the same top/bottom-half discipline as receive: `sys_conout` queues via `putc` (which arms `TIE` when queuing), the `serve` top half drains while `TDRE` is set, and `wake_tx` in `nu_decision` sends the pending byte and readies that writer when the ring has space. On the product image that drain stops after eight bytes and leaves `TIE` set when the ring still holds a byte. This UART clears `TDRE` for one character time after a write, so a recheck that does not spin often sends one byte. The proof image still drains one byte. When the ring is full, or a writer is already waiting, the caller blocks on that port's chain and keeps the byte in `TCB_RES`. There is no polling spin. Boot stays polled (sector 0, the loader, install, and the host-port `putc` use direct `TDR` writes with no `TIE` and no ISR) because the rings, TCBs, vectors, and `in_kernel` are not up yet. Enabling `TIE` before those exist reads an uninitialised `TxCount` and writes `TDR` while `TDRE` is clear. Handover is after `proof_main` sets `in_kernel`, kernel SP, rings, `IL`/`IM2`, and PRT: tasks use `sys_conout`, which arms `TIE` only when queuing, and the ISR owns the drain. Tick/char budgets stay consistent: `CHAR_T` 3520 T-states per byte, `TICK_T` 144000 per 256 Hz tick.
 
 ## 5. Interrupt path
 
@@ -386,9 +388,9 @@ After `in_kernel` is set (`src/kernel/nucleus.asm` `tick_flag`):
 `serve` (`src/kernel/nucleus.asm:244–270`) is the top half:
 
 - ASCI0 calls `asm_asci0_interrupt`. ASCI1 calls `asm_asci1_interrupt`. The generated driver stores the byte and sets `asci0_rx_wake` or `asci1_rx_wake`, then `ret`. The driver's own `ei` / `ret` pair is not what returns from the interrupt. The nucleus returns.
-- PRT reads `TCR` and `TMDR0L` once. The product tick then maps the shell bank, drives the orange lamp from `led_mode`, and restores `BBR`. The rings stay in common RAM. That map is only for the lamp.
+- PRT reads `TCR` and `TMDR0L` once, then calls `rx_keep`. The product tick drives the orange lamp from `led_mode` on every tick when the mode is slow or fast, and when `(tick_count) & 31` is zero in hold or bank mode. That tick maps the shell bank, calls `led_apply`, and restores `BBR`. A skipped lamp tick leaves `BBR` unchanged in `serve`. The rings stay in common RAM.
 
-Kernel-mode entry runs when `in_kernel` is already set (`src/kernel/nucleus.asm`). The image is placed below the interrupted SP, so it never covers the outer return PC. This path does not write a TCB and does not leave `BBR` changed. The product PRT serve maps the shell for the lamp and restores the saved value before it returns. It increments `nest_depth`, calls `serve`, decrements the depth, pops the image, and `reti`. Depth at or above `NEST_LIMIT` stops in `fail_nest`. `NEST_LIMIT` is 5. Five frames fit in the 128 byte stack. The ASCI top half does not touch a TCB.
+Kernel-mode entry runs when `in_kernel` is already set (`src/kernel/nucleus.asm`). The image is placed below the interrupted SP, so it never covers the outer return PC. This path does not write a TCB and does not leave `BBR` changed. The product PRT serve maps the shell for the lamp on the ticks that drive it, and restores the saved value before it returns. It increments `nest_depth`, calls `serve`, decrements the depth, pops the image, and `reti`. Depth at or above `NEST_LIMIT` stops in `fail_nest`. `NEST_LIMIT` is 5. Five frames fit in the 128 byte stack. The ASCI top half does not touch a TCB.
 
 A kernel enable runs only after the kernel stack is the live stack and `in_kernel` is already 1. Task resume clears `in_kernel` before its `ei`. The epilogue is `ei` / `ret` or `ei` / `reti`. `docs/architecture/ei-landing.md` is the map of which regions are critical and why each enable has the shape it has.
 
@@ -404,28 +406,29 @@ A zero FCB drive byte means the current drive. `ow_id` writes that letter back i
 
 `disk_go` in `src/cpm/bdos.asm` runs in the caller's bank. Interrupts stay enabled while it stages the request:
 
-- Functions 13, 14, and 24 pass E and do not copy an FCB.
+- Functions 13 and 14 pass E and do not copy an FCB. The proof image's function 24 does the same. The product answers function 24 in the stub.
 - Function 18 does not stage DE.
-- Functions 21 and 34 copy the 128-byte DMA record in before the call.
-- Product functions 27 and 31 copy no FCB. Function 27 returns the fixed 128-byte allocation vector in `bdos_rec`; function 31 returns the fixed 8 MB DPB in `bdos_dpb`.
+- The proof image copies the 128-byte DMA record in before functions 21 and 34. The product disk thread DMAs that record from the caller's `bdos_dma` into the shell `bdos_rec`.
+- Product function 24 returns `bdos_login` in this bank. Product function 31 returns the fixed `bdos_dpb` in this bank. Neither enters the disk thread.
+- Product function 27 copies no FCB. A cache hit returns `bdos_rec` in this bank. A miss enters the disk thread, which peeks two bytes and does not pull the context.
 - Other staged calls copy 36 bytes of FCB into `bdos_fcb` inside `disk_ctx`.
 - Then `syscall` with `FN_DISK`.
 
-`sys_disk` queues the caller's TCB. `disk_waiter` is the one request in service. Up to `Q_SLOTS` (2) further callers wait in `q_waiters`. A further caller resumes with `A = 0xFF`, yields, and tries the call again. If the disk thread is blocked in `FN_ACCEPT`, the oldest queued TCB becomes `disk_waiter` and the thread is woken with `A = 1`. If the disk thread is already running, the new caller stays queued. The user is marked blocked either way.
+`sys_disk` queues the caller's TCB. `disk_waiter` is the one request in service. Up to `Q_SLOTS` (2) further callers wait in `q_waiters`. A further caller resumes with `A = 0xFF`, yields, and tries the call again. If the disk thread is blocked in `FN_ACCEPT`, the oldest queued TCB becomes `disk_waiter` and the thread is woken with `A = 1`. On the product image that wake resumes the disk thread directly when the shell band is empty. A ready shell still walks. When the disk thread blocks again, one ready client resumes the same way. Two ready clients still walk. If the disk thread is already running, the new caller stays queued. The user is marked blocked either way.
 
 ### 6.2 On the disk thread
 
-The thread clears the FAT work area and enters the accept loop. It does not mount at boot. `disk_ensure` starts the card, calls `fat_mount`, and counts free clusters into the volume record on the first request. That count is not written to the card. A missing card leaves the volume unmounted, and the next request tries again. Letter clusters come from the shell drive row. A sector lands in `secbuf`. DMA0 copies one 128-byte record out of that buffer. The client record is `bdos_rec` in the stub; the disk thread ships it across the bank boundary once per call with a 128-byte burst, and `disk_ctx` no longer carries it. Function 27 rounds each letter file to whole 8 KB blocks and returns the 128-byte vector in `bdos_rec`; function 31 returns the fixed 8 MB DPB in `bdos_dpb`. Neither writes the TPA.
+The thread clears the FAT work area and enters the accept loop. It does not mount at boot. `disk_ensure` starts the card, calls `fat_mount`, and counts free clusters into the volume record on the first request. That count is not written to the card. A missing card leaves the volume unmounted, and the next request tries again. Letter clusters come from the shell drive row. `drives_install` skips the 64-byte copy when the waiter `BBR` and `drv_epoch` still match the last install. The epoch is one byte and a wrap can alias a stale row. A sector lands in `secbuf`. The product record DMA is one burst from the shell `bdos_rec` to the caller's `bdos_dma`. `disk_ctx` does not carry the record. Function 27 rounds each letter file to whole 8 KB blocks and returns the 128-byte vector in the caller's `bdos_rec`. A repeat call for the same drive hits while `alv_gen` for that drive is unchanged. Functions 16, 19, 21, 22, 23, 30, 34, and 40 bump every drive's generation, and so do the disk-thread write, mount, store, put, alloc, free, and format completions. Function 13 does not. The generation is one byte and a wrap can alias a stale hit. Function 31 does not run on this thread. Neither function writes the TPA.
 
 The loop is `FN_ACCEPT`.
 
-`disk_pulled` calls `disk_reap` before `ctx_pull`.
+`disk_pulled` calls `disk_reap` before `ctx_pull`. A product function 27 miss peeks the function byte and the drive byte, then skips both context copies. Every other product request still pulls.
 The loop also reaps at the top.
 A request that arrived while the thread was blocked is reaped before service.
 
 On a request, `ctx_pull` DMA-copies `disk_ctx` from the user bank into the shell bank at the same logical address (`src/disk/disk.asm`). `rom_go` indexes `romfns` with the function number and jumps to the CPM-IDE disk ROM. `ctx_push` copies the context back. `FN_DONE` wakes the user with result 0 from the disk thread's point of view. The user's BDOS status is the HL the ROM returned, stored in `disk_ctx` before the copy back.
 
-After `FN_DISK` returns, the stub copies an opened FCB or a read record back to the caller's addresses (`src/cpm/bdos.asm:221–298`).
+After `FN_DISK` returns, the stub copies an opened FCB back to the caller. The proof image also copies a read record from `bdos_rec` to the DMA address. On a hit, the product record is already there: the disk thread wrote it with one DMA. A miss leaves the caller buffer alone.
 
 ### 6.3 Sectors, and the card
 

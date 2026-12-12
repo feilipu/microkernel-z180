@@ -287,7 +287,7 @@ All 1024 bits start free; a set bit is one allocated 8 KB block, and each file i
 A zero guard follows `bdos_rec` because SURVEY 1.0 reads one byte past the vector at this DSM.
 The CP/M record buffer is `bdos_rec`, 128 bytes, inside the BDOS.
 The host sector buffer is `secbuf`, 512 bytes, in the disk server's bank or in common memory.
-A client read or write is a host disk call. DMA0 copies one 128-byte record out of `secbuf`.
+A client read or write is a host disk call. The sector lands in `secbuf`. DMA0 then copies one 128-byte record from the shell `bdos_rec` to the caller's `bdos_dma`. Function 27 lands in the caller's `bdos_rec`.
 The BDOS returns the DPB address in HL; B returns the same high byte as H.
 DMAP shows the same file count in each user column.
 
@@ -299,7 +299,7 @@ On this image `ccp_warm` starts that client and returns to the prompt.
 `plant_page0` writes `JP` at `0x0000` to `0xFF03` and `JP` at `0x0005` to `0xE906`.
 A return from the program, BDOS function 0, and BIOS WBOOT copy the CCP back from bank 0, then enter it. A TRAP kills the client.
 `exit` returns to the shell prompt.
-The built image copies the CCP back from bank 0 through `ccp_reload` on a program return, function 0, and warm boot, then enters it. The code list is `docs/handoff/cpm-tpa.md`.
+The built image copies the CCP back from bank 0 through `ccp_reload` on a program return, function 0, and warm boot, in one 2304-byte DMA, then enters it. The code list is `docs/handoff/cpm-tpa.md`.
 
 The shell steps the port with `Ctrl-[` (`0x1B`) and `Ctrl-]` (`0x1D`).
 The shell is in that ring. The shell may hold neither port.
@@ -514,7 +514,7 @@ When an offset-0 file matches sector 0 and has no bytes left, it prints `flash: 
 The staging bank is bank 7 (`BBR` `0x80`). When bank 7 is running or locked, the command prints `flash: bank 7 holds a client; rmb 7 first` and stages nothing.
 A failed program prints `flash: timeout ` or `flash: verify ` and the failing address from `fl_keep`, then halts with the message on the screen. It does not reset into a partly erased image; reset the board or restore the chip with the socket programmer.
 
-`flash` compares the file with the chip in sectors of 4096 bytes.
+`flash` compares the file with the chip in sectors of 4096 bytes. Two staged bytes share one SRAM map and one flash map. An odd index, a last byte, or a 4 KB edge stays one byte.
 The command adds nothing for a sector that matches.
 The count adds the bytes compared in a sector that differs.
 A full sector adds 4096.
