@@ -63,6 +63,7 @@ OURS = (
     "data_asci0_tx",
     "data_asci1_rx",
     "data_asci1_tx",
+    "data_perf",
     "code_common",
     "data_canary",
     "code_vectors",
@@ -265,6 +266,12 @@ def check_layout(sections, ceiling, ccp, common_head, ring_base, bank_origin):
         info = sections.get(name)
         if info is None or info["head"] != addr:
             raise SystemExit(f"{name} is {info}")
+    perf = sections.get("data_perf")
+    if perf is not None and perf["size"] != 0:
+        if perf["head"] != 0xFC80 or perf["tail"] > 0xFD00:
+            raise SystemExit(
+                f"data_perf is {perf['head']:#x}..{perf['tail']:#x}"
+            )
     common = sections.get("code_common")
     if common is None or common["head"] != common_head or common["tail"] > 0xFF5D:
         raise SystemExit(f"code_common is {common}")
@@ -362,6 +369,8 @@ def main():
         ("data_canary", 0xFF5D),
         ("code_vectors", 0xFFE0),
     ]
+    if second.get("data_perf", {}).get("size"):
+        ats.append(("data_perf", 0xFC80))
     tails = [("code_vectors", 0x10000), ("bss_bank0", 0x400)]
     if ccp is not None:
         ats.append(("code_bdos", ccp))

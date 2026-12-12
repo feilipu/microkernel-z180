@@ -235,6 +235,40 @@ shell_main:
         defc _cpm_ccp_tbase  = 0x100
         ENDIF
 
+        IF PRODUCT
+; dma_rec. Burst copy kept for the product gate. The disk thread ships
+; records with dma_span_burst. A client bank does not call this.
+dma_rec:
+        di
+        in0 a, (BBR)
+        rrca
+        rrca
+        rrca
+        rrca
+        and 0x0F
+        out0 (SAR0B), a
+        out0 (DAR0B), a
+        ld a, h
+        out0 (SAR0H), a
+        ld a, l
+        out0 (SAR0L), a
+        ld a, d
+        out0 (DAR0H), a
+        ld a, e
+        out0 (DAR0L), a
+        xor a
+        out0 (BCR0H), a
+        ld a, 128
+        out0 (BCR0L), a
+        ld a, DMODE_MMOD
+        out0 (DMODE), a
+        ld a, DSTAT_DE0
+        out0 (DSTAT), a
+        ei
+        ret
+dma_rec_end:
+        ENDIF
+
 ; bank_code_end. End of the bank-window code region marker for the map.
 ; The packed library opens here, before the CCP section, so code_lib
 ; stays on the bank tail. The CCP is a separate section at 0xE000.
@@ -281,6 +315,94 @@ asci0RxBuffer:  defs 0x100, 0
         ENDIF
 
 asci0TxBuffer:  defs 0x080, 0
+
+        IF PRODUCT
+; Hole between the ASCI0 transmit ring and the ASCI1 receive ring.
+; Every bank sees these bytes. port_cache is one byte per BBR from
+; 0x80 through 0xF0: 0xFF is a miss, 0 or 1 is the port, 2 is unbound.
+; The base is 0xFC80 so an index added to the low byte does not carry.
+        SECTION data_perf
+        ORG 0xFC80
+alv_gen:        defs 16, 0
+port_cache:     defs 8, 0xFF
+tx0_left:       defb 0
+tx1_left:       defb 0
+led_mode_c:     defb 0
+; The bytes above fill 0xFC80-0xFC9A. The routines below sit in the
+; rest of the hole, through 0xFCFF, so code_common can end at 0xFB80.
+; cpm_bios_reader_body. BIOS READER, BDOS 3, and BIOS CONIN. A blocking
+; read with the console prefix bypassed. con_rdr marks the port while
+; the read waits; port_turn delivers every byte unchanged and clears it.
+; A task with no port returns 0: the BIOS caller retries and stays
+; ready. The flag is also cleared on create, exit, clear, and a port
+; move. XMODEM /X0 reads binary on BIOS CONIN, so that entry takes this
+; body. BDOS 1 and BDOS 6 keep cpm_bios_conin_body and stay cooked, so
+; the CCP still sees the Ctrl-\ prefix.
+; Call. Any reader. Return. A holds the byte. Clobber. AF, BC, DE, HL.
+cpm_bios_reader_body:
+        call cpm_bios_port
+        ld a, b
+        inc a
+        jp z, cpm_bios_none
+        ld hl, con_rdr
+        ld e, b
+        ld d, 0
+        add hl, de
+        ld (hl), 1
+        ld c, FN_CONIN
+        jp syscall
+
+; cpm_bios_err. Unimplemented BIOS entry. Disk I/O stays on BDOS.
+; Call. Any other BIOS slot. Return. A holds 1. Clobber. AF.
+cpm_bios_err:
+        ld a, 1
+        ret
+
+; alv_try. Function 27 cache. The client bank is mapped. Z and HL =
+; bdos_rec on a hit. NZ on a miss. Clobber. AF, HL.
+alv_try:
+        ld a, (bdos_drive)
+        ld hl, alv_cache_drv
+        cp (hl)
+        ret nz
+        and 0x0F
+        ld hl, alv_gen
+        add a, l
+        jr c, alv_bad
+        ld l, a
+        ld a, (hl)
+        ld hl, alv_cache_gen
+        cp (hl)
+        ret nz
+        ld hl, bdos_rec
+        xor a
+        ret
+alv_bad:
+        or 1
+        ret
+
+; alv_note. Remember a successful function 27. A failure leaves the
+; cache alone. Call. Client bank mapped, status set. Clobber. AF, DE, HL.
+alv_note:
+        ld a, (fn_save)
+        cp 27
+        ret nz
+        ld hl, (status)
+        ld de, bdos_rec
+        or a
+        sbc hl, de
+        ret nz
+        ld a, (bdos_drive)
+        ld (alv_cache_drv), a
+        and 0x0F
+        ld hl, alv_gen
+        add a, l
+        ret c
+        ld l, a
+        ld a, (hl)
+        ld (alv_cache_gen), a
+        ret
+        ENDIF
 
         IF PRODUCT
         SECTION data_asci1_rx
@@ -557,6 +679,14 @@ plant_fcb:
         djnz plant_fcb
         xor a
         ld (0x0080), a
+        IF PRODUCT
+; The bank-0 CCP returns through JP CMMND1. Plant JP ccp_reload at the
+; same three bytes client_load used to DMA. The client bank is mapped.
+        ld a, 0xC3
+        ld (_cpm_ccp_head + 0x75A), a
+        ld hl, ccp_reload
+        ld (_cpm_ccp_head + 0x75A + 1), hl
+        ENDIF
         pop af
         out0 (BBR), a
         ret
@@ -912,17 +1042,26 @@ cpm_trap_kill:
         ld c, FN_KILL
         jp syscall
 
-; cpm_bios_const_body. BIOS CONST. No port returns 00. A port asks
-; FN_CONST. An empty ring yields and then returns 00. A waiting byte
-; returns FF. Call. BIOS CONST. Return. A holds the status.
-; Clobber. AF, BC, HL.
+; cpm_bios_const_body. BIOS CONST. No port returns 00. A port reads
+; the receive count in this bank. Empty is 00 and does not yield.
+; A waiting byte returns FF. BDOS function 11 yields once itself.
+; Call. BIOS CONST. Return. A holds the status. Clobber. AF, BC, HL.
 cpm_bios_const_body:
         call cpm_bios_port
         ld a, b
         inc a
         jr z, cpm_bios_none
-        ld c, FN_CONST
-        jp syscall
+        dec a
+        jr z, cbc0
+        ld a, (asci1RxCount)
+        jr cbcn
+cbc0:
+        ld a, (asci0RxCount)
+cbcn:
+        or a
+        ret z
+        ld a, 0xFF
+        ret
 
 cpm_bios_none:
         xor a
@@ -946,28 +1085,6 @@ cpm_io_loop:
         call cpm_io_call
         jr nz, cpm_io_loop
         ret
-
-; cpm_bios_reader_body. BIOS READER, BDOS 3, and BIOS CONIN. A blocking
-; read with the console prefix bypassed. con_rdr marks the port while
-; the read waits; port_turn delivers every byte unchanged and clears it.
-; A task with no port returns 0: the BIOS caller retries and stays
-; ready. The flag is also cleared on create, exit, clear, and a port
-; move. XMODEM /X0 reads binary on BIOS CONIN, so that entry takes this
-; body. BDOS 1 and BDOS 6 keep cpm_bios_conin_body and stay cooked, so
-; the CCP still sees the Ctrl-\ prefix.
-; Call. Any reader. Return. A holds the byte. Clobber. AF, BC, DE, HL.
-cpm_bios_reader_body:
-        call cpm_bios_port
-        ld a, b
-        inc a
-        jr z, cpm_bios_none
-        ld hl, con_rdr
-        ld e, b
-        ld d, 0
-        add hl, de
-        ld (hl), 1
-        ld c, FN_CONIN
-        jp syscall
 
 ; cpm_bios_conout_body. BIOS CONOUT. The character arrives in C.
 ; A port queues the byte. No port stores it and returns, so the
@@ -1019,48 +1136,48 @@ cpm_io_call:
         ld a, l
         ret
 
-; cpm_bios_port. Port bound to the current task. PORT_TASK0 and
-; PORT_TASK1 are adjacent words in the shell bank. B is 0, 1, or
-; 0xFF when neither word names this task. The caller's BBR is held
-; in C across that map. A stack slot would be read back from the
-; shell bank. Call. Any console call. Return. B holds the port.
-; DE is kept. Clobber. AF, C, HL.
+; cpm_bios_port. Port bound to the current task. B is 0, 1, or
+; 0xFF when neither word names this task. A hit reads port_cache.
+; A miss maps the shell and cbp_scan fills the byte. The caller's
+; BBR is held in C. DE is kept. Clobber. AF, C, HL.
 cpm_bios_port:
         push de
-; The binding words are in the shell bank. An interrupt must not
-; save that temporary BBR into the caller's TCB.
         ld a, i
         push af
         di
         in0 c, (BBR)
+        ld a, c
+        cp 0x80
+        jr c, cbp_none
+        rlca
+        rlca
+        rlca
+        rlca
+        and 0x0F
+        sub 8
+        ld hl, port_cache
+        add a, l
+        ld l, a
+        ld a, (hl)
+        cp 0xFF
+        jr z, cbp_miss
+        cp 2
+        jr z, cbp_none
+        ld b, a
+        jr cbp_out
+cbp_none:
+        ld b, 0xFF
+        jr cbp_out
+cbp_miss:
         ld a, BBR_SHELL
         out0 (BBR), a
-        ld b, 0
-        ld hl, PORT_TASK0
-
-cbp_lp:
-        ld e, (hl)
-        inc hl
-        ld d, (hl)
-        inc hl
-        push hl
-        ld hl, (pxCurrentTCB)
-        or a
-        sbc hl, de
-        pop hl
-        jr z, cbp_out
-        inc b
-        bit 0, b
-        jr nz, cbp_lp
-        ld b, 0xFF
-
+        call cbp_scan
 cbp_out:
         out0 (BBR), c
         pop af
         pop de
         jp po, cbp_iff
         ei
-
 cbp_iff:
         ret
 
@@ -1093,23 +1210,14 @@ cbpk_none:
         ret
         ENDIF
 
-; cpm_bios_err. Unimplemented BIOS entry. Disk I/O stays on BDOS.
-; Call. Any other BIOS slot. Return. A holds 1. Clobber. AF.
-cpm_bios_err:
-        ld a, 1
-        ret
-        ENDIF
-
-        IF PRODUCT
 ; ccp_reload. Reload the CCP on a program return, function 0, and warm
 ; boot. The routine is register-only: it does not CALL, RET, PUSH, or
 ; POP. It parks SP on the per-bank BDOS stack first, so a hardware
 ; interrupt frame lands in the 160-byte scratch below bdos_stack, never
-; inside the 0xE000-0xE8FF copy. Each 128-byte chunk is a DMA0 burst with the bank bytes written
-; inside the same di window, so a tick between chunks cannot leave
-; another task's bank bytes programmed. The status patch at CCP_RET is
-; re-applied after the copy; the copy fetched JP CMMND1 from bank 0.
-; C = (user << 4) | drive enters the CCP, which applies it after reset.
+; inside the 0xE000-0xE8FF copy. One DMA0 burst moves all 2304 bytes.
+; The bank bytes are written inside that di window. The status patch
+; at CCP_RET is re-applied after the copy; the copy fetched JP CMMND1
+; from bank 0. C = (user << 4) | drive enters the CCP.
 defc CCP_RET = _cpm_ccp_head + 0x75A
 
 ccp_reload:
@@ -1122,20 +1230,17 @@ ccp_reload:
         and 0x0F
         ld c, a
         ld hl, _cpm_ccp_head
-        ld b, 18
-cl_loop:
         di
         xor a
-        out0 (BCR0H), a
         out0 (SAR0B), a
-        ld a, 0x80
+        out0 (SAR0L), a
+        out0 (DAR0L), a
         out0 (BCR0L), a
         ld a, h
         out0 (SAR0H), a
         out0 (DAR0H), a
-        ld a, l
-        out0 (SAR0L), a
-        out0 (DAR0L), a
+        ld a, 0x09
+        out0 (BCR0H), a
         ld a, c
         out0 (DAR0B), a
         ld a, DMODE_MMOD
@@ -1143,9 +1248,6 @@ cl_loop:
         ld a, DSTAT_DE0
         out0 (DSTAT), a
         ei
-        ld de, 128
-        add hl, de
-        djnz cl_loop
         ld a, 0xC3
         ld (CCP_RET), a
         ld hl, ccp_reload
@@ -1163,40 +1265,6 @@ cl_loop:
         ld c, a
         jp _cpm_ccp_head
 ccp_reload_end:
-
-; dma_rec. Client-side 128-byte record copy. HL is the source and DE the
-; destination, both in the current bank and below 0xF000. The burst holds
-; the CPU for less than one character time. A is clobbered; HL, DE, and
-; BC are kept. Callers keep the ldir path for a common DMA address.
-dma_rec:
-        di
-        in0 a, (BBR)
-        rrca
-        rrca
-        rrca
-        rrca
-        and 0x0F
-        out0 (SAR0B), a
-        out0 (DAR0B), a
-        ld a, h
-        out0 (SAR0H), a
-        ld a, l
-        out0 (SAR0L), a
-        ld a, d
-        out0 (DAR0H), a
-        ld a, e
-        out0 (DAR0L), a
-        xor a
-        out0 (BCR0H), a
-        ld a, 128
-        out0 (BCR0L), a
-        ld a, DMODE_MMOD
-        out0 (DMODE), a
-        ld a, DSTAT_DE0
-        out0 (DSTAT), a
-        ei
-        ret
-dma_rec_end:
         ENDIF
 
 common_code_end:

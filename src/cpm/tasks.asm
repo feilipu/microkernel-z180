@@ -1229,6 +1229,7 @@ shell_bind:
         IF PRODUCT
         ld hl, TCB_SHELL
         ld (PORT_TASK0), hl
+        call port_cache_zap
         ENDIF
         xor a
         ld (SHELL_RAN), a
@@ -1237,6 +1238,69 @@ shell_bind:
         ld de, TCB_SHELL
         call insert_end
         ret
+
+        IF PRODUCT
+; port_cache_zap. Forget every cached port. A binding word just changed.
+; Call. Shell bank mapped. Return. Cache is miss bytes. HL, BC, AF kept.
+port_cache_zap:
+        push af
+        push bc
+        push hl
+        ld hl, port_cache
+        ld b, 8
+        ld a, 0xFF
+pcz_lp:
+        ld (hl), a
+        inc hl
+        djnz pcz_lp
+        pop hl
+        pop bc
+        pop af
+        ret
+
+; cbp_scan. Fill the cache byte for the task bank in C. The caller is
+; common and has the shell mapped. The return address is the only stack
+; use, so this routine does not push. A bank below 0x80 is unbound and
+; is not stored. Call. C holds the task BBR. Return. B is 0, 1, or 0xFF.
+; Clobber. AF, DE, HL.
+cbp_scan:
+        ld a, c
+        cp 0x80
+        jr c, cbs_low
+        ld de, (pxCurrentTCB)
+        ld hl, (PORT_TASK0)
+        or a
+        sbc hl, de
+        ld b, 0
+        jr z, cbs_put
+        ld hl, (PORT_TASK1)
+        or a
+        sbc hl, de
+        ld b, 1
+        jr z, cbs_put
+        ld b, 0xFF
+        ld a, 2
+        jr cbs_idx
+cbs_low:
+        ld b, 0xFF
+        ret
+cbs_put:
+        ld a, b
+cbs_idx:
+        ld d, a
+        ld a, c
+        rlca
+        rlca
+        rlca
+        rlca
+        and 0x0F
+        sub 8
+        ld hl, port_cache
+        add a, l
+        ld l, a
+        ld (hl), d
+        ret
+        ENDIF
 
 ; shell_svc. Shell syscall fan-out. Lives in the system bank so the
 ; common area stays inside its ceiling. Call. svc_slot holds FN_.
@@ -1526,37 +1590,11 @@ client_load:
         ld hl, CA1_ORIGIN - _cpm_ccp_head
         ld (dma_len), hl
         call dma_span
-        IF PRODUCT
-        ; The bank-0 CCP image returns through JP CMMND1. Replace that
-        ; three-byte site with JP ccp_reload now, so the first program
-        ; return reloads the CCP. The source constant lives in the shell
-        ; bank; client_load runs there and this copy stays inside the di
-        ; that client_new holds, so a tick cannot see the DMA registers.
-        push bc
-        ld a, c
-        ld (dma_dst_bbr), a
-        ld a, BBR_SHELL
-        ld (dma_src_bbr), a
-        ld hl, ccp_ret_patch
-        ld (dma_src), hl
-        ld hl, _cpm_ccp_head + 0x75A
-        ld (dma_dst), hl
-        ld hl, 3
-        ld (dma_len), hl
-        call dma_span
-        pop bc
-        ENDIF
         push de
         ld a, c
         call plant_page0
         pop de
         ret
-
-        IF PRODUCT
-ccp_ret_patch:
-        defb 0xC3
-        defw ccp_reload
-        ENDIF
 
 ; client_exit. CCP left through __Exit. CBR is common RAM, BBR is 0,
 ; and SP is the kernel stack. Map the shell bank, reap this client,
@@ -1882,6 +1920,9 @@ pch_back:
         ld a, b
         or a
         ret z
+        IF PRODUCT
+        call port_cache_zap
+        ENDIF
         push hl
         ld de, TCB_SHELL
         or a
@@ -2275,6 +2316,9 @@ bind_ok:
 
 bind_woke:
         call port_wake_new
+        IF PRODUCT
+        call port_cache_zap
+        ENDIF
         xor a
         jp return_a
 
@@ -2528,6 +2572,9 @@ pt_lamp_sh:
         call led_hold
 
 pt_move:
+        IF PRODUCT
+        call port_cache_zap
+        ENDIF
         ld a, 1
         scf
         ret
