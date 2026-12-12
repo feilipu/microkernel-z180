@@ -83,13 +83,12 @@ fl_fast:
 fl_cmd:
         ld (fl_data), a
         ld (fl_addr), hl
-        xor a
-        ld (fl_addr+2), a
-        ld (fl_addr+3), a
+        ld hl, 0
+        ld (fl_addr+2), hl
         call fl_map
         ld a, (fl_data)
         ld (hl), a
-        jp fl_unmap
+        jr fl_unmap
 
 ; AA, 55, then A as the action at 0x5555. Clobbers fl_addr.
 fl_unlock:
@@ -102,7 +101,7 @@ fl_unlock:
         call fl_cmd
         pop af
         ld hl, 0x5555
-        jp fl_cmd
+        jr fl_cmd
 
 fl_hold:
         ld hl, fl_addr
@@ -161,9 +160,9 @@ fpl_lp:
         cp c
         ld c, a
         jr nz, fpl_mis
-        ld a, (fl_match)
-        inc a
-        ld (fl_match), a
+        ld hl, fl_match
+        inc (hl)
+        ld a, (hl)
         cp 2
         jr z, fpl_ok
         jr fpl_dec
@@ -182,7 +181,7 @@ fpl_dec:
         ld a, (hl)
         sbc a, 0
         ld (hl), a
-        jp nc, fpl_lp
+        jr nc, fpl_lp
         ld a, 0xFF
         ld (fl_match), a
         ld hl, 0x5555
@@ -195,15 +194,21 @@ fpl_ok:
         scf
         ret
 
+; DI, hold the address, slow the waits, unlock with the command in A.
+fc_arm:
+        di
+        push af
+        call fl_hold
+        call fl_slow
+        pop af
+        jp fl_unlock
+
 ; Erase the 4096-byte sector at fl_addr. C on completion.
 fl_erase:
         call fl_safe
         ret nc
-        di
-        call fl_hold
-        call fl_slow
         ld a, 0x80
-        call fl_unlock
+        call fc_arm
         ld hl, 0x5555
         ld a, 0xAA
         call fl_cmd
@@ -223,11 +228,8 @@ fl_prog:
         ret nc
         ld a, (fl_data)
         ld (fl_byte), a
-        di
-        call fl_hold
-        call fl_slow
         ld a, 0xA0
-        call fl_unlock
+        call fc_arm
         ld a, (fl_byte)
         ld (fl_data), a
         call fl_back
@@ -261,11 +263,9 @@ fl_id:
         call fl_slow
         ld a, 0x90
         call fl_unlock
-        xor a
-        ld (fl_addr), a
-        ld (fl_addr+1), a
-        ld (fl_addr+2), a
-        ld (fl_addr+3), a
+        ld hl, 0
+        ld (fl_addr), hl
+        ld (fl_addr+2), hl
         call fl_map
         ld a, (hl)
         ld (fl_idm), a
@@ -331,24 +331,53 @@ fc_sec:
         ld h, a
         ld l, a
         ld (fl_span), hl
+; Two staged bytes share one SRAM map and one flash map. An odd
+; index, a last byte, or a 4K edge stays one byte: an even address
+; plus one never leaves its 4K page, and each sector starts aligned.
+; B is the number of bytes to step. A mismatch stores 1, not the byte.
 fc_cmp:
         ld a, (fl_span+1)
         cp 0x10
         jr nc, fc_got
         call fc_zml
         jr z, fc_got
-        call fc_sram
-        ld (fl_byte), a
-        call fc_flash
-        ld a, (fl_byte)
-        ld hl, fl_data
-        cp (hl)
-        jr z, fc_eq
+        call fc_page
+        ld a, (bc)
+        ld e, a
+        ld a, c
+        rrca
+        jr c, fc_one
+        ld a, (fl_mleft)
+        dec a
+        jr z, fc_one
+        inc bc
+        ld a, (bc)
+        ld d, a
+        ld b, 2
+        jr fc_map
+fc_one:
+        ld b, 1
+fc_map:
+        call fl_map
+        ld a, (hl)
+        cp e
+        jr nz, fc_set
+        ld a, b
+        dec a
+        jr z, fc_ud
+        inc hl
+        ld a, (hl)
+        cp d
+        jr z, fc_ud
+fc_set:
         ld a, 1
         ld (fl_diff), a
-fc_eq:
+fc_ud:
+        call fl_unmap
+fc_st:
         call fc_step
-        jp fc_cmp
+        djnz fc_st
+        jr fc_cmp
 
 fc_got:
         ld a, (fl_diff)
@@ -362,7 +391,7 @@ fc_got:
         ld bc, 4
         ldir
         call fl_erase
-        jp nc, fc_bad
+        jr nc, fc_bad
         ld hl, (fl_span)
         ld (fl_todo), hl
 fc_pr:
@@ -377,7 +406,7 @@ fc_pr:
         jr z, fc_ff
         ld (fl_data), a
         call fl_prog
-        jp nc, fc_bad
+        jr nc, fc_bad
         jr fc_adv
 
 fc_ff:
@@ -393,7 +422,7 @@ fc_adv:
         inc hl
         ld (fl_i), hl
         call fc_decml
-        jp fc_pr
+        jr fc_pr
 
 fc_sum:
         ld hl, (fl_wrote)
@@ -472,19 +501,19 @@ fc_step:
         inc hl
         ld (fl_span), hl
 fc_decml:
+        push bc
         ld hl, fl_mleft
         ld a, (hl)
         sub 1
-        ld (hl+), a
-        ld a, (hl)
-        sbc a, 0
-        ld (hl+), a
-        ld a, (hl)
-        sbc a, 0
-        ld (hl+), a
+        ld (hl), a
+        ld b, 3
+fc_d4:
+        inc hl
         ld a, (hl)
         sbc a, 0
         ld (hl), a
+        djnz fc_d4
+        pop bc
         ret
 
 fc_inc4:
@@ -628,14 +657,14 @@ fc_nib:
         cp '9'+1
         jr c, fc_putc
         add a, 'A'-'0'-10
-        jp fc_putc
+        jr fc_putc
 
 fc_dec:
         ld a, (fl_wrote+2)
         or a
         jr z, fc_d16
         ld hl, s_fc64
-        jp fc_str
+        jr fc_str
 
 fc_d16:
         ld hl, (fl_wrote)
@@ -651,7 +680,7 @@ fc_d16:
         call fc_dig
         ld a, l
         add a, '0'
-        jp fc_putc
+        jr fc_putc
 
 fc_dig:
         ld a, '0'-1
