@@ -8,8 +8,8 @@
 
   <rect x="24" y="84" width="1132" height="150" rx="12" fill="#e7f0f8" stroke="#1f4e79" stroke-width="2"/>
   <text x="40" y="112" font-family="sans-serif" font-size="16" font-weight="700" fill="#1f4e79">1. Socket flash · src/boot/bootrom.asm · sector 0</text>
-  <text x="40" y="140" font-family="sans-serif" font-size="15" fill="#1c2833">Reset fetches this sector with BBR at 0. Copy to RAM before a BBR write.</text>
-  <text x="40" y="164" font-family="sans-serif" font-size="15" fill="#1c2833">A BBR write while the fetch is still in flash would leave the flash.</text>
+  <text x="40" y="140" font-family="sans-serif" font-size="15" fill="#1c2833">Reset enters boot_main with BBR at 0. That path does not copy this sector.</text>
+  <text x="40" y="164" font-family="sans-serif" font-size="15" fill="#1c2833">burn_enter at 0x0003 copies it to SRAM 0x80000, then writes BBR 0x80.</text>
   <text x="40" y="188" font-family="sans-serif" font-size="15" fill="#1c2833">A valid header continues at physical 0x1000. flash enters at 0x0003.</text>
   <text x="40" y="212" font-family="sans-serif" font-size="15" fill="#1c2833">That command programs from 0x1000. It does not erase sector 0.</text>
 

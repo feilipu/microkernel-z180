@@ -54,13 +54,13 @@ The card is FAT32 on the SC131 SD port. `cpm` mounts `A` through `P` from letter
 
 Function 27 returns the allocation vector. Function 31 returns the DPB. Both are fixed: the DPB is the 8 MB disk with 8 KB blocks (BSH 6, BLM 63, DSM 1023), so the vector is always 128 bytes. Function 27 starts all 1024 bits free and sets only the blocks that `vec_used` counts. Function 31 ships that same DPB for every letter, so STAT, SD, and SURVEY report one free figure. The BIOS jump table is at `0xEF00`. `WBOOT` is at `0xEF03`. The TPA runs from `0x0100` to `0xE900`.
 
-`flash` programs the shell in place. It compares 4096-byte sectors. It does not erase sector 0. `fl_reset` stays at `0x007B`.
+`flash` programs the shell in place. It compares 4096-byte sectors. It does not erase sector 0. `fl_reset` is at `0x007A`.
 
 ## Risks
 
 The lock table is eight slots. Do not add a slot without a new measurement of the tail at `0xFF4C`.
 
-Compare sector 0 with the seated image before a flash. A differing sector 0 prints `sector 0 kept` and stays in place. The command still programs the sectors above it. `fl_reset` stays at `0x007B`.
+Compare sector 0 with the seated image before a flash. A differing sector 0 prints `sector 0 kept` and stays in place. The command still programs the sectors above it. `fl_reset` is at `0x007A`.
 
 MP/M II wants about 13 KB to 16 KB of common memory. This shell has 4096 bytes. Do not start that client on this common size.
 

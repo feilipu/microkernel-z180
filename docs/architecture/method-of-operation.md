@@ -243,11 +243,11 @@ The seated boot is sector 0, then the plan payload at physical `0x1000`.
 
 ### 2.1 Sector 0
 
-`src/boot/bootrom.asm` is sector 0 of the SST39SF040. Reset fetches it with `BBR` at 0. The code copies itself into RAM before it writes `BBR`, so the next fetch does not leave the flash. A valid header continues at physical `0x1000` (`src/boot/planload.asm`). The shell `flash` command enters at `0x0003` and programs from `0x1000`. That command does not erase sector 0. The clock gate is `docs/bench/bench-inventory.md`. The seated steps are `docs/bench/board-test.md`.
+`src/boot/bootrom.asm` is sector 0 of the SST39SF040. Reset enters `boot_main` with `BBR` at 0. That path does not copy the sector. A valid header continues at physical `0x1000` (`src/boot/planload.asm`). The shell `flash` command enters `burn_enter` at `0x0003`. That path writes `BBR` 0, copies the sector to SRAM at physical `0x80000`, then writes `BBR` `0x80` and programs from chip `0x1000`. It does not erase sector 0. The clock gate is `docs/bench/bench-inventory.md`. The seated steps are `docs/bench/board-test.md`.
 
 ### 2.2 Plan payload
 
-`src/boot/planload.asm` is the payload at physical `0x1000`. The boot ROM jumps there when the header matches. Sector 0 has already copied itself into RAM. This payload does not write `BBR` to `0x80`.
+`src/boot/planload.asm` is the payload at physical `0x1000`. The boot ROM jumps there when the header matches. The payload runs from flash with `BBR` at 0. It does not write `BBR` to `0x80`.
 
 1. Disable interrupts.
 2. Write `CBAR = 0xF0`, `CBR = 0xF0`, and `BBR = 0`.

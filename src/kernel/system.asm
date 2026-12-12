@@ -492,10 +492,11 @@ install_ei:
         ; the disk, idle, and shell frames keep their guard bytes.
         xor a
         ld (frame_no_canary), a
-        ; install_bank has copied sector 0 onto this bank. KDATA is
-        ; those ROM bytes. wait_tx0 is then a waiter. wake_tx would
-        ; send that byte before the banner. Clear the block before
-        ; the transmitter starts.
+        ; install_bank copied logical 0x0000 for 0xF000 bytes from
+        ; flash bank 0 into this RAM bank. KDATA is those ROM bytes.
+        ; wait_tx0 is then a waiter. wake_tx would send that byte
+        ; before the banner. Clear the block before the transmitter
+        ; starts.
         ld hl, KDATA
         ld de, KDATA+1
         ld bc, CODE_ORIGIN - KDATA - 1
