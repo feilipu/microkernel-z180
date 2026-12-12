@@ -95,19 +95,30 @@ ENDIF
 ; Functions 0..40. 38 and 39 return the zero status fbase stored.
 functns:
         defw wboot, getcon, outcon, getrdr, punch, list, dircio, getiob
-        defw setiob, prtstr, go_line, getcsts, getver, disk_go, disk_go, disk_go
+        defw setiob, prtstr, go_line
+        IF PRODUCT
+        defw fn11
+        ELSE
+        defw getcsts
+        ENDIF
+        defw getver, disk_go, disk_go, disk_go
         defw disk_go, disk_go, disk_go, disk_go, disk_go, disk_go, disk_go, disk_go
-        defw disk_go, getcrnt, putdma
+        IF PRODUCT
+        defw fn24
+        ELSE
+        defw disk_go
+        ENDIF
+        defw getcrnt, putdma
         IF PRODUCT
         defw disk_go
         ELSE
         defw not_ready
         ENDIF
         defw disk_go, disk_go, getrov
-; The product table sends function 31 to the disk thread, which ships
-; the same fixed 8 MB DPB to every caller. The proof keeps the static block.
+; The product answers function 31 from the stub. The block matches the
+; fixed 8 MB disk. The proof keeps the older static block.
         IF PRODUCT
-        defw disk_go
+        defw fn31
         ELSE
         defw getdpb
         ENDIF
@@ -171,14 +182,39 @@ getrov:
         ld hl, (bdos_ro)
         jr set_hl
 
-; getdpb. BDOS 31, disk parameter block. The product table points
-; function 31 at disk_go, which ships the fixed 8 MB DPB from the disk
-; thread. The proof uses this static block. SD reads BSH at byte 2 and
-; shifts the free-block count left by BSH minus 3. Call. Function 31.
-; Return. status holds bdos_dpb.
+; getdpb. BDOS 31, disk parameter block. The proof table uses this
+; static block. The product table uses fn31 and the 8 MB block below.
+; SD reads BSH at byte 2 and shifts the free-block count left by BSH
+; minus 3. Call. Function 31. Return. status holds bdos_dpb.
 ; Clobber. HL.
 getdpb:
         ld hl, bdos_dpb
+        jp set_hl
+
+        IF PRODUCT
+; fn11. BDOS 11. The status itself does not yield: outchar asks it on
+; every byte. An empty console yields once here, then returns 0.
+; Call. Function 11. Return. status is 00 or FF.
+fn11:
+        call ckconsol
+        or a
+        jr nz, fn11_set
+        ld c, FN_YIELD
+        call syscall
+        xor a
+fn11_set:
+        jp setstat
+
+; fn24. BDOS 24. The login vector lives in this bank. No disk call.
+fn24:
+        ld hl, (bdos_login)
+        jp set_hl
+
+; fn31. BDOS 31. The fixed 8 MB DPB lives in this bank. No disk call.
+fn31:
+        ld hl, bdos_dpb
+        jp set_hl
+        ENDIF
 
 ; set_hl. Store the word in HL as the result. Call. HL holds the word.
 ; Return. status holds it. Clobber. None.
@@ -299,7 +335,7 @@ disk_go:
         jr z, dg_call
         IF PRODUCT
         cp 27
-        jr z, dg_call
+        jr z, dg_alv
         cp 31
         jr z, dg_call
         ENDIF
@@ -311,12 +347,26 @@ disk_go:
         jr z, dg_write
         jr dg_stage
 
+        IF PRODUCT
+; dg_alv. Function 27 cache. A hit returns bdos_rec. A miss enters the
+; disk thread with no FCB. Only the function 27 branch reaches here.
+; dg_stage falls into dg_call; an open or a read must not answer from
+; this cache.
+dg_alv:
+        call alv_try
+        jr nz, dg_call
+        jp set_hl
+        ENDIF
+
 ; dg_write. Stage a 128-byte DMA record in before the call. Covers
 ; functions 21, 34, and 40. Call. Interrupts stay enabled. Return.
 ; Record in bdos_rec. Clobber. AF, BC, DE, HL.
 dg_write:
+        IF !PRODUCT
         call copy_dma_in
+        ENDIF
 ; dg_stage. Stage the 36-byte FCB into bdos_fcb. Covers the staged calls.
+; Falls into dg_call. Function 27 does not.
 dg_stage:
         ld hl, (params)
         ld de, bdos_fcb
@@ -335,6 +385,9 @@ dg_call:
         jr dg_call
 
 dg_sorted:
+        IF PRODUCT
+        call alv_note
+        ENDIF
         ld a, (fn_save)
         cp 17
         jr z, dg_srch
@@ -362,7 +415,10 @@ dg_srch:
         ld a, (status)
         inc a
         ret z
+        IF !PRODUCT
         jp copy_dma_out
+        ENDIF
+        ret
 
 ; dg_open. Open return. Copies the FCB back on a hit. A miss returns with
 ; Z set (status 0xFFFF incremented to zero).
@@ -393,8 +449,12 @@ dg_read:
         ld a, (status)
         or a
         ret nz
+        IF !PRODUCT
         jp copy_dma_out
+        ENDIF
+        ret
 
+        IF !PRODUCT
 ; copy_dma_in. Stage the caller's 128-byte DMA record into bdos_rec.
 ; The product uses the common burst helper for a client-bank address.
 ; A DMA address in common memory (0xF000 and above) keeps the ldir path,
@@ -443,6 +503,7 @@ cdo_ldir:
         ldir
         ret
         ENDIF
+        ENDIF
 
 ; fcb_copyback. Copy the opened FCB fields back to the caller. Copies the
 ; drive byte, EX, S2, and RC, then CR and r0 to r2. S1 is left alone.
@@ -488,8 +549,13 @@ fcb_copyback:
 ; fund the function 1 input check.
 bdos_dpb:
         defw 128
+        IF PRODUCT
+        defb 6, 63, 0
+        defw 1023, 511
+        ELSE
         defb 4, 15, 0
         defw 4095, 511
+        ENDIF
         defb 0, 0
         defw 0, 0
 
@@ -565,6 +631,13 @@ disk_ctx_end:
 ; and SD. The canary moves one byte up; spawn.asm follows the symbol.
         defb 0
 stub_canary:    defb 0xC3
+        IF PRODUCT
+; Outside disk_ctx, so a context push cannot clear a hit. client_load
+; copies the ROM image and these come back as 0xFF. A program exit does
+; not: ccp_reload stops at 0xE8FF.
+alv_cache_drv:  defb 0xFF
+alv_cache_gen:  defb 0xFF
+        ENDIF
 
 ; Page pad. ccp is 0 in the size link and 0xE900 in the real link.
 ; The fill holds this stub at 0x700 bytes, so bdos_block_end is

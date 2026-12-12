@@ -116,6 +116,20 @@ disk_pulled:
         or a
         sbc hl, de
         jp z, shell_turn
+        call fn_peek
+        jr nz, dp_full
+        ld a, (disk_mounted)
+        cp 1
+        jr nz, dp_full
+        call drives_install
+        jr nz, dp_full
+        call alv_rom
+        call rec_ship_in
+        call alv_stat
+        ld c, FN_DONE
+        call syscall
+        jp disk_loop
+dp_full:
         ENDIF
         call ctx_pull
         IF PRODUCT
@@ -210,23 +224,36 @@ disk_dispatch:
         call disk_dispatch_call
 disk_after:
         IF PRODUCT
-        ; Read-class calls leave the record in the shell bdos_rec. Move
-        ; it back to the caller's own stub before the context is pushed.
+        call alv_bump_fn
+        ; Read-class calls leave the record in the shell bdos_rec. A
+        ; hit moves it to the caller's DMA address before the context
+        ; is pushed. A miss leaves that buffer alone. Function 27
+        ; always lands in the caller's bdos_rec: that word is the
+        ; returned pointer, not a success flag.
         ld a, (fn_save)
         cp 17
-        jr z, da_in
+        jr z, da_hit
         cp 18
-        jr z, da_in
+        jr z, da_hit
         cp 20
-        jr z, da_in
+        jr z, da_read
         cp 33
-        jr z, da_in
+        jr z, da_read
         cp 27
-        jr z, da_in
+        jr z, da_ship
         cp 31
         jr z, da_dpb
         jr da_go
-da_in:
+da_hit:
+        ld a, (status)
+        inc a
+        jr z, da_go
+        jr da_ship
+da_read:
+        ld a, (status)
+        or a
+        jr nz, da_go
+da_ship:
         call rec_ship_in
         jr da_go
 da_dpb:
@@ -695,12 +722,24 @@ rec_ship_out:
         ld (dma_src_bbr), a
         ld a, BBR_SHELL
         ld (dma_dst_bbr), a
-        jr rec_ship_go
+        ld hl, (bdos_dma)
+        ld (dma_src), hl
+        ld hl, bdos_rec
+        ld (dma_dst), hl
+        ld hl, 128
+        ld (dma_len), hl
+        jp dma_span_burst
 
-; rec_ship_in. DMA the shell bdos_rec back to the caller after a
-; read-class ROM call, before the waiter resumes.
-; Call. disk_waiter holds the TCB. Return. Copied. Clobber. AF, BC, HL.
+; rec_ship_in. One DMA from the shell record to the caller. Functions
+; 17, 18, 20, and 33 land at the caller's bdos_dma. disk_after calls
+; this only after a hit, so a miss leaves the caller buffer alone.
+; Function 27 lands at the caller's bdos_rec: that address is the
+; returned pointer. Call. disk_waiter holds the TCB. fn_save is set.
+; Return. Copied. Clobber. AF, BC, HL.
 rec_ship_in:
+        ld a, (fn_save)
+        cp 27
+        jr z, rec_ship_same
         ld hl, (disk_waiter)
         inc hl
         inc hl
@@ -708,8 +747,22 @@ rec_ship_in:
         ld (dma_dst_bbr), a
         ld a, BBR_SHELL
         ld (dma_src_bbr), a
+        ld hl, bdos_rec
+        ld (dma_src), hl
+        ld hl, (bdos_dma)
+        ld (dma_dst), hl
+        ld hl, 128
+        ld (dma_len), hl
+        jp dma_span_burst
 
-rec_ship_go:
+rec_ship_same:
+        ld hl, (disk_waiter)
+        inc hl
+        inc hl
+        ld a, (hl)
+        ld (dma_dst_bbr), a
+        ld a, BBR_SHELL
+        ld (dma_src_bbr), a
         ld hl, bdos_rec
         ld (dma_src), hl
         ld (dma_dst), hl
@@ -758,6 +811,23 @@ drives_install:
         IF PRODUCT
         call bank_client
         jr nc, di_no_row
+        ld c, a
+        ld a, b
+        ld hl, drv_seen_bbr
+        cp (hl)
+        jr nz, di_load
+        ld a, (drv_epoch)
+        ld hl, drv_seen_ep
+        cp (hl)
+        jr nz, di_load
+        xor a
+        ret
+di_load:
+        ld a, b
+        ld (drv_seen_bbr), a
+        ld a, (drv_epoch)
+        ld (drv_seen_ep), a
+        ld a, c
         inc a
         ld h, a
         ld l, 64
@@ -800,6 +870,135 @@ di_no_row:
         ret
 
         IF PRODUCT
+; drv_epoch. Bumped when the shell commits a drive row. drives_install
+; skips the 64-byte copy when this byte and the waiter BBR still match
+; the last install. The byte wraps after 256 commits; a wrap can alias
+; a stale row, which the next commit misses again.
+drv_epoch:      defb 0
+drv_seen_bbr:   defb 0xFF
+drv_seen_ep:    defb 0xFF
+
+; xfer_waiter. Copy BC bytes at HL from the waiter bank into the
+; shell bank at the same logical address. The CPU bank stays the
+; shell: a BBR write here would fetch the next instruction from the
+; client image. DMA0 carries the bank nibbles. Call. disk_waiter set.
+; Return. Copied. Clobber. AF, BC, HL. DE kept.
+xfer_waiter:
+        push hl
+        ld hl, (disk_waiter)
+        inc hl
+        inc hl
+        ld a, (hl)
+        ld (dma_src_bbr), a
+        pop hl
+        ld a, BBR_SHELL
+        ld (dma_dst_bbr), a
+        jr xfer_span
+
+; xfer_to_waiter. Copy BC bytes at HL from the shell bank into the
+; waiter bank at the same logical address. The slim function 27
+; publishes status and the allocation cache this way. The other
+; direction would copy the caller's zeroed status over the result.
+; Call. disk_waiter set. Return. Copied. Clobber. AF, BC, HL. DE kept.
+xfer_to_waiter:
+        push hl
+        ld hl, (disk_waiter)
+        inc hl
+        inc hl
+        ld a, (hl)
+        ld (dma_dst_bbr), a
+        pop hl
+        ld a, BBR_SHELL
+        ld (dma_src_bbr), a
+xfer_span:
+        ld (dma_src), hl
+        ld (dma_dst), hl
+        ld (dma_len), bc
+        jp dma_span_burst
+
+; fn_peek. Read the waiter's function and drive with no context DMA.
+; Two one-byte DMAs land on the shell copies of those bytes. The
+; client bank is not mapped. Call. disk_waiter set. Return. Z when
+; the function is 27. Shell fn_save and bdos_drive hold the peeked
+; bytes. Clobber. AF, BC, DE, HL.
+fn_peek:
+        ld hl, fn_save
+        ld bc, 1
+        call xfer_waiter
+        ld hl, bdos_drive
+        ld bc, 1
+        call xfer_waiter
+        ld a, (fn_save)
+        cp 27
+        ret
+
+; alv_stat. Publish bdos_rec as the waiter's status word and fill the
+; client allocation cache. The slim path never returns through
+; alv_note, so this store is what lets the next function 27 hit.
+; The bytes are staged in the shell stub, then DMA copies them into
+; the waiter bank. The CPU bank stays the shell. A carry on the
+; generation address skips the cache and still writes the status.
+; Call. disk_waiter set. Shell bdos_drive holds the peeked drive.
+; Return. Stored. Clobber. AF, BC, DE, HL.
+alv_stat:
+        ld a, (bdos_drive)
+        ld e, a
+        and 0x0F
+        ld hl, alv_gen
+        add a, l
+        jr c, as_stat
+        ld l, a
+        ld a, (hl)
+        ld d, a
+        ld hl, bdos_rec
+        ld (status), hl
+        ld hl, status
+        ld bc, 2
+        call xfer_to_waiter
+        ld a, e
+        ld (alv_cache_drv), a
+        ld a, d
+        ld (alv_cache_gen), a
+        ld hl, alv_cache_drv
+        ld bc, 2
+        jp xfer_to_waiter
+as_stat:
+        ld hl, bdos_rec
+        ld (status), hl
+        ld hl, status
+        ld bc, 2
+        jp xfer_to_waiter
+
+; alv_bump_fn. Invalidate every drive's allocation cache after a
+; mutating BDOS function. Function 13 stays out: it changes login,
+; not the block map. A miss is safe. A hit after a real write is not.
+alv_bump_fn:
+        ld a, (fn_save)
+        cp 16
+        jr z, alv_touch
+        cp 19
+        jr z, alv_touch
+        cp 21
+        jr z, alv_touch
+        cp 22
+        jr z, alv_touch
+        cp 23
+        jr z, alv_touch
+        cp 30
+        jr z, alv_touch
+        cp 34
+        jr z, alv_touch
+        cp 40
+        ret nz
+alv_touch:
+        ld hl, alv_gen
+        ld b, 16
+alv_inc:
+        inc (hl)
+        inc hl
+        djnz alv_inc
+        ret
+
 ; bank_client. Client index. BBR_CL0 is 0. The shell bank is refused.
 ; Call. A holds the BBR. Return. Carry and A = 0..6, or carry clear.
 ; Clobber. AF, BC.

@@ -98,6 +98,24 @@ shell_turn:
 ; st_done. Wake the shell. sh_stat is already stored. Call. Disk thread.
 ; Return. Never.
 st_done:
+        ld a, (sh_op)
+        cp OP_WRITE
+        jr z, st_bump
+        cp OP_MOUNT
+        jr z, st_bump
+        cp OP_STORE
+        jr z, st_bump
+        cp OP_PUT
+        jr z, st_bump
+        cp OP_ALLOC
+        jr z, st_bump
+        cp OP_FREE
+        jr z, st_bump
+        cp OP_FORMAT
+        jr nz, st_fin
+st_bump:
+        call alv_touch
+st_fin:
         ld c, FN_DONE
         call syscall
         jp disk_loop
