@@ -90,6 +90,9 @@ bdr_led:
         ld (led_depth), a
         ld a, LED_BANK
         ld (led_mode), a
+        IF PRODUCT
+        ld (led_mode_c), a
+        ENDIF
         ld a, LED_BIT
         ld (led_image), a
         out (LED_PORT), a

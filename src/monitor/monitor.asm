@@ -1759,6 +1759,9 @@ led_enter:
         ld (led_idle), a
         pop af
         ld (led_mode), a
+        IF PRODUCT
+        ld (led_mode_c), a
+        ENDIF
         ld a, 1
         ld (led_depth), a
         xor a
@@ -1787,6 +1790,9 @@ led_leave:
         ret nz
         ld a, (led_idle)
         ld (led_mode), a
+        IF PRODUCT
+        ld (led_mode_c), a
+        ENDIF
         or a
         jr z, ll_on
         ld a, LED_BIT
@@ -3079,6 +3085,10 @@ cpm_commit:
         ld hl, xm_pkt
         ld bc, 64
         ldir
+        IF PRODUCT
+        ld hl, drv_epoch
+        inc (hl)
+        ENDIF
         ret
 
 ; cpm_mark. Remember that this bank has a drive set.
@@ -5923,11 +5933,6 @@ ccp_client:
         call syscall
         cp 0xFF
         jp z, ccp_attach
-        ; The slot is held. A second create must be refused.
-        ld c, FN_CLIENT
-        call syscall
-        cp 0xFF
-        jr nz, ccp_busy
         ; A new client takes this port when the shell owns one.
         ld a, (cpm_bank)
         dec a
@@ -6317,6 +6322,9 @@ mon_break:
 led_hold:
         xor a
         ld (led_mode), a
+        IF PRODUCT
+        ld (led_mode_c), a
+        ENDIF
         ld (led_idle), a
         ld (led_depth), a
         ld (led_image), a
@@ -6331,6 +6339,9 @@ led_bank:
         ld (led_idle), a
         ld a, LED_BANK
         ld (led_mode), a
+        IF PRODUCT
+        ld (led_mode_c), a
+        ENDIF
         ld a, LED_BIT
         ld (led_image), a
         out (LED_PORT), a
