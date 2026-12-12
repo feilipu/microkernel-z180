@@ -299,6 +299,13 @@ serve:
         in0 a, (TMDR0L)
         IF PRODUCT
         call rx_keep
+        ld a, (led_mode_c)
+        cp 2
+        jr nc, sv_led
+        ld a, (tick_count)
+        and 31
+        jr nz, sv_ret
+sv_led:
         in0 a, (BBR)
         push af
         ld a, BBR_SHELL
@@ -306,6 +313,7 @@ serve:
         call led_apply
         pop af
         out0 (BBR), a
+sv_ret:
         ENDIF
         ret
 
@@ -426,7 +434,11 @@ sys_accept:
 ; accept_sleep. No queued caller. Blocks the disk thread until one arrives.
 accept_sleep:
         call mark_blocked
+        IF PRODUCT
+        jp accept_fast
+        ELSE
         jp nu_decision
+        ENDIF
 
 ; sys_pause. Disk-thread pause. Returns at once when a second caller is
 ; queued; blocks while disk_waiter alone is in service, which it leaves.
@@ -844,6 +856,10 @@ disk_enq:
         call set_result
         ld hl, TCB_DISK
         call wake_ready
+        IF PRODUCT
+        call mark_blocked
+        jp disk_fast
+        ENDIF
 ; disk_block. Sleep on the disk. Blocks the caller until FN_DONE.
 disk_block:
         call mark_blocked
@@ -1765,6 +1781,146 @@ fail_spin:
         ld e, 'P'
         jp nu_fail
 
+        IF PRODUCT
+; disk_fast. The disk thread was blocked and is now ready, and the
+; caller is blocked. Resume the disk thread when the shell band is
+; empty. A ready shell still walks.
+disk_fast:
+        call wake_consoles
+        call wake_tx
+        ld a, (KERNEL_CANARY)
+        cp CANARY_KERNEL
+        jp nz, fail_canary_kernel
+        ld a, (READY3)
+        ld hl, READY3+1
+        or (hl)
+        jp nz, dec_enter
+        ld hl, TCB_DISK
+        ld (pxCurrentTCB), hl
+        jp task_resume
+
+; accept_fast. The disk thread just blocked with an empty queue.
+; One ready client resumes through the normal pick. Two or more walk,
+; so the pair keeps its turn.
+accept_fast:
+        call wake_consoles
+        call wake_tx
+        ld a, (KERNEL_CANARY)
+        cp CANARY_KERNEL
+        jp nz, fail_canary_kernel
+        ld a, (READY3)
+        ld hl, READY3+1
+        or (hl)
+        jp nz, dec_enter
+        ld a, (READY2)
+        ld hl, READY2+1
+        or (hl)
+        jp nz, dec_enter
+        ld a, (READY1+1)
+        or a
+        jp nz, dec_enter
+        ld a, (READY1)
+        cp 1
+        jp nz, dec_enter
+        ld iy, READY1
+        jp dec_pick
+
+; dec_head. Tick path. Resume the current task when the wakes changed
+; no list count and that task is the only ready task on the highest
+; non-empty band. Two ready clients still walk.
+dec_head:
+        ld a, (READY3)
+        push af
+        ld a, (READY2)
+        push af
+        ld a, (READY1)
+        push af
+        ld a, (READY0)
+        push af
+        call wake_consoles
+        call wake_tx
+        ld a, (KERNEL_CANARY)
+        cp CANARY_KERNEL
+        jp nz, fail_canary_kernel
+        ld a, (READY0)
+        pop bc
+        cp b
+        jr nz, dh_p3
+        ld a, (READY1)
+        pop bc
+        cp b
+        jr nz, dh_p2
+        ld a, (READY2)
+        pop bc
+        cp b
+        jr nz, dh_p1
+        ld a, (READY3)
+        pop bc
+        cp b
+        jr nz, dh_walk
+        jr dh_alone
+dh_p3:
+        pop bc
+dh_p2:
+        pop bc
+dh_p1:
+        pop bc
+dh_walk:
+        jp dec_enter
+dh_alone:
+        ld hl, (pxCurrentTCB)
+        ld de, TCB_STATE
+        add hl, de
+        ld a, (hl)
+        or a
+        jp nz, dec_enter
+        ld hl, (pxCurrentTCB)
+        ld de, TCB_ITEM+ITEM_LIST
+        add hl, de
+        ld e, (hl)
+        inc hl
+        ld d, (hl)
+        ld a, d
+        or e
+        jp z, dec_enter
+        push de
+        pop iy
+        ld a, (iy+LIST_COUNT)
+        cp 1
+        jp nz, dec_enter
+        ld a, (iy+LIST_COUNT+1)
+        or a
+        jp nz, dec_enter
+        ld bc, READY_TOP
+dh_up:
+        ld a, c
+        cp e
+        jr nz, dh_ne
+        ld a, b
+        cp d
+        jp z, task_resume
+dh_ne:
+        ld a, (bc)
+        or a
+        jp nz, dec_enter
+        inc bc
+        ld a, (bc)
+        or a
+        jp nz, dec_enter
+        dec bc
+        push bc
+        pop hl
+        ld bc, LIST_SIZE
+        or a
+        sbc hl, bc
+        ld a, h
+        cp READY0 / 256
+        jp c, dec_enter
+        push hl
+        pop bc
+        jr dh_up
+        ENDIF
+
         IF !PRODUCT
         SECTION code_common
         ENDIF
@@ -1772,14 +1928,20 @@ fail_spin:
 ; nu_decision. Scheduler decision. Wakes consoles with bytes, wakes Tx
 ; waiters with space, checks the kernel canary, walks ready lists from
 ; READY_TOP down, and resumes the next owner. An empty machine stops in
-; fail_empty.
-; Call. Enabled, BANK_0 mapped, kernel stack live. Return. Never returns.
+; fail_empty. The product tick enters at dec_head.
+; Call. Enabled, the scheduler bank mapped, kernel stack live.
+; Return. Never returns.
 nu_decision:
+        IF PRODUCT
+        jp dec_head
+        ELSE
         call wake_consoles
         call wake_tx
         ld a, (KERNEL_CANARY)
         cp CANARY_KERNEL
         jp nz, fail_canary_kernel
+        ENDIF
+dec_enter:
         ld b, READY_LISTS - 1
         ld iy, READY_TOP
 ; dec_walk. Ready-list scan. Checks each list count from READY_TOP down.
