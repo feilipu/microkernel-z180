@@ -3075,6 +3075,10 @@ ccp_attach:
         ENDIF
 
 ; cpm_commit. Store the staged drive row. xm_pkt holds 16 clusters.
+; The product copy and the epoch bump run with interrupts disabled, so
+; a tick cannot install a half-written row or the new row under the old
+; epoch. A bump that wraps stores 0xFF in drv_seen_bbr. The next
+; drives_install copies the row.
 ; Call. cpm_bank set. Return. The live row matches. dvp_alt is clear.
 ; Clobber. AF, BC, DE, HL.
 cpm_commit:
@@ -3084,10 +3088,18 @@ cpm_commit:
         ld de, hl
         ld hl, xm_pkt
         ld bc, 64
+        IF PRODUCT
+        di
+        ENDIF
         ldir
         IF PRODUCT
         ld hl, drv_epoch
         inc (hl)
+        jr nz, cpm_ep_on
+        ld a, 0xFF
+        ld (drv_seen_bbr), a
+cpm_ep_on:
+        ei
         ENDIF
         ret
 

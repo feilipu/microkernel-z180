@@ -872,8 +872,8 @@ di_no_row:
         IF PRODUCT
 ; drv_epoch. Bumped when the shell commits a drive row. drives_install
 ; skips the 64-byte copy when this byte and the waiter BBR still match
-; the last install. The byte wraps after 256 commits; a wrap can alias
-; a stale row, which the next commit misses again.
+; the last install. The byte wraps after 256 commits. A wrap stores
+; 0xFF in drv_seen_bbr, so the next install copies the row.
 drv_epoch:      defb 0
 drv_seen_bbr:   defb 0xFF
 drv_seen_ep:    defb 0xFF
@@ -990,13 +990,44 @@ alv_bump_fn:
         jr z, alv_touch
         cp 40
         ret nz
+; alv_touch. Bump every drive generation. The byte wraps after 256
+; bumps and then matches a cache that still holds 0. A wrap stores
+; 0xFF in the shell alv_cache_drv and in every client copy. alv_try
+; reads the client byte, misses, and the next function 27 walks.
+; The bank-byte writes stay inside dma_span_burst.
 alv_touch:
         ld hl, alv_gen
         ld b, 16
+        ld c, 0
 alv_inc:
         inc (hl)
+        jr nz, alv_step
+        ld c, 0xFF
+alv_step:
         inc hl
         djnz alv_inc
+        inc c
+        ret nz
+        ld a, 0xFF
+        ld (alv_cache_drv), a
+        ld hl, alv_cache_drv
+        ld (dma_src), hl
+        ld (dma_dst), hl
+        ld hl, 1
+        ld (dma_len), hl
+        ld a, BBR_SHELL
+        ld (dma_src_bbr), a
+        ld a, BBR_CL0
+        ld b, CLIENT_N
+alv_bank:
+        ld (dma_dst_bbr), a
+        push af
+        push bc
+        call dma_span_burst
+        pop bc
+        pop af
+        add a, 0x10
+        djnz alv_bank
         ret
 
 ; bank_client. Client index. BBR_CL0 is 0. The shell bank is refused.
