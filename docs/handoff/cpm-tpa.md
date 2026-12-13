@@ -1,6 +1,6 @@
 # CP/M TPA handoff
 
-The contract below is the CP/M 2.2 rule and the plan in `docs/design/microkernel-z180-design.md`. The seated image is CRC `0xD190`; it implemented the earlier function 27 refusal. The current tree builds a new image with the fixed 8 MB DPB/vector, the BIOS CONIN raw path for XMODEM `/X0`, and the reader device described below; its CRC is in `docs/architecture/targets.md`. This file is the record of what changed. Do not treat the earlier `0ef440d` image (CRC `0xF719`) as the plan.
+The contract below is the CP/M 2.2 rule and the plan in `docs/design/microkernel-z180-design.md`. The seated image is the current tree. Its CRC is in `docs/architecture/targets.md`. CRC `0xD190` implemented the earlier function 27 refusal. The current tree builds the fixed 8 MB DPB/vector, the BIOS CONIN raw path for XMODEM `/X0`, and the reader device described below. This file is the record of what changed. Do not treat the earlier `0ef440d` image (CRC `0xF719`) as the plan.
 
 A transient program knows `CALL 5` and the word at `0001`. The word at `0006` is the BDOS entry, `0xE906`. That address is the lowest byte the system owns. The TPA is `0x0100` up to that byte. The program sets its stack there and may store through the CCP. The kernel has no stack and no storage in that range. The kernel stack is the common stack at `0xFFDE`. The kernel canary is `0x5A` at `0xFF5D`.
 
@@ -72,7 +72,7 @@ Do not add a 512-byte buffer in a client bank. `secbuf` is the host buffer. Comm
 
 ## Docs and the seated chip
 
-The architecture pages state this contract. The built image gets its CRC from `pack_plan`; do not invent one. The current tree packs to CRC `0xC57B` with length `0x1FF7E`. The seated image is still CRC `0xA1DC`. It carries the fixed DPB/vector, the per-file 8 KB map, the `/X0` raw path, and the reader device. CRC `0xDAE7` was the previous seat. CRC `0xEA45` and CRC `0xD190` were the two seats before that. `tests/storage/product/check.sh` requires `0x1ff7e` and `0xc57b` in `docs/architecture/targets.md`; update the current-tree CRC there from the packer's own output after any further change.
+The architecture pages state this contract. The built image gets its CRC from `pack_plan`; do not invent one. The current tree packs to CRC `0xC57B` with length `0x1FF7E`. That image is seated. It carries the fixed DPB/vector, the per-file 8 KB map, the `/X0` raw path, and the reader device. CRC `0xA1DC` was the previous seat. CRC `0xDAE7` was the seat before that. CRC `0xEA45` and CRC `0xD190` were the two seats before that. `tests/storage/product/check.sh` requires `0x1ff7e` and `0xc57b` in `docs/architecture/targets.md`; update the current-tree CRC there from the packer's own output after any further change.
 
 ## Deviations recorded by the build
 
