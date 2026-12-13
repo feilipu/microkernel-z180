@@ -112,7 +112,7 @@ A command with no bank takes the lowest bank from 1 to 7 whose drive set is empt
 
 ## Product commands
 
-The product dispatch is `rmb`, `rm`, `cp`, `mv`, `disk`, `cd`, `pwd`, `ls`, `cpm`, `format`, `mkcpm`, `flash`, `xget`, `banks`, `halt`, and `help`. There is no `md` and no `con`. `flash` takes no filename, asks for a retype, and jumps to ROM `0x0003`. The shell steps the port with `Ctrl-[` and `Ctrl-]`; a client uses `Ctrl-\ Ctrl-[` and `Ctrl-\ Ctrl-]`. `cpm` mounts and enters the new client when the shell holds the port. `cpm n` on a running client gives this port to that bank. `cpm n` on a bank that has never mounted starts the client and does not print `no drives`. A cold mount with no `A` still prints `A: not mounted`.
+The product dispatch is `rmb`, `rm`, `cp`, `mv`, `disk`, `cd`, `pwd`, `ls`, `cpm`, `format`, `mkcpm`, `flash`, `xget`, `banks`, `halt`, and `help`. There is no `md` and no `con`. `flash` takes no filename, asks for a retype, and jumps to ROM `0x0003`. The shell steps the port with `Ctrl-[` and `Ctrl-]`; a client uses `Ctrl-\ Ctrl-[` and `Ctrl-\ Ctrl-]`. `cpm` mounts and enters the new client when the shell holds the port. `cpm n` on a running client gives this port to that bank. `cpm n` on a bank that has never mounted starts the client and does not print `no drives`. A cold mount with no `A` still prints `A: not mounted`. `cp src dst`, `mv src dst`, and `rm path` take paths or files. A `*` or `?` in the source applies the command to every matching file. `.` and `..` are directories. When one of them, or any other existing directory, is the destination, each source keeps its name.
 
 ## Yash commands
 
@@ -124,9 +124,9 @@ These rows are the standalone command set. The operating commands are the sectio
 | `cd [path]` | Set the working directory. No argument returns to the volume root. A slash separates components. A failed step leaves the directory unchanged. |
 | `pwd` | Print the working directory. The root prints `/`. A child prints `/NAME`. |
 | `ls [path]` | List a directory path. No token lists the working directory. A name with no slash is a pattern: `*` and `?` match in the working directory. Each line prints the attribute marks, the size, and the name. A dash replaces a clear mark. A match prints the file count, the byte total, the directory count, and the free bytes. No match prints `no file`. |
-| `rm path` | Delete one file. The argument is a file path. A directory or a read-only file is refused. The entry is marked deleted and the cluster chain is freed. |
-| `cp path path` | Copy one file. Both arguments are file paths. The chain is copied first. An existing file takes the new chain and the old chain is freed. The same name in the same directory does nothing. |
-| `mv path path` | Rename or move one file. Both arguments are file paths. The chain is not copied. The same directory rewrites the name. Another directory writes a new entry and deletes the old name. An existing destination is refused. |
+| `rm path` | Delete a file, or every file a `*` or `?` pattern names. `path` is a path or a file. A directory or a read-only file is refused. A pattern skips directories. The entry is marked deleted and the cluster chain is freed. A pattern that matches nothing prints `no file`. |
+| `cp src dst` | Copy a file, or every matching file. `src` and `dst` are paths or files. A destination that is `.`, `..`, or an existing directory keeps each source name. The chain is copied first. An existing file takes the new chain and the old chain is freed. The same name in the same directory does nothing. A pattern in `dst`, or a pattern source whose destination is not a directory, is refused. |
+| `mv src dst` | Rename or move a file, or every matching file. `src` and `dst` are paths or files. A destination that is `.`, `..`, or an existing directory keeps each source name. The chain is not copied. The same directory rewrites the name. Another directory writes a new entry and deletes the old name. An existing file is refused. |
 | `md n hex` | Print 16 bytes from the bank. |
 | `disk` | Show card sectors and bytes. Mount a FAT32 volume when the FAT size is not zero. |
 | `cpm` | Mount `A` through `P` of the working directory on the next free bank, enter the CCP, and take the shell's port. The shell prints `Bank N`. When every bank already has drives, the shell prints `no bank`. |
@@ -164,7 +164,8 @@ A later command finds the volume already mounted.
 ## File commands
 
 `rm`, `cp`, and `mv` follow `ya_rm`, `ya_cp`, and `ya_mv` in CPM-IDE `common/yash.c`.
-A directory is refused.
+A directory named as the file is refused.
+A pattern skips directory entries.
 `rm` also refuses a read-only file.
 The attribute test is `AM_DIR` or `AM_RDO` (`0x11`).
 `rm` stores `0xE5` in the name and then frees the chain when the start cluster is at least 2.
@@ -185,7 +186,17 @@ The cluster length is `vol_csize` sectors from the mounted BPB.
 The new chain is complete before an old chain is freed.
 
 The same name in the same directory does nothing.
-A directory destination frees the new chain and prints `denied`.
+A destination that is `.`, `..`, or another existing directory keeps the source name.
+`cp` copies into that directory.
+`mv` moves into that directory and does not copy the chain.
+A `*` or `?` in the destination is refused.
+A pattern source whose destination is not a directory is refused.
+A pattern skips a directory, a long name, and a volume label.
+`.` and `..` are directories, so a pattern skips them.
+`*` fills the rest of the name.
+A star with no dot fills the extension as well, so `*` and `*.*` match every file.
+`?` matches one byte.
+A pattern that matches nothing prints `no file`.
 `mv` in the same directory rewrites the 11-byte name.
 That rename does not allocate a cluster and does not free the chain.
 A move to another directory writes a new entry with the old cluster, size, and attribute.
@@ -621,6 +632,16 @@ The shell copies `MD5.COM` to `MD5B.COM` and replaces that copy.
 It renames the copy to `MD5C.COM` and deletes `MD5C.COM`.
 It copies `MD5.COM` into `B` as `MD5D.COM` and deletes that file.
 Each name `MD5B.COM`, `MD5C.COM`, and `MD5D.COM` appears once.
+
+From the root, `cp *.COM .` copies each COM file onto itself and prints nothing.
+`cp *.COM /SYS/B` copies `HELLO.COM`, `SPIN.COM`, and `RET.COM` into `B`.
+`cp /SYS/A/* .` copies `MD5.COM` into `B`.
+`cp H?LLO.COM .` matches `HELLO.COM`.
+`cp MD5.COM ..` copies that file into `SYS`, and `rm MD5.COM` deletes the copy there.
+`mv *.COM ../C` moves the COM files from `B` into `C`.
+`rm *.COM` deletes them.
+A following `ls *.COM` prints `no file`.
+`help` names `cp src dst`, `mv src dst`, and `rm path`, and says the arguments are paths or files.
 
 The checker requires the command lines and the LED status line in `help`.
 It requires the three hazard asks and two abort lines.

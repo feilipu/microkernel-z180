@@ -33,9 +33,9 @@ The prompt is `>`.
 - `cpm path n` mounts that directory on bank `n` when that bank has no client. A live client prints `warm bank N` and keeps its drives. Exit leaves the bank cold, so the same command starts it again.
 - At the shell, `Ctrl-[` moves the port that received the key to the next lower started client. `Ctrl-]` moves it to the next higher one. The shell is in that ring. A client owner receives `0x1B` and `0x1D` as data; from a client, `Ctrl-\` then `Ctrl-[` or `Ctrl-]` moves the port. A lone prefix is consumed and the next byte is delivered.
 - `Ctrl-P` and `Ctrl-N` replay the previous and the next command. The ring holds eight lines, and a line is 70 characters. `Ctrl-C` abandons the line. `Ctrl-U` or `Ctrl-X` erases it. `DEL` cold-restarts the shell.
-- `rm path` deletes one file. A directory or a read-only file is refused.
-- `cp path path` copies one file. The same name in the same directory does nothing.
-- `mv path path` moves one file. An existing destination is refused.
+- `rm path` deletes a file, or every file a `*` or `?` pattern names. `path` is a path or a file. A directory or a read-only file is refused. A pattern skips directories.
+- `cp src dst` copies a file, or every file a `*` or `?` pattern names. `src` and `dst` are paths or files. A destination that is `.`, `..`, or an existing directory keeps each source name. The same name in the same directory does nothing. A pattern in `dst` is refused.
+- `mv src dst` renames or moves a file, or every file a `*` or `?` pattern names. `src` and `dst` are paths or files. A destination that is `.`, `..`, or an existing directory keeps each source name. An existing file is refused.
 - `banks` prints each bank as cold, warm, stopped, or running. A warm, stopped, or running row names its directory.
 - `rmb n` stops that client and clears the warm lock. The shell keeps the drive set. A later `cpm n` starts the bank again.
 - `halt` prints `HALT` and stops the machine.

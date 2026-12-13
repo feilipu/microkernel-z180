@@ -230,9 +230,9 @@ s_help_head:
         defm "  cd [path] - working directory", 10
         defm "  pwd - print the working directory", 10
         defm "  ls [path] - list that directory; a name uses * and ? here", 10
-        defm "  cp path path - copy a file", 10
-        defm "  mv path path - rename or move a file", 10
-        defm "  rm path - delete a file", 10
+        defm "  cp src dst - copy; src and dst are paths or files", 10
+        defm "  mv src dst - rename or move; src and dst are paths or files", 10
+        defm "  rm path - delete; path is a path or a file", 10
         defm "  xget name - receive one file name in the working directory by XMODEM-128 CRC", 10
         defm 10, "Client:", 10
         defm "  cpm - mount A-P on the next free bank and start that task", 10
@@ -4966,17 +4966,22 @@ fm_mbr:
 fm_2048:  defb 0, 8, 0, 0
 
 ; do_rm, do_cp, and do_mv follow ya_rm, ya_cp, and ya_mv in CPM-IDE
-; common/yash.c. A directory is refused. rm also refuses a read-only
-; file, marks the name deleted, then frees the chain. cp copies the
-; chain through secbuf and then replaces an existing file. mv renames
+; common/yash.c. A directory is refused as a file. rm also refuses a
+; read-only file, marks the name deleted, then frees the chain. cp copies
+; the chain through secbuf and then replaces an existing file. mv renames
 ; in the same directory, or plants the old cluster in the new directory
 ; and deletes the old name without freeing the chain.
 ; A relative destination uses the directory saved before the source walk.
+; * and ? in the source leaf match every file in that directory. . is the
+; working directory and .. is the parent. A directory destination keeps
+; each source name. A pattern that matches nothing prints no file.
 ; Success prints nothing.
 ; Call. line holds the text. Return. Done, or a message.
 ; Clobber. AF, BC, DE, HL.
 
 do_rm:
+        xor a
+        ld (gl_loop), a
         ld hl, line
         call next_tok
         jp nc, do_need
@@ -4985,8 +4990,17 @@ do_rm:
         jp nc, fmt_nd
         call path_save
         ld hl, (cp_src)
+        call cp_leafwild
+        jr nc, rm_one
+        xor a
+        ld (gl_kind), a
+        jp cp_many
+
+rm_one:
+        ld hl, (cp_src)
         call cp_open
         jp nc, cp_miss
+rm_body:
         ld a, (dirent+11)
         and 0x11
         jp nz, cp_deny
@@ -5009,6 +5023,9 @@ do_rm:
         jp cp_ok
 
 do_cp:
+        xor a
+        ld (gl_loop), a
+        ld (gl_mode), a
         ld hl, line
         call next_tok
         jp nc, do_need
@@ -5019,9 +5036,21 @@ do_cp:
         call ensure_vol
         jp nc, fmt_nd
         call path_save
+        call cp_dstdir
+        jp c, cp_todir
+        or a
+        ret nz
+        ld hl, (cp_dst)
+        call cp_leafwild
+        jp c, cp_deny
+        ld hl, (cp_src)
+        call cp_leafwild
+        jp c, cp_deny
+cp_one:
         ld hl, (cp_src)
         call cp_open
         jp nc, cp_miss
+cp_body:
         ld a, (dirent+11)
         and 0x10
         jp nz, cp_deny
@@ -5041,7 +5070,17 @@ do_cp:
         ld de, dir_clus
         call dw_copy
         call path_restore
+        ld a, (gl_mode)
+        or a
+        jr z, cp_sv2
+        ld hl, cwd_clus
+        ld de, gl_dst
+        call dw_copy
+        call cp_ownname
+        jr cp_wdst
+cp_sv2:
         call path_save
+cp_wdst:
         ld hl, (cp_dst)
         call cp_walk
         jp nc, cp_miss
@@ -5069,6 +5108,9 @@ cp_put:
         jp cp_ok
 
 do_mv:
+        xor a
+        ld (gl_loop), a
+        ld (gl_mode), a
         ld hl, line
         call next_tok
         jp nc, do_need
@@ -5079,9 +5121,21 @@ do_mv:
         call ensure_vol
         jp nc, fmt_nd
         call path_save
+        call cp_dstdir
+        jp c, mv_todir
+        or a
+        ret nz
+        ld hl, (cp_dst)
+        call cp_leafwild
+        jp c, cp_deny
+        ld hl, (cp_src)
+        call cp_leafwild
+        jp c, cp_deny
+mv_one:
         ld hl, (cp_src)
         call cp_open
         jp nc, cp_miss
+mv_body:
         ld a, (dirent+11)
         and 0x10
         jp nz, cp_deny
@@ -5104,7 +5158,17 @@ do_mv:
         ld de, dir_clus
         call dw_copy
         call path_restore
+        ld a, (gl_mode)
+        or a
+        jr z, mv_sv2
+        ld hl, cwd_clus
+        ld de, gl_dst
+        call dw_copy
+        call cp_ownname
+        jr mv_wdst
+mv_sv2:
         call path_save
+mv_wdst:
         ld hl, (cp_dst)
         call cp_walk
         jp nc, cp_miss
@@ -5167,6 +5231,266 @@ mv_xdir:
         jp nc, cp_disk
         jp cp_ok
 
+; cp_todir. Destination is a directory. One file keeps its name.
+; A wildcard source copies every matching file into that directory.
+cp_todir:
+        ld a, 1
+        ld (gl_mode), a
+        ld (gl_kind), a
+        ld hl, (cp_src)
+        call cp_leafwild
+        jp nc, cp_one
+        jp cp_many
+
+; mv_todir. Same landing rule as cp_todir. The chain is not copied.
+mv_todir:
+        ld a, 1
+        ld (gl_mode), a
+        ld a, 2
+        ld (gl_kind), a
+        ld hl, (cp_src)
+        call cp_leafwild
+        jp nc, mv_one
+        jp cp_many
+
+; cp_many. The source leaf is a pattern. gl_kind is 0 rm, 1 cp, 2 mv.
+; The destination for cp and mv is the directory in gl_dst.
+; Each match runs the single-file body. gl_loop makes success return
+; to wscan so the scan can resume. A directory is skipped. . and .. are
+; directories. Call. Path saved. Return. Through cp_ok or an error line.
+; Clobber. AF, BC, DE, HL.
+cp_many:
+        ld a, 1
+        ld (gl_loop), a
+        ld hl, (cp_src)
+        call cp_srcdir
+        jp nc, cp_miss
+        ld hl, gl_src
+        ld de, cwd_clus
+        call dw_copy
+        xor a
+        ld (gl_any), a
+        ld hl, 0
+        ld (gl_i), hl
+
+wscan:
+        ld hl, dir_clus
+        ld de, gl_src
+        call dw_copy
+        ld hl, gl_pat
+        ld de, name11
+        ld bc, 11
+        ldir
+        ld hl, (gl_i)
+        ld (dir_i), hl
+        call dir_load
+        jp nc, wx_io
+        ld a, (dirent)
+        or a
+        jp z, wx_done
+        cp 0xE5
+        jp z, wx_nx
+        ld a, (dirent+11)
+        and 0x0F
+        cp 0x0F
+        jp z, wx_nx
+        ld a, (dirent+11)
+        and 0x08
+        jp nz, wx_nx
+        ld a, (dirent+11)
+        and 0x10
+        jp nz, wx_nx
+        call yls_match
+        jp nz, wx_nx
+        ld hl, (dir_i)
+        inc hl
+        ld (gl_i), hl
+        ld hl, mk_name
+        ld de, dirent
+        ld b, 11
+        call mk_namecp
+        ld a, 1
+        ld (gl_any), a
+        call wx_file
+        jp wscan
+
+wx_nx:
+        ld hl, (dir_i)
+        inc hl
+        ld (gl_i), hl
+        ld a, h
+        cp 16
+        jp c, wscan
+
+wx_done:
+        xor a
+        ld (gl_loop), a
+        ld a, (gl_any)
+        or a
+        jp z, cp_miss
+        jp cp_ok
+
+wx_io:
+        xor a
+        ld (gl_loop), a
+        jp cp_disk
+
+; wx_file. Open the staged name and run the kind. Success returns
+; to wscan. An error prints and does not return.
+wx_file:
+        ld hl, dir_clus
+        ld de, gl_src
+        call dw_copy
+        ld hl, name11
+        ld de, mk_name
+        ld b, 11
+        call mk_namecp
+        call dir_find
+        jp nc, cp_miss
+        ld a, (gl_kind)
+        or a
+        jp z, rm_body
+        dec a
+        jp z, cp_body
+        jp mv_body
+
+; cp_dstdir. Carry when the destination token is a directory.
+; . and .. qualify. A wildcard leaf does not. The cluster is gl_dst.
+; The working directory is restored. Call. Path saved, cp_dst set.
+; Return. Carry set, or clear with A = 0 when it is not a directory
+; and A = 1 when the path-full line is already printed.
+; Clobber. AF, BC, DE, HL.
+cp_dstdir:
+        ld hl, (cp_dst)
+        call cp_leafwild
+        jr c, cdd_no
+        ld hl, (cp_dst)
+        call path_go
+        jr nc, cdd_bad
+        ld hl, gl_dst
+        ld de, cwd_clus
+        call dw_copy
+        call path_restore
+        scf
+        ret
+
+cdd_bad:
+        push af
+        call path_restore
+        pop af
+        or a
+        ret
+
+cdd_no:
+        xor a
+        ret
+
+; cp_leafwild. Carry when the leaf contains * or ?.
+; Call. HL at the token. Return. HL unchanged.
+; Clobber. AF, DE.
+cp_leafwild:
+        push hl
+        ld d, h
+        ld e, l
+clw_s:
+        ld a, (hl)
+        or a
+        jr z, clw_at
+        cp ' '
+        jr z, clw_at
+        cp '/'
+        jr nz, clw_n
+        inc hl
+        ld d, h
+        ld e, l
+        jr clw_s
+
+clw_n:
+        inc hl
+        jr clw_s
+
+clw_at:
+        ld a, (de)
+        or a
+        jr z, clw_no
+        cp ' '
+        jr z, clw_no
+        cp '*'
+        jr z, clw_y
+        cp '?'
+        jr z, clw_y
+        inc de
+        jr clw_at
+
+clw_y:
+        pop hl
+        scf
+        ret
+
+clw_no:
+        pop hl
+        or a
+        ret
+
+; cp_srcdir. Enter the parent of the source leaf and pack the pattern.
+; Call. HL at the token. Return. Carry set, gl_pat holds the pattern,
+; and the working directory is the parent. Carry clear as cp_open.
+; Clobber. AF, BC, DE, HL.
+cp_srcdir:
+        call cp_split
+        ret nc
+        ex de, hl
+        call wild_pack
+        jr nc, csr_bad
+        ld hl, name11
+        ld de, gl_pat
+        ld bc, 11
+        ldir
+        call dir_use_cwd
+        scf
+        ret
+
+csr_bad:
+        xor a
+        ret
+
+; cp_ownname. Point cp_dst at the 8.3 text of mk_name.
+; The destination directory is already the working cluster.
+; Call. mk_name staged. Return. gl_tok holds the text.
+; Clobber. AF, BC, DE, HL.
+cp_ownname:
+        ld hl, gl_tok
+        ld de, mk_name
+        ld b, 8
+con_s:
+        ld a, (de)
+        cp 0x20
+        jr z, con_dot
+        ld (hl+), a
+        inc de
+        djnz con_s
+
+con_dot:
+        ld de, mk_name+8
+        ld a, (de)
+        cp 0x20
+        jr z, con_end
+        ld (hl+), '.'
+        ld b, 3
+con_e:
+        ld a, (de)
+        cp 0x20
+        jr z, con_end
+        ld (hl+), a
+        inc de
+        djnz con_e
+
+con_end:
+        ld (hl), 0
+        ld hl, gl_tok
+        ld (cp_dst), hl
+        ret
+
 ; cp_open. Open the leaf of the token at HL. The working directory
 ; becomes the parent. Call. HL at the token. Return. Carry set with
 ; dirent staged. Carry clear, A = 0 when missing, A = 1 when the
@@ -5186,49 +5510,8 @@ cp_open:
 ; is the parent. Carry clear as cp_open.
 ; Clobber. AF, BC, DE, HL.
 cp_walk:
-        ld (cp_tok), hl
-        xor a
-        ld (cp_sl), a
-        ld de, hl
-cw_sc:
-        ld a, (hl)
-        or a
-        jr z, cw_dn
-        cp ' '
-        jr z, cw_dn
-        cp '/'
-        jr nz, cw_nx
-        ld (cp_at), hl
-        ld a, 1
-        ld (cp_sl), a
-cw_nx:
-        inc hl
-        jr cw_sc
-
-cw_dn:
-        ld a, (cp_sl)
-        or a
-        jr z, cw_cwd
-        ld hl, (cp_at)
-        or a
-        sbc hl, de
-        jr z, cw_root
-        add hl, de
-        ld (hl), 0
-        push hl
-        ld hl, (cp_tok)
-        call path_go
-        pop hl
-        ld (hl), '/'
-        jr nc, cf_bad
-        inc hl
-        jr cw_pack
-
-cw_root:
-        call pg_root
-        ld hl, (cp_at)
-        inc hl
-cw_pack:
+        call cp_split
+        ret nc
         ex de, hl
         call name_pack
         jr nc, cw_miss
@@ -5236,15 +5519,67 @@ cw_pack:
         scf
         ret
 
-cw_cwd:
-        ld hl, (cp_tok)
-        jr cw_pack
-
 cw_miss:
         xor a
         ret
 
-cf_bad:
+; cp_split. Walk every component except the leaf.
+; Call. HL at the token. Return. Carry set and HL at the leaf. The
+; working directory is the parent. Carry clear as cp_open.
+; Clobber. AF, BC, DE, HL.
+cp_split:
+        ld (cp_tok), hl
+        xor a
+        ld (cp_sl), a
+        ld de, hl
+cs_sc:
+        ld a, (hl)
+        or a
+        jr z, cs_dn
+        cp ' '
+        jr z, cs_dn
+        cp '/'
+        jr nz, cs_nx
+        ld (cp_at), hl
+        ld a, 1
+        ld (cp_sl), a
+cs_nx:
+        inc hl
+        jr cs_sc
+
+cs_dn:
+        ld a, (cp_sl)
+        or a
+        jr z, cs_cwd
+        ld hl, (cp_at)
+        or a
+        sbc hl, de
+        jr z, cs_root
+        add hl, de
+        ld (hl), 0
+        push hl
+        ld hl, (cp_tok)
+        call path_go
+        pop hl
+        ld (hl), '/'
+        jr nc, cs_bad
+        inc hl
+        scf
+        ret
+
+cs_root:
+        call pg_root
+        ld hl, (cp_at)
+        inc hl
+        scf
+        ret
+
+cs_cwd:
+        ld hl, (cp_tok)
+        scf
+        ret
+
+cs_bad:
         or a
         ret nz
         xor a
@@ -5662,6 +5997,9 @@ cp_ok:
         IF PRODUCT
         call claim_all_drop
         ENDIF
+        ld a, (gl_loop)
+        or a
+        ret nz
         jp path_restore
 
 ; dw_copy. Copy four bytes. HL is the destination. DE is the source.
@@ -6547,11 +6885,27 @@ _cpm_bios_canary: defw 0
 part_lba:       defs 4
 disksec:        defs 4
 ; cp tokens. The shell runs from flash, so these writes stay in common RAM.
+; On the product the shell bank is RAM and the same bytes stick there.
 cp_tok:         defw 0
 cp_at:          defw 0
 cp_src:         defw 0
 cp_dst:         defw 0
 cp_sl:          defb 0
+; gl_pat survives one file operation. name11, dir_i, and xm_pkt do not.
+; gl_tok is the 8.3 text of one matched name. gl_src and gl_dst are
+; directory clusters. gl_i is the next directory index. gl_kind is
+; 0 rm, 1 cp, or 2 mv. gl_mode is 1 when the destination keeps the
+; source name. gl_loop is 1 while a pattern scan is in progress.
+; gl_any is 1 after one file matched.
+gl_pat:         defs 11
+gl_tok:         defs 13
+gl_src:         defs 4
+gl_dst:         defs 4
+gl_i:           defw 0
+gl_kind:        defb 0
+gl_mode:        defb 0
+gl_loop:        defb 0
+gl_any:         defb 0
 
         IF !PRODUCT
 spur_isr:

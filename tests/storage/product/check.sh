@@ -31,7 +31,7 @@
 # there. A client steps the port with Ctrl-\ then Ctrl-[ or Ctrl-].
 # A byte on port 1 is not echoed.
 # kern.bin is the linked image. It is not a burn file.
-# 0x1ff7e and 0xd7a7 in targets.md are the built socket.
+# 0x1ff7e and 0xa6ee in targets.md are the built socket.
 set -eu
 
 HERE=$(dirname "$(readlink -f "$0")")
@@ -59,7 +59,7 @@ def need(cond, msg):
 need(kern == img, "kern.bin is not the linked image")
 need(img[0x1003:0x1007] != b"SCB1", "linked image carries a plan header")
 need("0x1ff7e" in doc, "built length 0x1ff7e missing from targets.md")
-need("0xd7a7" in doc, "built crc 0xd7a7 missing from targets.md")
+need("0xa6ee" in doc, "built crc 0xa6ee missing from targets.md")
 syms = {}
 for line in text.splitlines():
     parts = line.split()
