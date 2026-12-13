@@ -306,7 +306,7 @@ One drawing, for every CP/M bank. Addresses inside the TPA wait for the link map
 | --- | --- |
 | `0x0000`–`0x00FF` | Page zero. `jp` at `0x0000` into the common TRAP and warm-boot handler. Address `0x0066` stays inside the default FCB. The built image does not write `retn`. IOBYTE at `0x0003`, BDOS jump at `0x0005`, BIOS word at `0x0001`, default FCB at `0x005C`, default DMA at `0x0080`. |
 | `0x0100` up to the BDOS entry | The TPA. The program sets SP from the word at `0006` and may overwrite the CCP. The kernel has no stack and no storage here. |
-| Below the stub | The CCP. A return from the program, BDOS function 0, and a warm boot copy it back from bank 0. |
+| Below the stub | The CCP. A return from the program, BDOS function 0, and a warm boot copy it back from the flash window at `BBR` 0. That window is not a CP/M bank. |
 | Top of the 60KB window | Per-bank copy of the BDOS stub and the 611-byte block (`bdos_fcb` through `open_drv`). |
 | `0xF000`–`0xFFFF` | Common Area 1. One physical copy. Not part of the bank. |
 
