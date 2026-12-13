@@ -121,24 +121,24 @@ These rows are the standalone command set. The operating commands are the sectio
 | Command | What it does |
 | --- | --- |
 | `rmb n` | Clear the task. Prints `Deleted Bank: n`. The saved drives for that bank stay. |
-| `cd [path]` | Set the working directory. No name returns to the volume root. `.` is the current directory. `..` is the parent. A slash separates components. `cd ../..` climbs two levels. A failed step leaves the directory unchanged. |
+| `cd [path]` | Set the working directory. No argument returns to the volume root. A slash separates components. A failed step leaves the directory unchanged. |
 | `pwd` | Print the working directory. The root prints `/`. A child prints `/NAME`. |
-| `ls [path]` | List a directory. No token lists the working directory. `.`, `..`, and a slash select a directory, then list every name. Any other token is a pattern. Each line prints the attribute marks, the size, and the name. A dash replaces a clear mark. A match prints the file count, the byte total, the directory count, and the free bytes. No match prints `no file`. |
-| `rm name` | Delete one file. A directory or a read-only file is refused. The entry is marked deleted and the cluster chain is freed. |
-| `cp src dst` | Copy one file. The chain is copied first. An existing file takes the new chain and the old chain is freed. The same name in the same directory does nothing. |
-| `mv src dst` | Rename or move one file. The chain is not copied. The same directory rewrites the name. Another directory writes a new entry and deletes the old name. An existing destination is refused. |
+| `ls [path]` | List a directory path. No token lists the working directory. A name with no slash is a pattern: `*` and `?` match in the working directory. Each line prints the attribute marks, the size, and the name. A dash replaces a clear mark. A match prints the file count, the byte total, the directory count, and the free bytes. No match prints `no file`. |
+| `rm path` | Delete one file. The argument is a file path. A directory or a read-only file is refused. The entry is marked deleted and the cluster chain is freed. |
+| `cp path path` | Copy one file. Both arguments are file paths. The chain is copied first. An existing file takes the new chain and the old chain is freed. The same name in the same directory does nothing. |
+| `mv path path` | Rename or move one file. Both arguments are file paths. The chain is not copied. The same directory rewrites the name. Another directory writes a new entry and deletes the old name. An existing destination is refused. |
 | `md n hex` | Print 16 bytes from the bank. |
 | `disk` | Show card sectors and bytes. Mount a FAT32 volume when the FAT size is not zero. |
 | `cpm` | Mount `A` through `P` of the working directory on the next free bank, enter the CCP, and take the shell's port. The shell prints `Bank N`. When every bank already has drives, the shell prints `no bank`. |
-| `cpm path [n]` | Mount that directory on bank `n`, or on the next free bank when `n` is absent. `.` is the working directory. `..` is the parent. A warm bank prints `warm bank N` and keeps its drives. `rmb n` clears the task so a later mount can replace the drives. A missing `A` prints `A: not mounted`. |
+| `cpm path [n]` | Mount that directory path on bank `n`, or on the next free bank when `n` is absent. A warm bank prints `warm bank N` and keeps its drives. `rmb n` clears the task so a later mount can replace the drives. A missing `A` prints `A: not mounted`. |
 | `cpm n` | Enter bank `n` with its saved drives. The shell prints `Bank N`. A cleared warm lock is set again. A bank that has never mounted prints `no drives`. |
 | `format yes` | Cold-format the SD card as one MBR FAT32 partition of type `0x0C`. A protective MBR demands a retyped `yes` before any write. Any other second token prints usage and does not write. |
-| `xget name` | Receive one file into the working directory by XMODEM-128 CRC. A name may contain digits. |
+| `xget name` | Receive one file name into the working directory by XMODEM-128 CRC. A name may contain digits. A slash is refused. |
 | `banks` | Print banks 1–7 as cold, warm, stopped, or running. A saved tree also prints its directory. |
 | `halt` | Print `HALT` and stop. |
 | `help` | Print the machine line and the copyright line, then System, Disk, and Client, then the LED line. |
-| `mkcpm name` | Make CP/M drive tree `name/A`–`name/P`. Prints `Initialised CP/M: name`, or `exists` when the name is taken, or usage with no name. |
-| `flash name [hhhhh]` | Program a working directory file into the chip at a 4096-byte hex offset. No offset starts at address 0. Retype `yes` before an erase. |
+| `mkcpm name` | Make CP/M drive tree `name/A`–`name/P` in the volume root. The argument is one 8.3 name. A slash is refused. Prints `Initialised CP/M: name`, or `exists` when the name is taken, or usage with no name. |
+| `flash name [hhhhh]` | Program one file name from the working directory into the chip at a 4096-byte hex offset. No offset starts at address 0. A slash is refused. Retype `yes` before an erase. |
 
 A line that matches no command prints `yash: unknown command`.
 A command that lacks an argument prints `yash: expected argument`.
@@ -412,7 +412,7 @@ A duplicate block is acknowledged and not written. `CAN` (`0x18`) cancels. Thirt
 
 `mkcpm` makes a drive tree in the volume root. The tree is the named directory plus `A` through `P`, each with dot entries. The chain grows when one cluster is not enough (`mk_cpm_tree` in `src/monitor/fatfile.asm`). An existing name is refused. The command stays in the shell. The disk thread owns the card and runs the job.
 
-`cpm name` stores the sixteen drive clusters for the chosen bank. `cpm n` enters that bank from the saved drives and does not walk the card.
+`cpm path` stores the sixteen drive clusters for the chosen bank. `cpm n` enters that bank from the saved drives and does not walk the card.
 
 The mount fills a spare row.
 The shell copies that row when the bank has no client.

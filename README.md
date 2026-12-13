@@ -24,24 +24,24 @@ CP/M Plus, also called CP/M 3, is one user and one program. The banked system mo
 
 The prompt is `>`.
 
-- `cd` sets the working directory. `.` is the current directory. `..` is the parent. `cd ../..` climbs two levels. A path may start with `/`.
+- `cd [path]` sets the working directory. A path may start with `/`.
 - `pwd` prints the working directory.
-- `ls` lists a directory. `*` and `?` match a pattern. The line shows the attribute marks, the size, and the name. A footer shows the file count, the directory count, and the free bytes.
+- `ls [path]` lists that directory. A name uses `*` and `?` in the working directory. The line shows the attribute marks, the size, and the name. A footer shows the file count, the directory count, and the free bytes.
 - `disk` prints the card sector count and the byte count.
 - `cpm` mounts `A` through `P` of the working directory on the lowest free bank and starts CP/M. The shell stays at the prompt.
 - `cpm n` starts bank `n`. The shell stays at the prompt. A bank that has never been mounted still starts.
 - `cpm path n` mounts that directory on bank `n` when that bank has no client. A live client prints `warm bank N` and keeps its drives. Exit leaves the bank cold, so the same command starts it again.
 - At the shell, `Ctrl-[` moves the port that received the key to the next lower started client. `Ctrl-]` moves it to the next higher one. The shell is in that ring. A client owner receives `0x1B` and `0x1D` as data; from a client, `Ctrl-\` then `Ctrl-[` or `Ctrl-]` moves the port. A lone prefix is consumed and the next byte is delivered.
 - `Ctrl-P` and `Ctrl-N` replay the previous and the next command. The buffer is eight lines of 80 bytes. `Ctrl-C` abandons the line. `Ctrl-U` or `Ctrl-X` erases it. `DEL` cold-restarts the shell.
-- `rm name` deletes one file. A directory or a read-only file is refused.
-- `cp src dst` copies one file. The same name in the same directory does nothing.
-- `mv src dst` moves one file. An existing destination is refused.
+- `rm path` deletes one file. A directory or a read-only file is refused.
+- `cp path path` copies one file. The same name in the same directory does nothing.
+- `mv path path` moves one file. An existing destination is refused.
 - `banks` prints each bank as cold, warm, stopped, or running. A warm, stopped, or running row names its directory.
 - `rmb n` stops that client and clears the warm lock. The shell keeps the drive set. A later `cpm n` starts the bank again.
 - `halt` prints `HALT` and stops the machine.
-- `mkcpm name` makes the drive tree `name/A` through `name/P`.
+- `mkcpm name` makes the drive tree `name/A` through `name/P` in the volume root. The argument is one 8.3 name. A slash is refused.
 - `format yes` writes one MBR FAT32 partition.
-- `xget name` receives one file into the working directory by XMODEM-128 CRC.
+- `xget name` receives one file name into the working directory by XMODEM-128 CRC. A slash is refused.
 - `flash` jumps to the ROM burner at `0x0003`. It takes no filename. Send `flash` and a return while the window owns the port. When `Retype yes to program the chip.` appears, start the sender with `screen -X exec !!.`. When the log says `ready blocks=`, type `yes` at once. Do not use `lsx`. The send order is the Product flash section of `docs/architecture/monitor.md`.
 
 The shell prints `Bank N` before CP/M starts. `cpm n` on a client that is still running gives this port to that bank. The shell then waits with no port.

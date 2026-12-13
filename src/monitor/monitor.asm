@@ -217,7 +217,7 @@ s_help_head:
         IF PRODUCT
         defm "  flash - reset into the ROM burner", 10
         ELSE
-        defm "  flash name [hhhhh] - program a working directory file into the chip", 10
+        defm "  flash name [hhhhh] - program one file name from the working directory into the chip", 10
         ENDIF
         IF !PRODUCT
         defm "  md n hhhh - dump 16 bytes from bank n", 10
@@ -226,17 +226,17 @@ s_help_head:
         defm "  help - print this listing", 10
         defm 10, "Disk:", 10
         defm "  format yes - cold-format SD as MBR FAT32", 10
-        defm "  mkcpm name - make CP/M drive tree name/A-P", 10
-        defm "  cd [path] - working directory, . is here and .. is the parent", 10
+        defm "  mkcpm name - make CP/M drive tree name/A-P in the volume root", 10
+        defm "  cd [path] - working directory", 10
         defm "  pwd - print the working directory", 10
-        defm "  ls [path] - list a directory, * and ? match a pattern", 10
-        defm "  cp src dst - copy a file", 10
-        defm "  mv src dst - rename or move a file", 10
-        defm "  rm name - delete a file", 10
-        defm "  xget name - receive working directory file by XMODEM-128 CRC", 10
+        defm "  ls [path] - list that directory; a name uses * and ? here", 10
+        defm "  cp path path - copy a file", 10
+        defm "  mv path path - rename or move a file", 10
+        defm "  rm path - delete a file", 10
+        defm "  xget name - receive one file name in the working directory by XMODEM-128 CRC", 10
         defm 10, "Client:", 10
         defm "  cpm - mount A-P on the next free bank and start that task", 10
-        defm "  cpm path [n] - mount that directory, . is here and .. is the parent", 10
+        defm "  cpm path [n] - mount that directory", 10
         IF PRODUCT
         defm "  cpm n - start bank n, or take this port when it is running", 10
         defm "  Ctrl-[ / Ctrl-] - step this port at the shell prompt", 10
@@ -3519,7 +3519,7 @@ mkc_usage:
         ld hl, s_mkuse
         jp put_str
 
-s_mkuse:  defm "mkcpm name (drive tree name/A-P)", 10, 0
+s_mkuse:  defm "mkcpm name (drive tree name/A-P in the volume root)", 10, 0
 s_mkcp:   defm "Initialised CP/M: ", 0
 s_mktaken: defm "exists", 10, 0
 
