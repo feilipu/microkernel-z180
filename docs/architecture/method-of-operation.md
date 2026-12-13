@@ -192,7 +192,7 @@ Boot copies this bank. The ready lists live here. A client store at the same log
 | `0x0200`–`0x03FF` | Ready lists, TCBs, and the disk and console queues. The scheduler reads these while `BBR` is `0xF0`. `CODE_ORIGIN` is `0x0400`. |
 | `0x0400`–`0x0FFF` | The boot ROM, copied into the bank by `install_bank`. |
 | `0x1000`–`0x1FFF` | `planload`, copied into the bank by `install_bank`. The linked `shell_main` is not what runs here. |
-| `0x2000`–`0xDFFF` | The shell, the disk thread, mini-FAT, and `nu_decision`. In the seated map `shell_end` is `0xB546` and `secbuf` is `0xAB0E`. Later links move both. |
+| `0x2000`–`0xDFFF` | The shell, the disk thread, mini-FAT, and `nu_decision`. In the seated map `shell_end` is `0xB544` and `secbuf` is `0xAB0C`. Later links move both. |
 | `0xE000`–`0xE8FF` | The CCP image held in the shell bank. `cpm` copies from bank 0, not from here. The disk stack is `0xE100`. The idle stack is `0xE500`. |
 | `0xE900`–`0xEFFF` | The BDOS stub. The base is `0xE900`. The standard entry is `0xE906`. The stub is `0x700` bytes and ends at `0xF000`. The shell stack is `0xE900`. |
 

@@ -72,7 +72,7 @@ Do not add a 512-byte buffer in a client bank. `secbuf` is the host buffer. Comm
 
 ## Docs and the seated chip
 
-The architecture pages state this contract. The built image gets its CRC from `pack_plan`; do not invent one. The current tree packs to CRC `0xD7A7` with length `0x1FF7E`. That image is not seated yet. CRC `0xC57B` is the seated image. It carries the fixed DPB/vector, the per-file 8 KB map, the `/X0` raw path, and the reader device. CRC `0xA1DC` was the seat before that. CRC `0xDAE7` was the seat before that. CRC `0xEA45` and CRC `0xD190` were the two seats before that. `tests/storage/product/check.sh` requires `0x1ff7e` and `0xd7a7` in `docs/architecture/targets.md`; update the current-tree CRC there from the packer's own output after any further change.
+The architecture pages state this contract. The built image gets its CRC from `pack_plan`; do not invent one. The current tree packs to CRC `0xD7A7` with length `0x1FF7E`. That image is seated. It carries the fixed DPB/vector, the per-file 8 KB map, the `/X0` raw path, and the reader device. CRC `0xC57B` was the previous seat. CRC `0xA1DC` was the seat before that. CRC `0xDAE7` was the seat before that. CRC `0xEA45` and CRC `0xD190` were the two seats before that. `tests/storage/product/check.sh` requires `0x1ff7e` and `0xd7a7` in `docs/architecture/targets.md`; update the current-tree CRC there from the packer's own output after any further change.
 
 ## Deviations recorded by the build
 
