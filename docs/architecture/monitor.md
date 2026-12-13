@@ -21,7 +21,7 @@ The named rollback image is `rom-backups/known-good-romwbw.bin`.
 
 ## For an agent
 
-The agent file is `AGENTS.md`. Build and the host check run on the Ubuntu container. Programmer and serial stay on the Mac.
+The agent file is `AGENTS.md`. The assembler is `z88dk-z80asm` on `PATH`. Set `CPM_IDE` to a CPM-IDE checkout. The boot link takes `Z88DK` for the z88dk tree.
 
 `z88dk-ticks` runs Z180 DMA0. `tests/host/dma-probe` requires the 30-instruction rate loop to move 40 bytes in 360 ticks. The shell model returns `-1` for a DMA register and for the MMU ports `0x38`, `0x39`, `0x3A`, and `0x3F`. It mirrors the span into its table. The model is `tests/models/shell-monitor.lua`.
 
@@ -35,7 +35,7 @@ The part name for minipro 0.7.4 is `SST39SF040`. `SST39SF040@DIP32` is not in th
 
 The product map is in `docs/architecture/targets.md` and in `src/kernel/z180.inc`. The kernel has no RAM bank. The shell uses `BBR` `0xF0`. Seven CP/M clients use `BBR` `0x80` through `0xE0`. Bank 7 is `BBR` `0xE0`.
 
-The product shell does not write `BBR` from the command loop. `md` and the guest disk gate stay in the standalone shell. `cpm` starts a client and returns to the prompt. `rmb` clears one. The shell steps the port with `Ctrl-[` (`0x1B`) and `Ctrl-]` (`0x1D`). A client receives those two bytes as application data; `ESC` reaches a CP/M program. From a client, `Ctrl-\` (`0x1C`) is the step prefix: `Ctrl-\ Ctrl-[` steps down and `Ctrl-\ Ctrl-]` steps up. A lone prefix is consumed and the next byte is delivered. The shell may be left with no port. A step back onto the shell prints `Returned`. There is no `con` command. A bank copy goes through `dma_span`. An address at or above `0xF000` is common. A zero length copies nothing.
+The product shell does not write `BBR` from the command loop. `md` and the guest disk gate stay in the standalone shell. `cpm` prints `Bank N` and gives the shell's port to the client. The shell waits with no port and does not print `>`. `rmb` clears one from the shell prompt. The shell steps the port with `Ctrl-[` (`0x1B`) and `Ctrl-]` (`0x1D`). A client receives those two bytes as application data; `ESC` reaches a CP/M program. From a client, `Ctrl-\` (`0x1C`) is the step prefix: `Ctrl-\ Ctrl-[` steps down and `Ctrl-\ Ctrl-]` steps up. A lone prefix is consumed and the next byte is delivered. The shell may be left with no port. A step back onto the shell prints `Returned`. There is no `con` command. A bank copy goes through `dma_span`. An address at or above `0xF000` is common. A zero length copies nothing.
 
 The microkernel switch lives in common RAM. The shell bank holds the shell, the disk task, idle, and `nu_decision`. The ASCI rings are in common RAM at `0xFB80`–`0xFE7F`. Boot copies the ROM window into the shell bank. A TRAP in the shell kills that task. `JP 0` in the shell restarts the command loop.
 
@@ -47,7 +47,7 @@ Link addresses are symbols in `build/images/product/system.map`. `cpm` starts th
 
 `flash` takes no filename. A token after `flash` prints `flash takes no argument` and returns. The shell must own ASCI0; if it is on ASCI1 or has no port it prints `flash needs ASCI0; Ctrl-[ to return the shell` and returns. The bare command prints `Retype yes to program the chip.` and reads one line. Any answer other than `yes` prints `program aborted` and returns. Only then does it jump to ROM `0x0003`.
 
-The burner copies sector 0 into SRAM at physical `0x80000`. It reads the SST id before it receives the image. A part that is not `0xBFB7` prints `flash: id XXXX, expected BFB7` and cold-boots the intact image without an erase. A good image is received into physical RAM at `0x81000` by XMODEM-128 CRC and programmed from chip `0x1000`. Sector 0 is not erased. An address at or above `0x80000` is refused. The image length must be below `0x7EB00`: the burner's 128-byte chunk and scratch sit at `0xFFB00` and `0xFFC00`, and a longer image would overwrite them. The same header check runs at cold boot. A longer header prints `flash: image check failed` and cold-boots without an erase. A finished program cold-boots through `fl_reset`.
+The burner copies sector 0 into SRAM at physical `0x80000`, then writes `BBR` `0x80` so it runs from that copy. That value matches CP/M bank 1. The burner does not start CP/M. Cold boot does not write `BBR` `0x80`. The burner reads the SST id before it receives the image. A part that is not `0xBFB7` prints `flash: id XXXX, expected BFB7` and cold-boots the intact image without an erase. A good image is received into physical RAM at `0x81000` by XMODEM-128 CRC and programmed from chip `0x1000`. Sector 0 is not erased. An address at or above `0x80000` is refused. The image length must be below `0x7EB00`: the burner's 128-byte chunk and scratch sit at `0xFFB00` and `0xFFC00`, and a longer image would overwrite them. The same header check runs at cold boot. A longer header prints `flash: image check failed` and cold-boots without an erase. A finished program cold-boots through `fl_reset`.
 
 A failure before the first erase prints a named line and cold-boots the intact image: `flash: no image`, `flash: transfer cancelled`, `flash: image crc`, `flash: image length`, or `flash: image check failed`. A failure after the first erase prints `flash: erase at 0xNNNNN` or `flash: program at 0xNNNNN`, then `resend or reset`, and re-enters the burner at address `0x0003`. It does not boot the partly erased image; restart the sender and resend. A cold boot of an invalid image still writes `0xE5` to I/O port 1 and halts. Press the reset button for that case. Do not pulse DTR.
 
@@ -98,7 +98,7 @@ Sector 0 is the boot ROM. The plan payload at physical `0x1000` copies the kerne
 
 ![Sector 0, the shell page, and a CP/M bank](../diagrams/shell-copy.svg)
 
-`cpm` copies the CCP and the BDOS stub from the flash window at `BBR` 0, starting at the CCP head, for the span up to `0xF000`. It then plants page zero in the asked bank. `JP` at `0x0000` is BIOS WBOOT `0xFF03`. `JP` at `0x0005` lands on `0xE906`. Address `0x0066` stays inside the FCB. NMI is not handled. The TPA runs from `0x0100` up to the BDOS entry at `0xE906`. The CCP occupies the top of that area. A program may store there. The kernel keeps no stack and no storage in it. The create copy does not fill the TPA below the CCP. A return from the program, BDOS function 0, and a warm boot copy the CCP back from bank 0.
+`cpm` copies the CCP and the BDOS stub from the flash window at `BBR` 0, starting at the CCP head, for the span up to `0xF000`. It then plants page zero in the asked bank. `JP` at `0x0000` is BIOS WBOOT `0xFF03`. `JP` at `0x0005` lands on `0xE906`. Address `0x0066` stays inside the FCB. NMI is not handled. The TPA runs from `0x0100` up to the BDOS entry at `0xE906`. The CCP occupies the top of that area. A program may store there. The kernel keeps no stack and no storage in it. The create copy does not fill the TPA below the CCP. A return from the program, BDOS function 0, and a warm boot copy the CCP back from the flash window at `BBR` 0. That window is not a CP/M bank.
 
 The shell prints `Bank N`. A new client takes the port the shell holds, so a mount enters that client. The shell waits with no port. A client with no serial port stays scheduled. Its console output is held in the shared pool: 128 bytes for one detached task, or 128 each for two; a third is dropped while the task keeps running. Console input yields until a port is bound, then waits for a byte. `banks` names that client warm and prints the directory `cpm` mounted, in the same form as the yash row (`1 warm /SYS`). A stopped or running row names that directory too. A cold row does not. The shell row is the port digit, a space, and `shell`. While the shell holds ASCI0 that row is `0 shell`. `cpm n` on a client that is still held gives this port to that bank. The shell then waits with no port. A refused bind prints `busy`. A shell with no port leaves the new client detached and prints `client no port`.
 
@@ -237,7 +237,7 @@ Open (function 15) and read (function 20) do not take a claim. The product refus
 Functions 21, 22, and 34 take one write claim for that file. A second writer is refused.
 A read does not take a claim, so a write can still start during a read.
 Function 23 moves the claim. Function 30 is refused while another bank holds the name.
-Close releases this bank's claim on that name. Function 13 drops every claim of the bank. A sequential read past the last record drops that file's claim. `rmb` records the bank so the disk thread drops its claims.
+Close releases this bank's claim on that name. Function 13 clears the login vector and the open-file cache. It does not drop write claims. A sequential read does not drop a claim. `rmb` records the bank so the disk thread drops its claims.
 The CCP treats `0xFF` as not found, so a name with no drive tries `A:` as well.
 
 Functions 12, 25, 26, and 32 serve the drive, DMA, and the user number.
@@ -247,23 +247,17 @@ UC1 follows CRT.
 A reader that is not TTY returns Ctrl-Z.
 LPT:, UL1:, and a punch that is not TTY discard the byte.
 
-The FCB stores the start cluster and the size.
-A later read uses that chain when the lock is gone.
+A later read looks the name up. The claim is not the file chain.
 
-![The file lock drops, and the FCB keeps the chain](../diagrams/file-lock.svg)
+![A write claim is the directory cluster and the name](../diagrams/file-lock.svg)
 Each bank keeps its own `A` through `P` cluster table.
 That table survives a warm boot.
 
 ![Letter directories become CP/M drives](../diagrams/drive-mount.svg)
 Erase, make, write, and rename update the drive directory.
-Random read, random write, and file size use the same gate.
+Random read, random write, and file size use the same disk thread.
 
-Users 0 to 15 share one directory on each drive.
-A search entry carries that user number.
-A drive byte of `?` selects the current drive.
-A `?` in the extent returns every extent of the file.
-A number in the extent returns that extent only.
-The compiler drive has no `OPTIM.COM`, so a Hi-Tech run does not pass `-O`.
+One directory on each letter holds that drive's files. File calls succeed only for user 0. Another user misses. A numbered-drive search is user 0 only. A search whose drive byte is `?` scans the current drive and does not test the user. A file call whose drive byte is `?` prints Select. A synthesized directory entry is user 0. `?` in the extent and in S2 returns every existing extent. A number in the extent returns that extent in module 0.
 
 Function 27 returns the fixed 8 MB allocation vector in `bdos_rec`.
 The vector is always 128 bytes and is not written into the TPA.
@@ -275,17 +269,16 @@ The CP/M record buffer is `bdos_rec`, 128 bytes, inside the BDOS.
 The host sector buffer is `secbuf`, 512 bytes, in the disk server's bank or in common memory.
 A client read or write is a host disk call. The sector lands in `secbuf`. DMA0 then copies one 128-byte record from the shell `bdos_rec` to the caller's `bdos_dma`. Function 27 lands in the caller's `bdos_rec`.
 The BDOS returns the DPB address in HL; B returns the same high byte as H.
-DMAP shows the same file count in each user column.
 
 The BIOS jump table is at `0xFF00`.
 `WBOOT` is at `0xFF03`.
 
 `cpm` stores the bank number in `cpm_bank` and the `BBR` value in `cpm_bbr`.
-On this image `ccp_warm` starts that client and returns to the prompt.
+On this image `ccp_warm` starts that client and gives it the shell's port. The command loop then waits with no port and does not print `>`.
 `plant_page0` writes `JP` at `0x0000` to `0xFF03` and `JP` at `0x0005` to `0xE906`.
-A return from the program, BDOS function 0, and BIOS WBOOT copy the CCP back from bank 0, then enter it. A TRAP kills the client.
+A return from the program, BDOS function 0, and BIOS WBOOT copy the CCP back from the flash window at `BBR` 0, then enter it. A TRAP kills the client.
 `exit` returns to the shell prompt.
-The built image copies the CCP back from bank 0 through `ccp_reload` on a program return, function 0, and warm boot, in one 2304-byte DMA, then enters it.
+The built image copies the CCP back from the flash window at `BBR` 0 through `ccp_reload` on a program return, function 0, and warm boot, in one 2304-byte DMA, then enters it.
 
 The shell steps the port with `Ctrl-[` (`0x1B`) and `Ctrl-]` (`0x1D`).
 The shell is in that ring. The shell may hold neither port.

@@ -9,7 +9,7 @@
   <rect x="24" y="84" width="1132" height="150" rx="12" fill="#e7f0f8" stroke="#1f4e79" stroke-width="2"/>
   <text x="40" y="112" font-family="sans-serif" font-size="16" font-weight="700" fill="#1f4e79">1. Socket flash · src/boot/bootrom.asm · sector 0</text>
   <text x="40" y="140" font-family="sans-serif" font-size="15" fill="#1c2833">Reset enters boot_main with BBR at 0. That path does not copy this sector.</text>
-  <text x="40" y="164" font-family="sans-serif" font-size="15" fill="#1c2833">burn_enter at 0x0003 copies it to SRAM 0x80000, then writes BBR 0x80.</text>
+  <text x="40" y="164" font-family="sans-serif" font-size="15" fill="#1c2833">burn_enter copies sector 0 to SRAM at 0x80000, then sets BBR 0x80 so the burner runs from that RAM. Cold boot does not.</text>
   <text x="40" y="188" font-family="sans-serif" font-size="15" fill="#1c2833">A valid header continues at physical 0x1000. flash enters at 0x0003.</text>
   <text x="40" y="212" font-family="sans-serif" font-size="15" fill="#1c2833">That command programs from 0x1000. It does not erase sector 0.</text>
 
@@ -28,11 +28,11 @@
   <rect x="24" y="486" width="1132" height="260" rx="12" fill="#fff6e8" stroke="#b9770e" stroke-width="2"/>
   <text x="40" y="514" font-family="sans-serif" font-size="16" font-weight="700" fill="#9a6408">3. proof_main · install the shell bank · jp nu_decision</text>
   <text x="40" y="542" font-family="sans-serif" font-size="15" fill="#1c2833">Store the kernel canary. Start PRT0 at reload 7199. Set in_kernel.</text>
-  <text x="40" y="566" font-family="sans-serif" font-size="15" fill="#1c2833">install_bank copies logical 0x0000–0xEFFF from bank 0 into BBR 0xF0 only.</text>
+  <text x="40" y="566" font-family="sans-serif" font-size="15" fill="#1c2833">install_bank copies logical 0x0000–0xEFFF from the flash window into BBR 0xF0 only.</text>
   <text x="40" y="590" font-family="sans-serif" font-size="15" fill="#1c2833">Map 0xF0. Clear KDATA through 0x0400. Start ASCI0 and ASCI1 at 115200 8N2.</text>
   <text x="40" y="614" font-family="sans-serif" font-size="15" fill="#1c2833">Plant JP at 0 to shell_trap. Do not write at 0x0066.</text>
   <text x="40" y="638" font-family="sans-serif" font-size="15" fill="#1c2833">Frame the disk thread and idle in the shell bank. shell_bind frames the shell and binds ASCI0.</text>
   <text x="40" y="662" font-family="sans-serif" font-size="15" fill="#1c2833">Banks 0x80 through 0xE0 stay empty until cpm.</text>
   <text x="40" y="686" font-family="sans-serif" font-size="15" fill="#1c2833">jp nu_decision runs the first thread. That decision is the end of boot.</text>
-  <text x="40" y="720" font-family="sans-serif" font-size="15" fill="#1c2833">0x80 is CP/M bank 1. The ready lists are in the shell bank at 0x0200.</text>
+  <text x="40" y="720" font-family="sans-serif" font-size="15" fill="#1c2833">The burner 0x80 is that SRAM copy. CP/M bank 1 uses the same BBR later, and cold boot leaves it empty.</text>
 </svg>

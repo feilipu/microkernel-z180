@@ -6,7 +6,7 @@ The product targets are the Small Computer Workshop boards in `docs/architecture
 
 ## What this tree links
 
-`tools/z88dk_link.py` passes these files to `z88dk-z80asm -mz180`. Paths are under `/home/phillip/src/z88dk`.
+`tools/z88dk_link.py` passes these files to `z88dk-z80asm -mz180`. Paths are under the z88dk checkout named by `Z88DK`.
 
 disk-filesystem:
 
@@ -202,7 +202,7 @@ The four `tools/adapt/*.py` scripts apply this reorder when they copy putc. `get
 
 ## diskio-bounded-wait
 
-File: `/home/phillip/src/z88dk-libraries/diskio_sd/source/diskio_sd.c`. It is not in the z88dk tree. `wait_ready` is `while(true)`, and the deadlines are `endTime += 200` (4 seconds at a 20 ms HBIOS tick) and `endTime += 50` (1 second).
+File: `z88dk-libraries/diskio_sd/source/diskio_sd.c`. It is not in the z88dk tree. `wait_ready` is `while(true)`, and the deadlines are `endTime += 200` (4 seconds at a 20 ms HBIOS tick) and `endTime += 50` (1 second).
 
 Current behavior. A missing card spins. The tick source is HBIOS. This nucleus counts a 256 Hz PRT, and a miss must return `STA_NODISK` (`0x02`).
 

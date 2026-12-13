@@ -28,9 +28,9 @@ The shell document is `docs/architecture/monitor.md`. The board file is `docs/ar
 
 ## Build
 
-Build on the Ubuntu container. The tree there is `/data/microkernel-z180`. On the Mac the same tree is `/Users/phillip/Container/ubuntu-data/microkernel-z180`. Enter it with `hc exec --on ubuntu`. Do not stop the container. The z88dk names are on `PATH` there.
+The assembler is `z88dk-z80asm`. It must be on `PATH`.
 
-The assembler is `z88dk-z80asm`. The CCP source is the CPM-IDE tree at `/home/phillip/src/CPM-IDE`. Override that path with `CPM_IDE` when the checkout is elsewhere.
+The CCP source is a CPM-IDE checkout. Set `CPM_IDE` to that checkout. The boot link takes `Z88DK` for the z88dk tree.
 
 From the repository root, `make -C src/monitor` writes the shell file. `make monitor-check` assembles it again and runs the host check. That check is `tests/shell/monitor/check.sh` and `tests/models/shell-monitor.lua`. It is not part of `make check`.
 

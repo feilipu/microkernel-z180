@@ -54,9 +54,9 @@ The shell bank holds the shell program and the disk server. The host sector buff
 
 Common RAM keeps the switch, the interrupt code, and the tick count. The ready lists and the TCBs stay at `0x0200` in the shell bank. They are not in common RAM.
 
-Boot loads the shell into `BBR` `0xF0`. It leaves banks `0x80` through `0xE0` empty. `cpm` copies one client into the asked bank and returns to the shell prompt. The kernel stays in common RAM.
+Boot loads the shell into `BBR` `0xF0`. It leaves banks `0x80` through `0xE0` empty. `cpm` copies one client into the asked bank, prints `Bank N`, and gives it the shell's port. The shell waits with no port and does not print `>`. The kernel stays in common RAM.
 
-The CCP is linked at logical `0xE000`. The BDOS base is `0xE900`. The standard entry is the `JP` at `0xE906`. The word at `0x0006` is that entry. It is the lowest byte the system owns. The TPA is `0x0100` up to it. A program sets its own stack there and may overwrite the CCP. The kernel has no stack and no storage in that range. `cpm` DMA-copies `0x1000` bytes from the flash window at `BBR` 0, logical `0xE000`, into the asked bank. That window is not CP/M bank 0. `cpm 0` is refused. The task PC is the CCP. A return from the program, BDOS function 0, and a warm boot copy `0xE000`–`0xE8FF` back from bank 0 before the CCP runs. The word at `0x0001` is the common BIOS warm slot at `0xFF03`. Console programs enter the BIOS table. Disk calls use the BDOS. The built image does this copy. It does not reserve a client stack under `0xE900`; the program's own stack is the program's.
+The CCP is linked at logical `0xE000`. The BDOS base is `0xE900`. The standard entry is the `JP` at `0xE906`. The word at `0x0006` is that entry. It is the lowest byte the system owns. The TPA is `0x0100` up to it. A program sets its own stack there and may overwrite the CCP. The kernel has no stack and no storage in that range. `cpm` DMA-copies `0x1000` bytes from the flash window at `BBR` 0, logical `0xE000`, into the asked bank. That window is not CP/M bank 0. `cpm 0` is refused. The task PC is the CCP. A return from the program, BDOS function 0, and a warm boot copy `0xE000`–`0xE8FF` back from the flash window at `BBR` 0 before the CCP runs. The word at `0x0001` is the common BIOS warm slot at `0xFF03`. Console programs enter the BIOS table. Disk calls use the BDOS. The built image does this copy. It does not reserve a client stack under `0xE900`; the program's own stack is the program's.
 
 The product disk thread mounts the card on the first request. Boot copies the ROM window into the shell bank. The disk task and the idle task run in that bank. A frame built in flash returns to address 0.
 
@@ -193,7 +193,7 @@ Boot copies this bank. The ready lists live here. A client store at the same log
 | `0x0400`–`0x0FFF` | The boot ROM, copied into the bank by `install_bank`. |
 | `0x1000`–`0x1FFF` | `planload`, copied into the bank by `install_bank`. The linked `shell_main` is not what runs here. |
 | `0x2000`–`0xDFFF` | The shell, the disk thread, mini-FAT, and `nu_decision`. In the seated map `shell_end` is `0xB544` and `secbuf` is `0xAB0C`. Later links move both. |
-| `0xE000`–`0xE8FF` | The CCP image held in the shell bank. `cpm` copies from bank 0, not from here. The disk stack is `0xE100`. The idle stack is `0xE500`. |
+| `0xE000`–`0xE8FF` | The CCP image held in the shell bank. `cpm` copies from the flash window at `BBR` 0, not from here. The disk stack is `0xE100`. The idle stack is `0xE500`. |
 | `0xE900`–`0xEFFF` | The BDOS stub. The base is `0xE900`. The standard entry is `0xE906`. The stub is `0x700` bytes and ends at `0xF000`. The shell stack is `0xE900`. |
 
 ### CP/M bank
@@ -243,7 +243,7 @@ The seated boot is sector 0, then the plan payload at physical `0x1000`.
 
 ### 2.1 Sector 0
 
-`src/boot/bootrom.asm` is sector 0 of the SST39SF040. Reset enters `boot_main` with `BBR` at 0. That path does not copy the sector. A valid header continues at physical `0x1000` (`src/boot/planload.asm`). The shell `flash` command enters `burn_enter` at `0x0003`. That path writes `BBR` 0, copies the sector to SRAM at physical `0x80000`, then writes `BBR` `0x80` and programs from chip `0x1000`. It does not erase sector 0. The clock gate is `docs/bench/bench-inventory.md`. The seated steps are `docs/bench/board-test.md`.
+`src/boot/bootrom.asm` is sector 0 of the SST39SF040. Reset enters `boot_main` with `BBR` at 0. That path does not copy the sector. A valid header continues at physical `0x1000` (`src/boot/planload.asm`). The shell `flash` command enters `burn_enter` at `0x0003`. That path writes `BBR` 0, copies the sector to SRAM at physical `0x80000`, then writes `BBR` `0x80` so the burner continues from that RAM copy. The value matches CP/M bank 1. The burner does not start CP/M. Cold boot does not write `BBR` `0x80`. The burner programs from chip `0x1000` and does not erase sector 0. The clock gate is `docs/bench/bench-inventory.md`. The seated steps are `docs/bench/board-test.md`.
 
 ### 2.2 Plan payload
 
@@ -260,7 +260,7 @@ The seated boot is sector 0, then the plan payload at physical `0x1000`.
 `proof_main` in `src/kernel/system.asm` does not create a client. It does not write at `0x0066`.
 
 1. Store the kernel canary, load the kernel stack, and set `in_kernel`. Start PRT0 at reload 7199.
-2. Enable interrupts. `install_bank` copies logical `0x0000`–`0xEFFF` from bank 0 into `BBR` `0xF0` only. A strike during the copy is kernel mode and does not save a task SP.
+2. Enable interrupts. `install_bank` copies logical `0x0000`–`0xEFFF` from the flash window at `BBR` 0 into `BBR` `0xF0` only. A strike during the copy is kernel mode and does not save a task SP.
 3. Disable interrupts. Map `BBR` `0xF0`. Clear `KDATA` through `CODE_ORIGIN`. The copy left ROM bytes there.
 4. Initialise ASCI0 and ASCI1. `asm_asci1_init` programs 9600 baud. The next write sets `CNTLB1` to `0x01`, so the port runs at 115200.
 5. Map the shell bank. Plant `JP` at `0x0000` to `shell_trap`.
@@ -273,7 +273,7 @@ The seated boot is sector 0, then the plan payload at physical `0x1000`.
 
 A thread is a TCB plus a register image. The image lives in the TCB's 22-byte kernel-owned frame slot; only the 2-byte return PC stays on the task stack. The TCB fields are SP, BBR, I, priority, state, a one-byte syscall result flag, the result byte, a list item, and the frame slot (`src/kernel/z180.inc`). `I` is stored for the banked fault and kill path; `task_resume` forces `I = 0xFF` on every resume, so a task store to `I` does not survive. State is `READY` (0) or `BLOCKED` (1). The TCBs sit in the shell bank at `0x0200`. The clients are A through G. `pxCurrentTCB` in common memory points at the running one.
 
-Boot inserts the shell ready, with the disk server and idle. The seven client banks stay empty until `cpm`. `cpm` creates one client and returns to the prompt. A bank that has never mounted still starts. The product does not print `no drives`. The shell then blocks in `FN_CONIN`, so the disk thread and the clients run. `rmb` clears a client while the shell is at that prompt.
+Boot inserts the shell ready, with the disk server and idle. The seven client banks stay empty until `cpm`. `cpm` prints `Bank N`, creates one client, and gives it the shell's port. The shell returns to the command loop, skips `>`, and waits in `getline` with no port. A bank that has never mounted still starts. The product does not print `no drives`. The disk thread and the client run. `rmb` clears a client from the shell prompt, after a port has returned.
 
 A second `FN_SHELL` while one take is current returns `0xFF`. The first taker stays blocked. `FN_RELEASE` clears `SHELL_FROM`. A kill of the monitor wakes that taker and clears `SHELL_FROM`. A kill of the taker clears `SHELL_FROM` and does not wake it.
 
@@ -290,7 +290,7 @@ A yield from that task does not run the disk thread.
 
 `build_frame` (`src/kernel/system.asm`) maps the thread's bank, plants the task canary, and builds a FreeRTOS Z180 register image once: PC, AF, a synthesised IFF word, then the remaining registers. It copies the 22-byte image into the TCB frame slot and writes the return PC at `frame_top - 2`, so `TCB_SP` points at that PC. The IFF word is `ld a, 0x7F` / `inc a`, which sets the overflow flag. The restore treats overflow as "interrupts were enabled". The list item is inserted at the tail of that priority's ready list.
 
-`cpm` is a placement into an existing TCB. `client_load` DMA-copies the CCP from bank 0 into the asked bank. `plant_page0` plants page zero and writes `JP ccp_reload` at the return site. `cpm 0` is refused. `JP 0` at the end of a program enters `cpm_bios_wboot` at `0xFF03`. A program return, a warm boot, and BDOS function 0 enter `ccp_reload`, which copies `0xE000`–`0xE8FF` back from bank 0 in one 2304-byte DMA burst, re-applies the return-site patch, and enters `_cpm_ccp_head` with C = (user << 4) | drive. The reloader is register-only and parks SP on `bdos_stack` at entry, so an interrupt frame cannot land in the copy. The live stub at `0xE900`–`0xEFFF` is not copied. The allocation cache sits past `0xE8FF`, so a program exit does not clear it.
+`cpm` is a placement into an existing TCB. `client_load` DMA-copies the CCP from the flash window at `BBR` 0 into the asked bank. `plant_page0` plants page zero and writes `JP ccp_reload` at the return site. `cpm 0` is refused. `JP 0` at the end of a program enters `cpm_bios_wboot` at `0xFF03`. A program return, a warm boot, and BDOS function 0 enter `ccp_reload`, which copies `0xE000`–`0xE8FF` back from the flash window at `BBR` 0 in one 2304-byte DMA burst, re-applies the return-site patch, and enters `_cpm_ccp_head` with C = (user << 4) | drive. The reloader is register-only and parks SP on `bdos_stack` at entry, so an interrupt frame cannot land in the copy. The live stub at `0xE900`–`0xEFFF` is not copied. The allocation cache sits past `0xE8FF`, so a program exit does not clear it.
 
 ### 3.2 Run
 
@@ -335,7 +335,7 @@ BDOS entry shape matches CPM-IDE 3.0 (and classic BDOS): 6 serial bytes at +0 (`
 
 | BDOS function | Where it runs |
 | --- | --- |
-| 0 warm boot | `cpm_bios_wboot` at `0xFF03`. A TRAP kills the task. Otherwise `ccp_reload` copies the CCP back from bank 0 and restarts it. |
+| 0 warm boot | `cpm_bios_wboot` at `0xFF03`. A TRAP kills the task. Otherwise `ccp_reload` copies the CCP back from the flash window at `BBR` 0 and restarts it. |
 | 1, 2, 11 console | Product function 2 is `cpm_bios_conout_body` in common. The port lookup hits `port_cache`, and the byte still enters `FN_CONOUT`. Product function 11 is `fn11`: the status check stays in this bank, and an empty console yields once, then returns 0. Function 1 waits in `cpm_bios_conin_body`. The proof image calls `FN_CONST`, `FN_CONIN`, and `FN_CONOUT`. |
 | 10 line editor | `go_line` calls the CPM-IDE `ed_line` in this bank (`src/cpm/bdos.asm:88–109`). |
 | 13–23 and 33–35 | `disk_go`. The disk thread runs the ROM. Function 13 still pulls and pushes the whole context. |
@@ -449,7 +449,7 @@ Mini-FAT is the z88dk classic sources linked by `tools/z88dk_link.py`. The shell
 | z88dk `libsrc/target/scz180/device/csio/z180/csio_sd_*.asm` and `libsrc/l/util/8-8080/l_mirror.asm` | linked objects | storage-disk stage |
 | `tests/storage/disk/image/sdconst.inc` | source file (`diskio-bounded-wait`) | storage-disk stage (`sdtime.asm` reads the constants) |
 
-ASCI and page zero are still generated by `tools/adapt/*.py` for the case that includes the fragment. Minifat and CSI/O are linked by `tools/z88dk_link.py`. The z88dk tree is `/home/phillip/src/z88dk`. The CPM-IDE tree is `/home/phillip/src/CPM-IDE`. `docs/architecture/reuse.md` is the case-by-case account. `docs/upstream/z88dk-additions.md` is the list of gaps.
+ASCI and page zero are still generated by `tools/adapt/*.py` for the case that includes the fragment. Minifat and CSI/O are linked by `tools/z88dk_link.py`. Set `Z88DK` to the z88dk checkout and `CPM_IDE` to the CPM-IDE checkout. `docs/architecture/reuse.md` is the case-by-case account. `docs/upstream/z88dk-additions.md` is the list of gaps.
 
 ## 8. Finding the line
 
@@ -457,7 +457,7 @@ Open `src/` for the procedure in sections 3 through 6. Open the directory named 
 
 ## 9. Console switch
 
-The shell moves the port with `Ctrl-[` and `Ctrl-]`; the key is not delivered to the shell. A client receives `0x1B` and `0x1D` as data and steps with `Ctrl-\` first. The shell is in that ring. `cpm` starts a client and returns to the prompt. `rmb` clears one bank. The procedure is `docs/architecture/console-and-disks.md`.
+The shell moves the port with `Ctrl-[` and `Ctrl-]`; the key is not delivered to the shell. A client receives `0x1B` and `0x1D` as data and steps with `Ctrl-\` first. The shell is in that ring. `cpm` prints `Bank N` and gives the shell's port to the client. The shell waits with no port. `rmb` clears one bank from the shell prompt. The procedure is `docs/architecture/console-and-disks.md`.
 
 ## 10. FreeRTOS and MP/M
 

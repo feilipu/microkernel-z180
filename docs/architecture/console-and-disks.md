@@ -1,6 +1,6 @@
 # Console switch
 
-The product shell is `BBR` `0xF0`, physical `0xF0000` to `0xFEFFF`. CP/M clients 1 to 7 are `BBR` `0x80` through `0xE0`. `cpm n` starts bank `n` and returns to the prompt. `cpm n` on a running bank gives this port to that bank, and the shell waits with no port. `rmb n` clears that bank. There is no `con` command. The procedure of the nucleus is `docs/architecture/method-of-operation.md`.
+The product shell is `BBR` `0xF0`, physical `0xF0000` to `0xFEFFF`. CP/M clients 1 to 7 are `BBR` `0x80` through `0xE0`. `cpm` and `cpm n` print `Bank N` and give this port to the client. The shell waits with no port and does not print `>`. A running bank takes the port the same way. `rmb n` clears that bank from the shell prompt. There is no `con` command. The procedure of the nucleus is `docs/architecture/method-of-operation.md`.
 
 ## Switching consoles
 

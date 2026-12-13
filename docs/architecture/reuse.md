@@ -11,7 +11,7 @@ Reused, through `tools/adapt/bank_loader.py`:
 - z88dk `lib/crt/newlib/crt_page_zero_z180.inc`, with the reset `push af` removed and with three `nop` bytes at `0x0066` in place of `jp l_retn` (`tools/adapt/bank_loader.py`). NMI is not handled. The omission is `page0-reset-push` in `docs/upstream/z88dk-additions.md`.
 - The ASCI0 init and putc path: `asm_z180_push_di.asm`, `asm_z180_pop_ei.asm`, the ASCI0 buffer files, and `asm_asci0_flush_Rx.asm`, `asm_asci0_flush_Tx.asm`, `asm_asci0_reset.asm`, `asm_asci0_init.asm`, `asm_asci0_putc.asm`. The copied init's mode symbol is rewritten to `CNTLA0_MODE_8N2` (`asci-frame-8n2`).
 
-The assembler include path adds `/home/phillip/src/z88dk/lib` (`src/boot/Makefile`). `src/boot/loader.asm` also includes `src/boot/z180.inc` from the same directory.
+The assembler include path adds the z88dk `lib` directory (`src/boot/Makefile`, from `Z88DK`). `src/boot/loader.asm` also includes `src/boot/z180.inc` from the same directory.
 
 New. The bounce copier, the checksum, and `bbr_commit` (`src/boot/loader.asm`). The loader says page zero is the z88dk template and console output is `asm_asci0_init` / `asm_asci0_putc`.
 

@@ -1,37 +1,37 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 560" width="1100" height="560" role="img" aria-labelledby="title desc">
-  <title id="title">File lock and FCB chain</title>
-  <desc id="desc">An open stores the cluster and the size in the lock and in the FCB. A sequential read past the last record drops that lock. Function 13 drops every lock of the bank. A later read uses the chain in the FCB.</desc>
+  <title id="title">Write claim</title>
+  <desc id="desc">A write stores the directory cluster and the 11-byte name. Close releases that claim. Function 13 clears login and the open-file cache and does not drop write claims. A later read looks the name up again.</desc>
   <rect width="1100" height="560" fill="#f6f3ee"/>
-  <text x="28" y="36" font-family="sans-serif" font-size="22" font-weight="700" fill="#1c2833">The file lock drops, and the FCB keeps the chain</text>
-  <text x="28" y="62" font-family="sans-serif" font-size="15" fill="#34495e">Open writes the chain into the FCB. A later read uses that chain.</text>
+  <text x="28" y="36" font-family="sans-serif" font-size="22" font-weight="700" fill="#1c2833">A write claim is the directory cluster and the name</text>
+  <text x="28" y="62" font-family="sans-serif" font-size="15" fill="#34495e">Close releases it. A later read looks the name up.</text>
 
   <rect x="330" y="88" width="440" height="108" rx="10" fill="#e7f0f8" stroke="#1f4e79" stroke-width="2"/>
-  <text x="550" y="118" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="700" fill="#1f4e79">Open</text>
-  <text x="550" y="144" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">The slot stores the cluster and the size.</text>
-  <text x="550" y="168" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">The FCB stores the same chain.</text>
+  <text x="550" y="118" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="700" fill="#1f4e79">Write</text>
+  <text x="550" y="144" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">The claim stores the directory cluster and the name.</text>
+  <text x="550" y="168" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">Open and read do not take a claim.</text>
 
   <line x1="450" y1="196" x2="250" y2="248" stroke="#1c2833" stroke-width="2" marker-end="url(#arrow)"/>
   <line x1="650" y1="196" x2="850" y2="248" stroke="#1c2833" stroke-width="2" marker-end="url(#arrow)"/>
 
   <rect x="28" y="256" width="460" height="108" rx="10" fill="#fff6e8" stroke="#b9770e" stroke-width="2"/>
-  <text x="258" y="286" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="700" fill="#9a6408">Sequential read</text>
-  <text x="258" y="312" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">Past the last record.</text>
-  <text x="258" y="336" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">That file's lock is dropped.</text>
+  <text x="258" y="286" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="700" fill="#9a6408">Close</text>
+  <text x="258" y="312" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">Releases this bank's claim.</text>
+  <text x="258" y="336" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">A read does not drop one.</text>
 
   <rect x="612" y="256" width="460" height="108" rx="10" fill="#f5eef8" stroke="#6c3483" stroke-width="2"/>
   <text x="842" y="286" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="700" fill="#6c3483">Function 13</text>
-  <text x="842" y="312" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">Disk reset for this bank.</text>
-  <text x="842" y="336" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">Every lock of the bank is dropped.</text>
+  <text x="842" y="312" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">Clears login and the open cache.</text>
+  <text x="842" y="336" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">Write claims stay.</text>
 
   <line x1="258" y1="364" x2="480" y2="416" stroke="#1c2833" stroke-width="2" marker-end="url(#arrow)"/>
   <line x1="842" y1="364" x2="620" y2="416" stroke="#1c2833" stroke-width="2" marker-end="url(#arrow)"/>
 
   <rect x="330" y="424" width="440" height="84" rx="10" fill="#e7f6ef" stroke="#0f6e56" stroke-width="2"/>
-  <text x="550" y="454" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="700" fill="#0f6e56">Later read of the same FCB</text>
-  <text x="550" y="480" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">The lock is gone. The read uses the FCB chain.</text>
+  <text x="550" y="454" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="700" fill="#0f6e56">Later read of the same name</text>
+  <text x="550" y="480" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">The read looks the name up in the directory.</text>
 
-  <text x="550" y="536" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#0f6e56">The FCB keeps the start cluster and the size, so that read still works.</text>
+  <text x="550" y="536" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#0f6e56">rmb records the bank so the disk thread drops its claims.</text>
 
   <defs>
     <marker id="arrow" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">

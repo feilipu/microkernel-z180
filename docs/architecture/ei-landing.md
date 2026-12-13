@@ -30,7 +30,7 @@ Three shapes do that:
    short as the operation.
 
 `z88dk-ticks` does not implement note 7. In
-`/home/phillip/src/z88dk/src/ticks/ticks.c`, opcode `0xFB` sets `iff`
+z88dk `src/ticks/ticks.c`, opcode `0xFB` sets `iff`
 inside `EI`, and the run loop tests `iff` at the start of the next
 instruction. The host can strike the instruction a real Z180 would
 finish masked. Where that strike would tear a store or take a poll
