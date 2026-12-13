@@ -516,16 +516,12 @@ fcb_copyback:
         add hl, de
         ex de, hl
         ld hl, bdos_fcb+12
-        ld a, (hl)
-        ld (de), a
-        inc hl
-        inc de
+        ld a, (hl+)
+        ld (de+), a
         inc de
         inc hl
-        ld a, (hl)
-        ld (de), a
-        inc hl
-        inc de
+        ld a, (hl+)
+        ld (de+), a
         ld a, (hl)
         ld (de), a
         ld hl, (params)

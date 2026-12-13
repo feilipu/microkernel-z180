@@ -360,8 +360,7 @@ alv_rom:
         ld b, 128
         xor a
 alv_zero:
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         djnz alv_zero
         pop hl                  ; HL = used 8 KB blocks
         ld de, bdos_rec
@@ -436,9 +435,8 @@ au_one:
         ld hl, (dir_ptr)
         ld de, 28
         add hl, de
-        ld a, (hl)              ; size byte 0
+        ld a, (hl+)              ; size byte 0
         ld c, a
-        inc hl
         ld a, (hl)              ; size byte 1
         and 0x1F                ; low 13 bits of the size
         or c
@@ -496,34 +494,20 @@ au_round:
 ; Return. status = bdos_dpb. Clobber. AF, BC, DE, HL.
 dpb_rom:
         ld hl, bdos_rec
-        ld (hl), 128            ; SPT low
-        inc hl
-        ld (hl), 0              ; SPT high
-        inc hl
-        ld (hl), 6              ; BSH 6: 128 * (BLM+1) = 8 KB blocks
-        inc hl
-        ld (hl), 63             ; BLM 63
-        inc hl
-        ld (hl), 0              ; EXM 0: 128 records per extent
-        inc hl
-        ld (hl), 0xFF           ; DSM 1023 low
-        inc hl
-        ld (hl), 0x03           ; DSM high
-        inc hl
-        ld (hl), 0xFF           ; DRM 511 low
-        inc hl
-        ld (hl), 0x01           ; DRM high
-        inc hl
-        ld (hl), 0              ; AL0
-        inc hl
-        ld (hl), 0              ; AL1
-        inc hl
-        ld (hl), 0              ; CKS low
-        inc hl
-        ld (hl), 0              ; CKS high
-        inc hl
-        ld (hl), 0              ; OFF low
-        inc hl
+        ld (hl+), 128            ; SPT low
+        ld (hl+), 0              ; SPT high
+        ld (hl+), 6              ; BSH 6: 128 * (BLM+1) = 8 KB blocks
+        ld (hl+), 63             ; BLM 63
+        ld (hl+), 0              ; EXM 0: 128 records per extent
+        ld (hl+), 0xFF           ; DSM 1023 low
+        ld (hl+), 0x03           ; DSM high
+        ld (hl+), 0xFF           ; DRM 511 low
+        ld (hl+), 0x01           ; DRM high
+        ld (hl+), 0              ; AL0
+        ld (hl+), 0              ; AL1
+        ld (hl+), 0              ; CKS low
+        ld (hl+), 0              ; CKS high
+        ld (hl+), 0              ; OFF low
         ld (hl), 0              ; OFF high
         ld hl, bdos_dpb         ; the caller's stable copy
         ld (status), hl
@@ -571,15 +555,13 @@ disk_clear:
 ; Call. Mounted. Return. Table recorded. Clobber. AF, BC, DE, HL.
 disk_letters:
         ld hl, _cpm_dir_sclust
-        ld (hl), 2
-        inc hl
+        ld (hl+), 2
         xor a
         ld (hl+), a
         ld (hl+), a
         ld (hl), a
         ld hl, _cpm_dir_sclust+4
-        ld (hl), 6
-        inc hl
+        ld (hl+), 6
         xor a
         ld (hl+), a
         ld (hl+), a
@@ -1257,8 +1239,7 @@ ow_alloc:
         jr z, ow_no
         ld (ow_fresh), de
         ld hl, de
-        ld (hl), 1
-        inc hl
+        ld (hl+), 1
         ld a, (ow_bbr)
         ld (hl+), a
         ex de, hl
@@ -1367,8 +1348,7 @@ ow_ren_take:
         or e
         jp z, ow_no
         ld hl, de
-        ld (hl), 1
-        inc hl
+        ld (hl+), 1
         ld a, (ow_bbr)
         ld (hl+), a
         ex de, hl

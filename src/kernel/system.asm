@@ -656,15 +656,12 @@ plant_page0:
 ; plant_rst. Plant the seven RST slots. Proof jumps to rst_land.
 ; The product returns through rst_idle.
 plant_rst:
-        ld (hl), 0xC3
-        inc hl
+        ld (hl+), 0xC3
         IF PRODUCT
-        ld (hl), rst_idle & 0xFF
-        inc hl
+        ld (hl+), rst_idle & 0xFF
         ld (hl), rst_idle / 256
         ELSE
-        ld (hl), rst_land & 0xFF
-        inc hl
+        ld (hl+), rst_land & 0xFF
         ld (hl), rst_land / 256
         ENDIF
         inc hl
@@ -705,8 +702,7 @@ plant_fcb:
 build_frame:
         ld (frame_top), hl
         ld (frame_tcb), de
-        ld hl, 0
-        add hl, sp
+        ld hl, sp+0
         ld (frame_ksp), hl
         ld a, c
         ld (frame_bbr), a
@@ -742,8 +738,7 @@ bf_no_canary:
 build_push:
         push hl
         djnz build_push
-        ld hl, 0
-        add hl, sp
+        ld hl, sp+0
         ld (frame_sp), hl
         ; Copy the 22-byte image to the common bounce. The copy
         ; survives the bank switch; the task stack keeps the PC.
@@ -774,12 +769,10 @@ build_push:
         ex de, hl
         add hl, bc
         ex de, hl
-        ld (hl+), e
-        ld (hl+), d
+        ld (hl+), de
         ld a, (frame_bbr)
         ld (hl+), a
-        ld (hl), 0xFF
-        inc hl
+        ld (hl+), 0xFF
         inc hl
         inc hl
         xor a

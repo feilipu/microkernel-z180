@@ -267,9 +267,8 @@ fl_id:
         ld (fl_addr), hl
         ld (fl_addr+2), hl
         call fl_map
-        ld a, (hl)
+        ld a, (hl+)
         ld (fl_idm), a
-        inc hl
         ld a, (hl)
         ld (fl_idd), a
         call fl_unmap

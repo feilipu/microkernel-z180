@@ -575,9 +575,8 @@ put_u32:
         ld hl, dec_num
         ld b, 4
 pu_c:
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         djnz pu_c
         xor a
         ld (hl+), a
@@ -598,9 +597,8 @@ put_bytes:
         ld b, 4
 ; pb_c. Byte-count digits. Walks the four bytes.
 pb_c:
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         djnz pb_c
         xor a
         ld (hl+), a
@@ -861,10 +859,8 @@ ha_put:
         ex de, hl
         ld hl, line
 ha_cp:
-        ld a, (hl)
-        ld (de), a
-        inc de
-        inc hl
+        ld a, (hl+)
+        ld (de+), a
         or a
         jr nz, ha_cp
         ld a, (hist_next)
@@ -904,10 +900,8 @@ hist_show:
         ld de, line
         ld c, 0
 hs_cp:
-        ld a, (hl)
-        ld (de), a
-        inc hl
-        inc de
+        ld a, (hl+)
+        ld (de+), a
         or a
         jr z, hs_end
         inc c
@@ -947,8 +941,7 @@ hist_addr:
         add hl, hl
         add hl, hl
         add hl, hl              ; *16
-        ld d, h
-        ld e, l
+        ld de, hl
         add hl, hl
         add hl, hl              ; *64
         add hl, de              ; *80
@@ -1491,8 +1484,7 @@ dbk_l:
         ld hl, cl_tcb_tab
         add hl, de
         add hl, de
-        ld e, (hl)
-        inc hl
+        ld e, (hl+)
         ld d, (hl)
         ld hl, (PORT_TASK0)
         or a
@@ -1516,8 +1508,7 @@ dbk_rdy:
         ld hl, cl_tcb_tab
         add hl, de
         add hl, de
-        ld e, (hl)
-        inc hl
+        ld e, (hl+)
         ld d, (hl)
         ld hl, (pxCurrentTCB)
         or a
@@ -1542,8 +1533,7 @@ dbk_p:
         ld hl, cl_tcb_tab
         add hl, de
         add hl, de
-        ld e, (hl)
-        inc hl
+        ld e, (hl+)
         ld d, (hl)
         ld hl, (PORT_TASK0)
         or a
@@ -2056,10 +2046,8 @@ path_up:
 
 pu_go:
         ld hl, name11
-        ld (hl), '.'
-        inc hl
-        ld (hl), '.'
-        inc hl
+        ld (hl+), '.'
+        ld (hl+), '.'
         ld b, 9
         ld a, 0x20
 pu_pad:
@@ -2490,22 +2478,18 @@ yls_show:
         ld hl, mk_parent
         ld de, dirent+28
         or a
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
         dec hl
         dec hl
         dec hl
@@ -2575,55 +2559,43 @@ ff_need:
         call u32_zero
         ld hl, work
         ld de, nclst
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         ld hl, work
         ld de, const2
         or a
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
         dec hl
         dec hl
         dec hl
         dec hl
         ld hl, lba
         ld de, fatbase
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
 ff_sec:
         ld hl, work
         ld a, (hl+)
@@ -2684,9 +2656,8 @@ ff_print:
         ld de, ls_free
         ld b, 4
 ff_c:
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         djnz ff_c
         xor a
         ld (hl+), a
@@ -2950,18 +2921,14 @@ cw_go:
         jr nc, cw_bad
         ld hl, dir_clus
         ld de, cwd_clus
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         call cpm_snap
         call path_restore
         scf
@@ -3771,18 +3738,14 @@ fl_stage:
 fs_len:
         ld hl, fl_mleft
         ld de, fl_left
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         ld hl, 0
         ld (fl_i), hl
 fs_pull:
@@ -3841,37 +3804,29 @@ fs_store:
 yf_fit:
         ld hl, work
         ld de, fl_addr
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         ld hl, work
         ld de, fl_left
         or a
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
         dec hl
         dec hl
         dec hl
@@ -4587,48 +4542,36 @@ fmt_mbr:
         ret z
         ld hl, disksec
         ld de, totsec
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         ld hl, part_lba
         ld de, fm_2048
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         call fm_fit
         jr c, fm_lay
         ld hl, part_lba
         ld de, const32
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         call fm_fit
         ret nc
 
@@ -4680,22 +4623,18 @@ fm_lay:
         ld hl, lba
         ld de, fatsz
         or a
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
         dec hl
         dec hl
         dec hl
@@ -4705,18 +4644,14 @@ fm_lay:
         call sec_zero
         ld hl, work
         ld de, fatsz
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         ld hl, work
         call u32_dec
         ret c
@@ -4736,37 +4671,29 @@ fm_z:
 fm_rest:
         ld hl, lba
         ld de, const32
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         ld hl, lba
         ld de, part_lba
         or a
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
         dec hl
         dec hl
         dec hl
@@ -4775,18 +4702,14 @@ fm_rest:
         call u32_inc
         ld hl, work
         ld de, fatsz
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         ld hl, work
         call u32_dec
 fm_loop:
@@ -4807,37 +4730,29 @@ fm_loop:
 fm_second:
         ld hl, lba
         ld de, const32
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         ld hl, lba
         ld de, fatsz
         or a
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
         dec hl
         dec hl
         dec hl
@@ -4845,22 +4760,18 @@ fm_second:
         ld hl, lba
         ld de, part_lba
         or a
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
         dec hl
         dec hl
         dec hl
@@ -4869,18 +4780,14 @@ fm_second:
         call u32_inc
         ld hl, work
         ld de, fatsz
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         ld hl, work
         call u32_dec
 fm_loop2:
@@ -4914,18 +4821,14 @@ fm_r:
         jr nz, fm_r
         ld hl, rootclus
         ld de, const2
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         xor a
         ld (ls_fok), a
         ld (fsi_dirty), a
@@ -4937,18 +4840,14 @@ fm_r:
 fm_fit:
         ld hl, totsec
         ld de, disksec
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         ld hl, totsec
         ld de, part_lba
         call u32_sub
@@ -4959,22 +4858,18 @@ fm_abs:
         ld hl, fatbase
         ld de, part_lba
         or a
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
         dec hl
         dec hl
         dec hl
@@ -4982,22 +4877,18 @@ fm_abs:
         ld hl, database
         ld de, part_lba
         or a
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
         dec hl
         dec hl
         dec hl
@@ -5005,22 +4896,18 @@ fm_abs:
         ld hl, rootlba
         ld de, part_lba
         or a
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
         dec hl
         dec hl
         dec hl
@@ -5032,22 +4919,18 @@ fm_vol:
         ld hl, lba
         ld de, part_lba
         or a
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
         dec hl
         dec hl
         dec hl
@@ -5059,18 +4942,12 @@ fm_mbr:
         ld hl, secbuf+446
         xor a
         ld (hl+), a
-        ld (hl), 0xFE
-        inc hl
-        ld (hl), 0xFF
-        inc hl
-        ld (hl), 0xFF
-        inc hl
-        ld (hl), 0x0C
-        inc hl
-        ld (hl), 0xFE
-        inc hl
-        ld (hl), 0xFF
-        inc hl
+        ld (hl+), 0xFE
+        ld (hl+), 0xFF
+        ld (hl+), 0xFF
+        ld (hl+), 0x0C
+        ld (hl+), 0xFE
+        ld (hl+), 0xFF
         ld (hl), 0xFF
         ld hl, part_lba
         ld de, secbuf+454
@@ -5576,8 +5453,7 @@ cp_hint:
         inc hl
         or (hl)
         ret nz
-        ld (hl), 0
-        dec hl
+        ld (hl-), 0
         ld (hl), 3
         ret
 
@@ -5792,18 +5668,14 @@ cp_ok:
 ; Both advance. BC stays. Call. Pointers staged. Return. Copied.
 ; Clobber. AF, DE, HL.
 dw_copy:
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         ret
 
 cp_512: defb 0, 2, 0, 0
@@ -6275,14 +6147,12 @@ cpm_page0:
         ld (hl), 0
         ldir
         ld hl, secbuf
-        ld (hl), 0xC3
-        inc hl
+        ld (hl+), 0xC3
         ld de, bios_wboot
         ld (hl+), e
         ld (hl), d
         ld hl, secbuf+5
-        ld (hl), 0xC3
-        inc hl
+        ld (hl+), 0xC3
         ld de, bdos
         ld (hl+), e
         ld (hl), d
@@ -6499,8 +6369,7 @@ bank_key:
         ld c, a
         in0 a, (BBR)
         ld b, a
-        ld hl, 0
-        add hl, sp
+        ld hl, sp+0
         ld sp, STACK_TOP
         xor a
         out0 (BBR), a

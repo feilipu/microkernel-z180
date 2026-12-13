@@ -426,8 +426,7 @@ chk_go:
 chk_more:
         ld a, (LEFT)
         ld hl, LEFT+1
-        or (hl)
-        inc hl
+        or (hl+)
         or (hl)
         jr z, chk_cmp
         ld a, (LEFT+2)
@@ -593,12 +592,10 @@ sub8_24:
         ld c, a
         ld a, (hl)
         sub c
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         ld a, (hl)
         sbc a, 0
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         ld a, (hl)
         sbc a, 0
         ld (hl), a
@@ -731,8 +728,7 @@ xm_packet:
 xp_d:
         call xm_getc
         jr nc, xp_bad
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         djnz xp_d
         push bc
         ld hl, 0
@@ -783,8 +779,7 @@ xm_store:
         ld b, 128
 
 xs_b:
-        ld a, (hl)
-        inc hl
+        ld a, (hl+)
         push hl
         push bc
         call ram_store

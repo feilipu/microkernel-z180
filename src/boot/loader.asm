@@ -430,10 +430,8 @@ bc_set:
         ld b, a
 ; bc_rd. Chunk read. Copies cp_n bytes from the source bank to bounce.
 bc_rd:
-        ld a, (hl)
-        ld (de), a
-        inc hl
-        inc de
+        ld a, (hl+)
+        ld (de+), a
         djnz bc_rd
         ld (cp_src), hl
 
@@ -445,10 +443,8 @@ bc_rd:
         ld b, a
 ; bc_wr. Chunk write. Copies cp_n bytes from bounce to the dest bank.
 bc_wr:
-        ld a, (hl)
-        ld (de), a
-        inc hl
-        inc de
+        ld a, (hl+)
+        ld (de+), a
         djnz bc_wr
         ld (cp_dst), de
 

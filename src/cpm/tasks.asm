@@ -1250,8 +1250,7 @@ port_cache_zap:
         ld b, 8
         ld a, 0xFF
 pcz_lp:
-        ld (hl), a
-        inc hl
+        ld (hl+), a
         djnz pcz_lp
         pop hl
         pop bc
@@ -1343,8 +1342,7 @@ sys_client:
         ld hl, cl_pc_tab
         add hl, de
         add hl, de
-        ld a, (hl)
-        inc hl
+        ld a, (hl+)
         ld h, (hl)
         ld l, a
         ld (frame_pc), hl
@@ -1354,8 +1352,7 @@ sys_client:
         ld hl, cl_tcb_tab
         add hl, de
         add hl, de
-        ld a, (hl)
-        inc hl
+        ld a, (hl+)
         ld d, (hl)
         ld e, a
         jr client_new
@@ -1395,8 +1392,7 @@ client_new:
         ENDIF
         ld hl, TCB_ITEM + ITEM_LIST
         add hl, de
-        ld a, (hl)
-        inc hl
+        ld a, (hl+)
         or (hl)
         IF PRODUCT
         jp nz, client_busy
@@ -1439,8 +1435,7 @@ client_new:
         ld hl, (frame_tcb)
         ld de, TCB_PRIO
         add hl, de
-        ld (hl), PRIO_USER
-        inc hl
+        ld (hl+), PRIO_USER
         ld (hl), STATE_READY
         IF !PRODUCT
         ld a, (frame_bbr)
@@ -1705,8 +1700,7 @@ client_tcb:
         ld d, 0
         add hl, de
         add hl, de
-        ld a, (hl)
-        inc hl
+        ld a, (hl+)
         ld h, (hl)
         ld l, a
         ret
@@ -1720,8 +1714,7 @@ look_tcb:
         ld d, 0
         add hl, de
         add hl, de
-        ld a, (hl)
-        inc hl
+        ld a, (hl+)
         ld h, (hl)
         ld l, a
         ret
@@ -1786,8 +1779,7 @@ kch_lp:
         cp l
         jr nz, kch_next
         inc de
-        ld a, (de)
-        dec de
+        ld a, (de-)
         cp h
         jr z, kch_hit
 kch_next:
@@ -2638,8 +2630,7 @@ pts_lp:
         cp l
         jr nz, pts_nx
         inc de
-        ld a, (de)
-        dec de
+        ld a, (de-)
         cp h
         jr z, pts_hit
 
@@ -2687,8 +2678,7 @@ pt_tcb:
         ld d, 0
         add hl, de
         add hl, de
-        ld a, (hl)
-        inc hl
+        ld a, (hl+)
         ld h, (hl)
         ld l, a
         ret
@@ -2766,8 +2756,7 @@ pid_lp:
         cp l
         jr nz, pid_next
         inc de
-        ld a, (de)
-        dec de
+        ld a, (de-)
         cp h
         jr z, pid_yes
 

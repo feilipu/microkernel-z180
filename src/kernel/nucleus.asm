@@ -1049,8 +1049,7 @@ wq_find_ix:
         push bc
         ld a, CLIENT_N + 1
 wf_loop:
-        ld e, (hl+)
-        ld d, (hl-)
+        ld de, (hl)
         push af
         ld a, d
         or e
@@ -1101,15 +1100,13 @@ wf_out:
 wq_append:
         call wq_find_ix
         ret nz
-        ld e, (hl+)
-        ld d, (hl-)
+        ld de, (hl)
         ld a, d
         or e
         jr z, wa_store
         ld a, CLIENT_N + 1
 wa_walk:
-        ld e, (hl+)
-        ld d, (hl-)
+        ld de, (hl)
         push af
         ld a, d
         or e
@@ -1138,8 +1135,7 @@ wa_store:
 ; NZ and DE holds the TCB, or Z when the chain was empty. The popped
 ; TCB_LINK is left alone. HL is preserved. Clobber. AF, BC.
 wq_pop:
-        ld e, (hl+)
-        ld d, (hl-)
+        ld de, (hl)
         ld a, d
         or e
         ret z
@@ -1149,8 +1145,7 @@ wq_pop:
         ld c, (hl+)
         ld b, (hl)
         pop hl
-        ld (hl+), c
-        ld (hl-), b
+        ld (hl), bc
         or 1
         ret
 
@@ -1162,8 +1157,7 @@ wq_unlink:
         push hl
         ld a, CLIENT_N + 1
 wu_loop:
-        ld e, (hl+)
-        ld d, (hl-)
+        ld de, (hl)
         ld c, a
         ld a, d
         or e
@@ -1217,8 +1211,7 @@ wq_push_head:
         pop hl
         push ix
         pop de
-        ld (hl+), e
-        ld (hl-), d
+        ld (hl), de
         ret
 
 ; conin_head. Head word for svc_port. Call. Return. HL holds cq0_head
@@ -1481,8 +1474,7 @@ wp_loop:
         ret z
         push de
         push hl
-        ld e, (hl)
-        inc hl
+        ld e, (hl+)
         ld d, (hl)
         ld a, (conin_port)
         or a
@@ -1713,8 +1705,7 @@ task_frame_store:
         ldir
         ld hl, (pxCurrentTCB)
         ld de, (entry_sp)
-        ld (hl+), e
-        ld (hl+), d
+        ld (hl+), de
         ld a, (entry_bbr)
         ld (hl+), a
         ; The kernel owns the vector page. A task LD I,A does not stick.
@@ -1877,8 +1868,7 @@ dh_alone:
         ld hl, (pxCurrentTCB)
         ld de, TCB_ITEM+ITEM_LIST
         add hl, de
-        ld e, (hl)
-        inc hl
+        ld e, (hl+)
         ld d, (hl)
         ld a, d
         or e
@@ -2080,16 +2070,14 @@ task_resume:
         cp CANARY_KERNEL
         jp nz, fail_canary_kernel
         ld hl, (pxCurrentTCB)
-        ld e, (hl+)
-        ld d, (hl+)
+        ld de, (hl+)
         ld c, (hl+)
         push de
         ld de, TCB_SVC - TCB_I
         add hl, de
         ld a, (hl)
         ld (resume_ret), a
-        ld (hl), 0
-        inc hl
+        ld (hl+), 0
         ld a, (hl)
         ld (resume_a), a
         ld (hl), 0
@@ -2248,12 +2236,10 @@ insert_end:
         ld a, h
         adc a, 0
         ld b, a
-        ld a, (bc)
+        ld a, (bc+)
         ld (ix+ITEM_PREV), a
-        inc bc
-        ld a, (bc)
+        ld a, (bc-)
         ld (ix+ITEM_PREV+1), a
-        dec bc
         ld l, (ix+ITEM_PREV)
         ld h, (ix+ITEM_PREV+1)
         inc hl
@@ -2331,8 +2317,7 @@ dequeue_waiter:
         ld d, 0
         add hl, de
         ld e, (hl)
-        ld (hl), 0
-        inc hl
+        ld (hl+), 0
         ld d, (hl)
         ld (hl), 0
         ld (disk_waiter), de

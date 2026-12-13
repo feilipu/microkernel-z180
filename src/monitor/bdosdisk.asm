@@ -156,18 +156,14 @@ bdr_dir:
         ret nc
         ex de, hl
         ld hl, dir_clus
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         scf
         ret
 
@@ -593,8 +589,7 @@ ltk_none:
 ; Fill slot C from the open directory entry.
 lck_fill:
         call lck_at
-        ld (hl), 1
-        inc hl
+        ld (hl+), 1
         ld a, (cpm_bank)
         ld (hl+), a
         ld a, (bd_res)
@@ -608,9 +603,8 @@ lck_fill:
         ld de, dirent+28
         ld b, 4
 lcf_s:
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         djnz lcf_s
         ret
 
@@ -646,18 +640,14 @@ ll_nm:
         ld de, clus
         ld b, 4
 ll_c:
-        ld a, (hl)
-        ld (de), a
-        inc hl
-        inc de
+        ld a, (hl+)
+        ld (de+), a
         djnz ll_c
         ld de, file_size
         ld b, 4
 ll_z:
-        ld a, (hl)
-        ld (de), a
-        inc hl
-        inc de
+        ld a, (hl+)
+        ld (de+), a
         djnz ll_z
         scf
         ret
@@ -722,18 +712,14 @@ rec_load:
         ret z
         ld hl, bd_tmp
         ld de, file_size
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         ld hl, bd_tmp
         ld de, bd_off
         call u32_sub
@@ -766,18 +752,14 @@ rl_set:
         ld (bd_bpc4), hl
         ld hl, bd_skip
         ld de, bd_off
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         ld a, 255
         ld (bd_hop), a
 rl_walk:
@@ -799,18 +781,14 @@ rl_walk:
         ret nc
         ld hl, clus
         ld de, fatent
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         jr rl_walk
 
 rl_here:
@@ -844,18 +822,14 @@ rl_sec:
         ret nc
         ld hl, clus
         ld de, fatent
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         xor a
         ld (bd_sector), a
         ld (bd_boff), a
@@ -902,10 +876,8 @@ rl_cnt:
         add hl, de
         ld de, (bd_dst)
 rl_cp:
-        ld a, (hl)
-        ld (de), a
-        inc hl
-        inc de
+        ld a, (hl+)
+        ld (de+), a
         djnz rl_cp
         ld (bd_dst), de
         ld a, (bd_left)
@@ -1044,37 +1016,29 @@ bdr_size:
         jp nc, bdr_ff
         ld hl, bd_tmp
         ld de, dirent+28
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         ld hl, bd_tmp
         ld de, const127
         or a
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
         dec hl
         dec hl
         dec hl
@@ -1274,9 +1238,8 @@ bdr_commit:
         ld de, file_size
         ld b, 4
 bcm_cp:
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         djnz bcm_cp
         jp dir_store
 
@@ -1289,18 +1252,14 @@ rec_store:
         ret z
         ld hl, bd_tmp
         ld de, bd_off
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         ld b, 9
 rs_sec:
         ld hl, bd_tmp
@@ -1361,18 +1320,14 @@ rs_walk:
         jr nc, rs_grow
         ld hl, clus
         ld de, fatent
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         jr rs_walk
 
 rs_grow:
@@ -1411,37 +1366,29 @@ rs_got:
         ret nc
         ld hl, bd_tmp
         ld de, bd_off
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         ld hl, bd_tmp
         ld de, const127
         or a
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
         dec hl
         dec hl
         dec hl
@@ -1454,18 +1401,14 @@ rs_got:
         jr nc, rs_ok
         ld hl, file_size
         ld de, bd_tmp
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
 rs_ok:
         scf
         ret
@@ -1476,64 +1419,48 @@ rs_ok:
 rs_ext:
         ld hl, file_clus
         ld de, clus
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         call alloc_clus
         ret nc
         ld hl, fatent
         ld de, clus
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         ld hl, clus
         ld de, file_clus
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         call fat_put
         ret nc
         ld hl, clus
         ld de, fatent
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         scf
         ret
 
@@ -1659,9 +1586,8 @@ lsz_nm:
         ld de, file_size
         ld b, 4
 lsz_wr:
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         djnz lsz_wr
         scf
         ret
@@ -1709,9 +1635,8 @@ lrn_nm:
         ld de, name11
         ld b, 11
 lrn_wr:
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         djnz lrn_wr
         pop bc
         ret
@@ -1746,37 +1671,29 @@ bdr_req:
 bdr_recs:
         ld hl, bd_tmp
         ld de, dirent+28
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         ld hl, bd_tmp
         ld de, const127
         or a
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
         dec hl
         dec hl
         dec hl
@@ -1867,18 +1784,14 @@ bo_nm:
         djnz bo_nm
         ld hl, bd_off
         ld de, bd_tmp
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         ld hl, bd_off
         ld de, bd_skip
         call u32_sub
@@ -1957,9 +1870,8 @@ fcb_arm:
         ld de, dirent+28
         ld b, 4
 fa_s:
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         djnz fa_s
         jr fcb_seal
 
@@ -1968,32 +1880,24 @@ fa_s:
 fcb_store:
         ld hl, bd_fcb+16
         ld de, clus
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         ld hl, bd_fcb+20
         ld de, file_size
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         jr fcb_seal
 
 ; Keep the start cluster. Store file_size and seal again.
@@ -2001,18 +1905,14 @@ fcb_store:
 fcb_grow:
         ld hl, bd_fcb+20
         ld de, file_size
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         jr fcb_seal
 
 ; C when byte 30 is 0xC5 and byte 31 matches the XOR.
@@ -2044,32 +1944,24 @@ fcb_take:
         ret nc
         ld hl, clus
         ld de, bd_fcb+16
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         ld hl, file_size
         ld de, bd_fcb+20
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         scf
         ret
 
@@ -2096,18 +1988,14 @@ bdr_alv:
         jp nc, ba_none
         ex de, hl
         ld hl, dir_clus
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         call fat_free
         ld a, (ls_fok)
         or a
@@ -2117,18 +2005,14 @@ bdr_alv:
         jp z, ba_none
         ld hl, bd_tmp
         ld de, ls_free
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         ld a, (vol_csize)
         ld b, a
 ba_shl:
@@ -2187,37 +2071,29 @@ ba_lp:
         jp nz, ba_nx
         ld hl, bd_off
         ld de, dirent+28
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         ld (hl+), a
-        inc de
         ld hl, bd_off
         ld de, const2047
         or a
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
         dec hl
         dec hl
         dec hl
@@ -2231,22 +2107,18 @@ ba_sz:
         ld hl, bd_skip
         ld de, bd_off
         or a
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
-        ld a, (de)
+        ld a, (de+)
         adc a, (hl)
         ld (hl+), a
-        inc de
         dec hl
         dec hl
         dec hl

@@ -542,24 +542,16 @@ ls_old:
 ; Call. HL points at the dword. Return. BCDE holds it.
 ; Clobber. HL, BC, DE.
 ld4_bcde:
-        ld e, (hl)
-        inc hl
-        ld d, (hl)
-        inc hl
-        ld c, (hl)
-        inc hl
+        ld de, (hl+)
+        ld c, (hl+)
         ld b, (hl)
         ret
 
 ; st4_bcde. Store BCDE at HL. E is the low byte. Call. HL points
 ; at the dword. Return. Stored. Clobber. HL.
 st4_bcde:
-        ld (hl), e
-        inc hl
-        ld (hl), d
-        inc hl
-        ld (hl), c
-        inc hl
+        ld (hl+), de
+        ld (hl+), c
         ld (hl), b
         ret
 

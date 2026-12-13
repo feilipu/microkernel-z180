@@ -69,8 +69,7 @@ bd_go:
         jr nc, bd_pick
         inc h
 bd_pick:
-        ld a, (hl)
-        inc hl
+        ld a, (hl+)
         ld h, (hl)
         ld l, a
         jp (hl)
@@ -271,9 +270,8 @@ bd_sio:
 ; Ctrl-U and Ctrl-X clear the line. Call. DE holds the buffer.
 ; Return. Line staged. Clobber. AF, BC, DE, HL.
 bd_line:
-        ld a, (de)
+        ld a, (de+)
         ld b, a
-        inc de
         xor a
         ld (de), a
 ; bdl_lp. Line edit loop. One keystroke per pass.
@@ -643,13 +641,11 @@ sh_qp:
 ; sh_put. Queue B on port C. A full ring drops the byte.
 sh_put:
         call sh_qp
-        ld a, (hl)
+        ld a, (hl+)
         ld c, a
         inc a
         and 7
-        inc hl
-        cp (hl)
-        dec hl
+        cp (hl-)
         ret z
         ld (hl), a
         ld l, c
@@ -661,16 +657,14 @@ sh_put:
 ; sh_peek. Port C. Z when that ring is empty. The byte stays queued.
 sh_peek:
         call sh_qp
-        ld a, (hl)
-        inc hl
+        ld a, (hl+)
         cp (hl)
         ret
 
 ; sh_take. Port C. Carry and A hold the byte. Carry is clear when empty.
 sh_take:
         call sh_qp
-        ld a, (hl)
-        inc hl
+        ld a, (hl+)
         cp (hl)
         jr z, tq_empty
         ld a, (hl)
@@ -919,10 +913,8 @@ bs_num:
         add hl, de
         push hl
         inc hl
-        ld a, (hl)
-        inc hl
-        or (hl)
-        inc hl
+        ld a, (hl+)
+        or (hl+)
         or (hl)
         jr nz, bs_hi
         pop hl
