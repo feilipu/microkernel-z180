@@ -40,23 +40,23 @@ The product map is `src/kernel/z180.inc`. The same table is in `docs/architectur
 | Bank | `BBR` | Role |
 | --- | --- | --- |
 | shell | `0xF0` | Shell. Physical `0xF0000`–`0xFEFFF`. Boot loads it from flash. |
-| 1 | `0x80` | CP/M client 0. |
-| 2 | `0x90` | CP/M client 1. |
-| 3 | `0xA0` | CP/M client 2. |
-| 4 | `0xB0` | CP/M client 3. |
-| 5 | `0xC0` | CP/M client 4. |
-| 6 | `0xD0` | CP/M client 5. |
-| 7 | `0xE0` | CP/M client 6. |
+| 1 | `0x80` | CP/M bank 1. |
+| 2 | `0x90` | CP/M bank 2. |
+| 3 | `0xA0` | CP/M bank 3. |
+| 4 | `0xB0` | CP/M bank 4. |
+| 5 | `0xC0` | CP/M bank 5. |
+| 6 | `0xD0` | CP/M bank 6. |
+| 7 | `0xE0` | CP/M bank 7. |
 
 The microkernel lives in common RAM. The shell is a task. The disk thread and idle run in the shell bank and share its page zero. A TRAP kills the task that is current. There is no recovery task when that task is the shell. `JP 0` while the shell is current reloads the shell stack and restarts the command loop. `JP 0` in the disk thread or in idle kills that task. The scheduler walk lives in the shell bank and the scheduler maps that bank before the walk; a client that writes `BBR` can map it too — clients are trusted CP/M programs (see §7).
 
-The shell bank holds the shell program and the disk server. The host sector buffer is `secbuf`, 512 bytes, in that bank. The seated map placed it at `0xAB0E`. The current link's address is the `secbuf` symbol in `build/images/product/system.map`. The CP/M record buffer is `bdos_rec`, 128 bytes, inside the client BDOS stub. A sector lands in `secbuf`. The product record DMA is one burst from the shell `bdos_rec` to the caller's `bdos_dma`. Function 27 uses the same logical address, so that burst lands in the caller's `bdos_rec`. The ASCI rings are in common RAM at `0xFB80`–`0xFE7F`. Serve does not switch `BBR` to touch them. Boot copies the disk server into the shell bank. A client calls the disk through the common syscall. A shell file command submits one job to that same thread. There is no card hold; `FN_DLOCK` and `FN_DUNLOCK` are not defined.
+The shell bank holds the shell program and the disk server. The host sector buffer is `secbuf`, 512 bytes, in that bank. The seated map places it at `0xAB0C`. The current link's address is the `secbuf` symbol in `build/images/product/system.map`. The CP/M record buffer is `bdos_rec`, 128 bytes, inside the client BDOS stub. A sector lands in `secbuf`. The product record DMA is one burst from the shell `bdos_rec` to the caller's `bdos_dma`. Function 27 uses the same logical address, so that burst lands in the caller's `bdos_rec`. The ASCI rings are in common RAM at `0xFB80`–`0xFE7F`. Serve does not switch `BBR` to touch them. Boot copies the disk server into the shell bank. A client calls the disk through the common syscall. A shell file command submits one job to that same thread. There is no card hold; `FN_DLOCK` and `FN_DUNLOCK` are not defined.
 
 Common RAM keeps the switch, the interrupt code, and the tick count. The ready lists and the TCBs stay at `0x0200` in the shell bank. They are not in common RAM.
 
 Boot loads the shell into `BBR` `0xF0`. It leaves banks `0x80` through `0xE0` empty. `cpm` copies one client into the asked bank and returns to the shell prompt. The kernel stays in common RAM.
 
-The CCP is linked at logical `0xE000`. The BDOS base is `0xE900`. The standard entry is the `JP` at `0xE906`. The word at `0x0006` is that entry. It is the lowest byte the system owns. The TPA is `0x0100` up to it. A program sets its own stack there and may overwrite the CCP. The kernel has no stack and no storage in that range. `cpm` DMA-copies `0x1000` bytes from the flash window at `BBR` 0, logical `0xE000`, into the asked bank. That window is not CP/M bank 0. `cpm 0` is refused. The task PC is the CCP. A return from the program, BDOS function 0, and a warm boot copy `0xE000`–`0xE8FF` back from bank 0 before the CCP runs. The word at `0x0001` is the common BIOS warm slot at `0xFF03`. Console programs enter the BIOS table. Disk calls use the BDOS. The built image does this copy. It does not reserve a client stack under `0xE900`; the program's own stack is the program's. The change list is `docs/handoff/cpm-tpa.md`.
+The CCP is linked at logical `0xE000`. The BDOS base is `0xE900`. The standard entry is the `JP` at `0xE906`. The word at `0x0006` is that entry. It is the lowest byte the system owns. The TPA is `0x0100` up to it. A program sets its own stack there and may overwrite the CCP. The kernel has no stack and no storage in that range. `cpm` DMA-copies `0x1000` bytes from the flash window at `BBR` 0, logical `0xE000`, into the asked bank. That window is not CP/M bank 0. `cpm 0` is refused. The task PC is the CCP. A return from the program, BDOS function 0, and a warm boot copy `0xE000`–`0xE8FF` back from bank 0 before the CCP runs. The word at `0x0001` is the common BIOS warm slot at `0xFF03`. Console programs enter the BIOS table. Disk calls use the BDOS. The built image does this copy. It does not reserve a client stack under `0xE900`; the program's own stack is the program's.
 
 The product disk thread mounts the card on the first request. Boot copies the ROM window into the shell bank. The disk task and the idle task run in that bank. A frame built in flash returns to address 0.
 

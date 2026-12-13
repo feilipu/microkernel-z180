@@ -41,12 +41,11 @@ not sprinkled on hot paths: a sticky suppress would eat the next
 syscall's interrupt, and a hold on `inc_word` would drop a real device
 poll.
 
-The host phase shim is gone. It was alternate-register exchanges whose
-only job was to hold the PRT phase of a measured wait. The card wait
-now snapshots `prt_ticks` with interrupts off and compares elapsed time,
-so that pad is not what keeps the 1024-tick bound. A nested service
-still saves and restores the alternate set, because those registers are
-live.
+The host phase shim is gone. The product card wait snapshots `tick_count`
+with interrupts off and compares elapsed time. There is no `prt_ticks`
+word in the product. The storage-disk host image still keeps that word.
+A nested service still saves and restores the alternate set, because
+those registers are live.
 
 ## What is critical
 
@@ -57,11 +56,11 @@ live.
 | `yield` from `push af` / `ld a,i` / `di` through the tail arm | Same switch: two BBR writes, both stack switches, the TCB, `in_kernel`. | A torn image or a task SP saved from the kernel stack. |
 | BBR write paired with the following `ld sp` | The bank and the stack must change together. No push, call, or `ld sp` sits between `out0 (BBR)` and that `ld sp`. | An interrupt uses the old stack in the new bank, or the reverse. |
 | ASCI status through data | `in0 STAT`, the RDRF test, and `in0 RDR`. A nested entry between the test and the read consumes that byte. | The outer read takes the next byte, or none. |
-| PRT clear and `prt_ticks` | The TCR/TMDR pair, or the two bytes of the tick word. They run before the nucleus enable, and the ASCI driver does not enable on that path. | A second entry clears or counts twice, or tears the word. |
+| PRT clear and the tick word | The TCR/TMDR pair, then the tick word. The product increments `tick_count` in the PRT stub before the frame. The storage-disk image keeps `prt_ticks`. Both finish before the nucleus enable. | A second entry clears or counts twice, or tears the word. |
 | Kmode pop | The frame is half-restored. | The nested image saves registers that belong to two contexts. |
 | `disk_go` until `syscall` has entered | FCB and DMA bytes are staged into `disk_ctx`. | A tick runs the disk thread on a torn or unpublished request. |
 | `inc_word` / `load_word` | A 16-bit ready-list or flag word. | A strike between the two bytes tears the word. |
-| Console sleep arm | `sleeping`, the snapshots, and `PORT_ASLEEP` must be visible before the next poll. | The host injects the wake before the sleeper is published, and the task is lost. |
+| Console sleep arm | The product puts the sleeper on the chain before `ei` / `jp nu_decision`. It does not write `PORT_ASLEEP`. The io-console and io-personality images still publish with `out (PORT_ASLEEP)`. | The host injects the wake before the sleeper is published, and the task is lost. |
 | `putc` immediate TX and TIE arm | TDRE check plus `out (TDR)`, or the read-modify-write of STAT. The ISR writes the same registers. | Double transmit, or TIE left clear while a byte is queued. |
 | Idle `ei` / `halt` | Entering halt is the last step of committing to idle. | An instruction between `ei` and `halt` consumes the pending interrupt, and halt waits for another. |
 
@@ -93,8 +92,8 @@ Non-critical, left enabled once the flag and the stack match:
 | `console-io` and `cpm-personality` task entry, PRT | `ei` / `jp z, decision`. The `jp` is the transfer. `in_kernel` is set and SP is the kernel stack. | Kmode, in `decision`. The timer is already clear. | No filler and no `nop`. The compare, `ei`, and the taken `jp` are the path. |
 | Same, syscall | That `ei` has already run. A not-taken `jp`, the second compare, and a taken `jp` into `svc_dispatch`. | Kmode at `ld a,(svc_slot)`. Dispatch is not a buffer update. | Enabled on the way into dispatch. |
 | Same, device | Falls through enabled into `call serve`, then `ei` into `decision`. The driver disables from `in0 STAT` through `in0 RDR`, enables once the byte is in L, and enables at the transmit label when the status test finds no byte. | Kmode during the ring update or the transmitter. The byte is already in a register, so this entry cannot steal that read. | A `di` around the whole of `serve` held IFF clear for longer than the host poll and added about 1100 states on the cpm proof. The off window is the status/data pair. |
-| `console-io` and `cpm-personality` `conin_sleep` | `ei` / `jp decision` after `out (PORT_ASLEEP)`. | Kmode, then `decision`, which runs the wake path. | One `out` longer than `ei` / `out` / `jp`. The publish has to retire before a host poll. The `jp` is the real transfer. |
-| `disk-filesystem` task entry, device | `call serve` with IFF still clear, then `ei` / `jp nu_decision`. The driver's first status read has no `di`, because the caller is already masked. It enables after `in0 RDR` and at the transmit label. The FIFO recheck disables, because that enable has opened. PRT's two port reads, and the `prt_ticks` increment, stay before the nucleus `ei`. | Kmode after the driver's `ei`, or after the nucleus `ei`. | No phase pad. `wait_ready` uses elapsed ticks, read with interrupts off. |
+| `console-io` and `cpm-personality` `conin_sleep` | `ei` / `jp decision` after `out (PORT_ASLEEP)`. The product `conin_sleep` does not write that port. The sleeper is already on the chain, then `ei` / `jp nu_decision`. | Kmode, then the decision, which runs the wake path. | One `out` longer than `ei` / `out` / `jp` on those two images. The publish has to retire before a host poll. The `jp` is the real transfer. |
+| `disk-filesystem` task entry, device | `call serve` with IFF still clear, then `ei` / `jp nu_decision`. The driver's first status read has no `di`, because the caller is already masked. It enables after `in0 RDR` and at the transmit label. The FIFO recheck disables, because that enable has opened. PRT's two port reads, and the tick-word increment, stay before the nucleus `ei`. The product word is `tick_count`. | Kmode after the driver's `ei`, or after the nucleus `ei`. | No phase pad. `wait_ready` uses elapsed ticks, read with interrupts off. |
 | `disk-filesystem` syscall | `jp` to `entry_syscall`, then `ei`, fall into `svc_dispatch`. The next instruction is the slot load. | Kmode at that load. Dispatch is not a buffer update. | No phase pad. |
 | shipped-system task entry, not syscall | `call serve` with IFF clear, then `ei` / `jp nu_decision`. No entry `di`. The receive recheck disables. The drain does not enable after `in0 RDR`. The interrupt body does not enable. | Kmode after the nucleus `ei` that follows `serve`. | The `jp` is the transfer into `nu_decision`. |
 | shipped-system syscall | `jp` to `entry_syscall`, then `ei`, fall into `svc_dispatch`. | Kmode at the first instruction of dispatch. | The `jp` is the transfer. It is not a filler. |
@@ -111,11 +110,9 @@ Non-critical, left enabled once the flag and the stack match:
 | `tests/consoles/bank-switch/image/policy.asm` `flush_ei`, `flush_ei1` | `ei` / `jp fp_go` when `putc` reports the TX ring full. | The TX interrupt can retire one byte before the next try. | Same shape as `conout_0`. |
 | `tests/consoles/bank-switch/image/policy.asm` `relog_ei` | `ei` / `ret` after the deferred or completed relog. | Return-unwind onto `nu_decision`. | No `ld sp, STACK_TOP` on this path. The kernel frame stays. |
 
-The cpm-personality build runs `tools/rx_order.py` and `tools/tx_nest.py` before assemble. Those tools drop the enable after `in0 RDR` and the enable after each transmit check. The epilogue still enables. Before those drops, a strike during the DMA poll stacked one kernel frame on each byte. The fourth entry hit `NEST_LIMIT` 4.
+The cpm-personality build runs `tools/rx_order.py` and `tools/tx_nest.py` before assemble. Those tools drop the enable after `in0 RDR` and the enable after each transmit check. The epilogue still enables.
 
-The same image then passed. `FLOOD` was 6. `DMA_BYTES` stayed 123778. The tick count was 2476585.
-
-`tests/io/personality/image/proof.asm` `task_b` no longer disables around the `ld` instructions between BDOS calls. Those loads share nothing with an ISR. Each BDOS call disables on the way in and the epilogue enables on the way out.
+`tests/io/personality/image/proof.asm` `task_b` does not disable around the `ld` instructions between BDOS calls. Those loads share nothing with an ISR. Each BDOS call disables on the way in and the epilogue enables on the way out.
 
 ## Strike
 
@@ -137,7 +134,7 @@ It does not wrap.
 | After that enable, in `decision` or `svc_dispatch` | Kmode on the kernel stack. | The kernel stack. The new frame is another 24 bytes. | No TCB store, no BBR write. `nest_depth` increments. The depth compare fails the proof instead of enabling without a bound. |
 | ASCI status/data pair | Nowhere. IFF is clear from the status read through `in0 RDR`. | Kernel stack. The caller's frame is still complete. | Images that enable after `in0 RDR` hold the byte in L. The shipped system stores the byte before the enable. |
 | ASCI ring update and TX, after that `ei` | Kmode. `inc (hl)` on the count is one instruction and does not tear against the consumer's `dec (hl)`. A nested publish can still interleave the pointer update. | Kernel stack, another 24-byte frame. | The measured proofs delivered every queued byte. Masking through the pointer update would lengthen the off window of every byte. That longer window is not the one that stayed within the tick ceilings. |
-| PRT inside `serve` | Nowhere until the nucleus `ei` after `serve`. | Kernel stack. | The clear or `prt_ticks` finishes first. |
+| PRT inside `serve` | Nowhere until the nucleus `ei` after `serve`. | Kernel stack. | The clear, and `tick_count` on the product, finish first. |
 | Kmode `ei` / `nop` / `di` | One nested source, then `di` starts the pop. | Same kernel stack. | `nest_depth` already counted. The pop runs with IFF clear. |
 | Epilogue `ei` / `ret` or `ei` / `reti` | The resumed instruction, after the pop, on hardware. On the host, `PORT_HOLD` drops the poll that would otherwise land on `reti`. The kernel-interrupt stage has no hold. | The saved context. The frame is gone once `reti` retires. | Task resume cleared `in_kernel` before `ei`. Kmode resume leaves it set. |
 | Yield before `di` | The stub, if anything is pending. The proof arms the plant only after `di`. | Task stack. | The stub does not store a TCB. |
@@ -152,44 +149,3 @@ The host pair in the kernel-interrupt stage is one shot. The first phase-B
 PRT entry is still in the kernel. `interrupt()` returns one vector per
 poll. The second source has to be served (`rx1_count` above `pair_base`)
 or `task_to_wake` fails. The `nop` is that window. `nest_max` stays 2.
-
-## Filler jumps removed
-
-These jumped to the next instruction so a sample would fall on a label.
-They did not change which state a strike observed. They are gone.
-
-- `tests/kernel/switch/image/switch.asm` `jr yield_tail_wait`
-- `tests/kernel/switch/image/proof.asm` `jr iff_snap` and `yield_from_task` / `jp yield`
-- `tests/kernel/interrupt/image/entry.asm` `jr kmode_di`, `jp kmode_ret`, `jp task_resume_ret`
-- `tests/io/personality/image/wboot.asm` `jr wboot_copy`
-- the io-personality, storage-disk, and shipped-system proofs `jr install_go`
-
-Real transfers that stay: `ei` / `jp z, decision`, `ei` / `jp decision`
-after a published sleeper, `ei` / `jp nu_decision`, `ei` / `jp task_*`,
-`ei` / `call yield`, `ei` / `halt`, `ei` / `ret`, `ei` / `reti`,
-`ei` / `ld a,i`. `console-io` and `cpm-personality` take `jp z, decision`
-for PRT. Their syscall and device paths fall through that `ei` and
-branch with a real `jp`. There is no `nop` and no jump to the next
-instruction.
-
-## Host totals
-
-Baseline is commit `43b23b9` (the previous enable change), measured in
-`docs/ei-landing.md` as it stood at that commit. Lower is better. The
-after column is `PROOF_ROOT=/home/phillip/firstmate/data/mk-critical-audit`,
-each line `make -C <component> check`.
-
-| Component | Baseline | After |
-| --- | --- | --- |
-| bank-loader `CYCLES` | 941160 | 941160 |
-| kernel-switch `TICKS` | 2352936491 | 2345116458 |
-| interrupt-entry `TICKS` | 5658839 | 5642843 |
-| tick-scheduler `TICKS` | 22118424683 | 22118424683 |
-| console-io `TICKS` | 19148183 | 19103130 |
-| cpm-personality `TICKS` | 4317105 | 4287609 |
-| disk-filesystem `ticks` | 151514714 | 151514499 |
-| drives-consoles `ticks` | 21501210 | 21329252 |
-
-The after column is that audit, not the current images. Later edits removed the phase pads, made the card wait compare elapsed ticks, and added a COM that ends at `jp 0`. z88dk-ticks zeroes its counter when PC returns to the start address, so the drives banner's last number is only the tail after that jump. `MAX_CYCLES` in the drives host-io file is the host duration. Current totals are the `ticks=` lines from `make check`.
-
-`tick-scheduler` was not simulated again. The figure is the run of this image (`WORST_OFF=1336`). The old phrase check exited 2; a static recheck of that same `proof.bin` passed. cpm `FLOOD` is 20 against 29 at the baseline, and `DELIVERED0`/`DELIVERED1` are 24/20 against 33/29. `CHAR0_T` is 3200, and the tick delta is about nine of those periods: the DMA-on window got shorter because fewer polls landed while IFF was clear. Every byte that was queued was delivered (`24 = 20 flood + 3 line + 1` from `PORT_ONE`, `20 = flood`). Echo is 16 bytes and `DMA_BYTES` is 123778, the same as the baseline. The checker requires `FLOOD >= 4`.

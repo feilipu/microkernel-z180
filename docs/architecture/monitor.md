@@ -203,20 +203,6 @@ A relative destination is resolved from the directory saved before the source wa
 A file of size zero keeps its first cluster.
 A partial last sector is written and is not trimmed.
 
-The shell defects were local to `src/monitor/fatfile.asm`.
-CPM-IDE `common/fatfs.asm` `remove_chain` saves the next link in `fat_work+12` and `fat_work+14` before `put_fat`.
-`common/fatfs_85.asm` does the same save.
-z88dk `libsrc/classic/minifat/z80/fatfs.asm` `remove_chain` does the same save.
-The `vm1`, `8080`, `8085`, and `gbz80` copies do the same save.
-FatFs `f_write` in z88dk `src/appmake/ff.c` calls `create_chain` only while bytes remain.
-
-No change is required in those repositories.
-The nucleus links the z80 copy.
-`remove_chain` in the z80 file starts near line 1565.
-`remove_chain` in CPM-IDE `common/fatfs.asm` starts near line 1853.
-The `f_write` loop starts near line 4127.
-`ensure_vol` in `src/monitor/disk.asm` is the path-pointer fix and is not a mini-FAT change.
-
 `help` prints the machine line and the copyright line first, then System, Disk, and Client. A blank line precedes Hardware, as it does the other groups.
 The copyright line is `Microkernel Z180, Copyright 2026 feilipu, MIT`.
 The machine line is `36.864 MHz`, one memory wait, three I/O waits, `ASCI0` at 115200 8N2, `ASCI1` at 115200 8N2, and `CSI/O` for the SD card.
@@ -239,20 +225,20 @@ In the yash file, Ctrl-\ detaches the port that sent it.
 
 `CALL 5` in a guest bank with no CCP is `ld a,0xFF` / `ret`.
 
-`cpm` enters through `ccp_warm`.
-`ccp_warm` copies the ROM CCP into the selected bank.
-`CALL 5` there is the BDOS in `src/monitor/ccpimage.asm`.
+`cpm` copies the CCP and the BDOS stub from the flash window at `BBR` 0 into the selected bank.
+`CALL 5` is the stub in `src/cpm/bdos.asm`. The entry is `0xE906`.
 Function 0 reloads the CCP.
-Functions 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, and 11 serve the console and the I/O byte.
+Functions 1 through 11 serve the console and the I/O byte.
 An 8-bit result is in A and in L, and H is 0.
-Function 24 returns the login mask in HL.
-Functions 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 27, 31, 33, 34, and 35 call `bd_gate` in common RAM.
-The gate runs the ROM disk code with bank 0 mapped.
-An open is a write lock for that bank, drive, and name.
-A second bank that opens the same file gets `0xFF`.
+Product function 24 returns the login vector in this bank and does not enter the disk thread.
+Product function 31 returns `bdos_dpb` in this bank.
+Disk functions enter the disk thread in the shell bank. They do not call `bd_gate`. That gate belongs to the standalone file, and it maps bank 0.
+Open (function 15) and read (function 20) do not take a claim. The product refuses both when another bank holds the name, and the caller sees `0xFF`.
+Functions 21, 22, and 34 take one write claim for that file. A second writer is refused.
+A read does not take a claim, so a write can still start during a read.
+Function 23 moves the claim. Function 30 is refused while another bank holds the name.
+Close releases this bank's claim on that name. Function 13 drops every claim of the bank. A sequential read past the last record drops that file's claim. `rmb` records the bank so the disk thread drops its claims.
 The CCP treats `0xFF` as not found, so a name with no drive tries `A:` as well.
-Close, disk reset, and a return to the shell release the locks.
-A sequential read at the end of the file releases that lock.
 
 Functions 12, 25, 26, and 32 serve the drive, DMA, and the user number.
 Function 7 reads the I/O byte and function 8 stores E and returns 0.
@@ -282,7 +268,7 @@ The compiler drive has no `OPTIM.COM`, so a Hi-Tech run does not pass `-O`.
 Function 27 returns the fixed 8 MB allocation vector in `bdos_rec`.
 The vector is always 128 bytes and is not written into the TPA.
 Function 31 returns the same fixed DPB in `bdos_dpb` for every letter:
-BSH 6, BLM 63, DSM 1023, EXM 0, DRM 512.
+BSH 6, BLM 63, DSM 1023, EXM 0, DRM 511 (512 directory entries).
 All 1024 bits start free; a set bit is one allocated 8 KB block, and each file is rounded up to whole blocks before its bits are set.
 A zero guard follows `bdos_rec` because SURVEY 1.0 reads one byte past the vector at this DSM.
 The CP/M record buffer is `bdos_rec`, 128 bytes, inside the BDOS.
@@ -299,7 +285,7 @@ On this image `ccp_warm` starts that client and returns to the prompt.
 `plant_page0` writes `JP` at `0x0000` to `0xFF03` and `JP` at `0x0005` to `0xE906`.
 A return from the program, BDOS function 0, and BIOS WBOOT copy the CCP back from bank 0, then enter it. A TRAP kills the client.
 `exit` returns to the shell prompt.
-The built image copies the CCP back from bank 0 through `ccp_reload` on a program return, function 0, and warm boot, in one 2304-byte DMA, then enters it. The code list is `docs/handoff/cpm-tpa.md`.
+The built image copies the CCP back from bank 0 through `ccp_reload` on a program return, function 0, and warm boot, in one 2304-byte DMA, then enters it.
 
 The shell steps the port with `Ctrl-[` (`0x1B`) and `Ctrl-]` (`0x1D`).
 The shell is in that ring. The shell may hold neither port.
@@ -525,50 +511,7 @@ The command does not write a file byte of `0xFF` when the chip byte is already `
 That byte still belongs to the counted sector.
 With no offset, the command compares sector 0 before `yes` and leaves it out of `N`.
 
-This image holds code in eight sectors above sector 0.
-The shell uses `0x1000` through `0x604D`.
-That span occupies six sectors.
-The CCP uses `0xE000`.
-Common code and the vectors share `0xF000`.
-Bytes from `0x604D` to `0xDFFF` are `0x00`.
-
-`bd_gate` at `0xF0B4` calls `bd_rom` at `0x47C0`.
-The CCP sector stores common-RAM addresses.
-The common sector stores shell addresses.
-A differing sector adds 4096 to the programmed count.
-Sector 0 of this file matches the previous shell.
-The command leaves that sector in place when the bytes match.
-
-The seated update printed `Programmed 28672 bytes`.
-That count is seven sectors of 4096 bytes.
-Sector 0 matched, so the command printed no `sector 0 kept` line.
-
-The image seated on 7 December 2026 also printed `Programmed 28672 bytes`.
-Sector 0 matched again.
-`help` prints System, Disk, and Client groups.
-The LED line is `on - shell, off - bank, slow - disk read, fast - disk write`.
-`cd SYS/A` lands on `/SYS/A`, and `cd ../B` lands on `/SYS/B`.
-A copy of `MD5.COM` has MD5 `8b97024e6b538e78b90f9e544ae74bde`.
-
-A copy of 65536 bytes uses 65536 free bytes.
-`rm` returns those bytes.
-`cpm /SYS 1` starts bank 1.
-`exit` leaves that bank stopped on `/SYS`.
-`rmb 1` leaves it cold on `/SYS`.
-
-The chip seated later on 7 December 2026 runs the kernel file.
-The flash printed `Programmed 32768 bytes`.
-Sector 0 matched.
-The command did not print `sector 0 kept`.
-
-The monitor task printed its priority lines.
-`cpm 0` printed `client 0` and returned to the prompt.
-A second `cpm 0` printed `busy`.
-`rmb 0` printed `deleted`.
-`banks` then showed client A cold.
-The disk thread does not mount the card.
-This image has no `xget` command and no `flash` command.
-`cpm` does not load CP/M into banks 1 to 7.
+The CCP in this file is linked at `0xE000`. Common code and the vectors share `0xF000`. Bytes between the shell and the CCP stay `0x00`. A differing sector adds 4096 to the programmed count.
 
 The product command does not erase sectors itself.
 It jumps to the ROM burner at `0x0003`.
@@ -578,7 +521,7 @@ Sector 0 is never erased.
 A finished program cold-boots through address 0.
 The 512-byte disk-read streamer is not linked.
 
-![Sectors in the 64 KB shell file](../diagrams/flash-sectors.svg)
+![Yash flash sectors](../diagrams/flash-sectors.svg)
 
 The standalone shell copies at most 65536 bytes into bank 7 SRAM before the first erase.
 That copy overwrites bank 7 guest memory, so a running or locked bank 7 is refused.
@@ -704,7 +647,7 @@ That `ls` runs after `disk` and before `format yes`, so the mount is the GPT vol
 
 Do not pass `-b lua`. Do not pass `-w`. `-w` makes ticks exit 1 after a run that reached `-end`. The checker wants exit 0 and no `counter limit` line.
 
-`tests/storage/product/check.sh` runs the shipped product image. Besides the shell, DIR, attach, warm, restart, and flash cases, it proves these kernel cases: a client that calls every privileged or unknown syscall gets `A = 0xFF` and the board stays up; F5 reads `0xE87F` and requires that byte is not the kernel canary, and a legal TPA stack stays warm. The contract is `docs/handoff/cpm-tpa.md`. A READY non-owner node at the head of a console chain is unlinked so `wake_port` reaches the shell; an absent kill search over a full chain returns absent instead of stopping the board; all seven client banks can be killed into the eight-slot reap table without losing the shell; and two compute-bound clients share the `READY1` round robin within the tolerance (the model counts `select_next` index writes, not tick samples). The console cases drive `0x1B` and `0x1D` into a client parked in cooked BDOS function 6 input and require `RX=1B` and `RX=1D` with no `Returned`; they step the port with `Ctrl-\ Ctrl-[` and `Ctrl-\ Ctrl-]`, require a lone prefix to be consumed and the next byte delivered, and require the shell's single-key step to still work. A one-block XMODEM `/X0` packet of `1C 1B 1C 1D` patterns must land as `HOSTILE.BIN` with no binary byte echoed and no `Returned`, which pins BIOS `CONIN` as raw. The BDOS function 1 case injects `CTRL-P` and `CTRL-S` and requires the list flag to toggle and neither byte to be returned, with `CTRL-S` `CTRL-C` warm-booting. The shell case requires `Ctrl-P` replay, `Ctrl-C`, `Ctrl-U`, and the `DEL` cold restart (the banner twice). The attach case requires the cold client's `A>` to stay off the screen until the port is bound. It also records the shell, disk, and idle stack high-water marks for `ls`, `mkcpm M`, and `format yes`: `shell=54 disk=56 idle=28` bytes of the 128-byte task budget in the last measured run.
+`tests/storage/product/check.sh` runs the shipped product image. Besides the shell, DIR, attach, warm, restart, and flash cases, it proves these kernel cases: a client that calls every privileged or unknown syscall gets `A = 0xFF` and the board stays up; F5 reads `0xE87F` and requires that byte is not the kernel canary, and a legal TPA stack stays warm. The contract is `docs/architecture/targets.md`. A READY non-owner node at the head of a console chain is unlinked so `wake_port` reaches the shell; an absent kill search over a full chain returns absent instead of stopping the board; all seven client banks can be killed into the eight-slot reap table without losing the shell; and two compute-bound clients share the `READY1` round robin within the tolerance (the model counts `select_next` index writes, not tick samples). The console cases drive `0x1B` and `0x1D` into a client parked in cooked BDOS function 6 input and require `RX=1B` and `RX=1D` with no `Returned`; they step the port with `Ctrl-\ Ctrl-[` and `Ctrl-\ Ctrl-]`, require a lone prefix to be consumed and the next byte delivered, and require the shell's single-key step to still work. A one-block XMODEM `/X0` packet of `1C 1B 1C 1D` patterns must land as `HOSTILE.BIN` with no binary byte echoed and no `Returned`, which pins BIOS `CONIN` as raw. The BDOS function 1 case injects `CTRL-P` and `CTRL-S` and requires the list flag to toggle and neither byte to be returned, with `CTRL-S` `CTRL-C` warm-booting. The shell case requires `Ctrl-P` replay, `Ctrl-C`, `Ctrl-U`, and the `DEL` cold restart (the banner twice). The attach case requires the cold client's `A>` to stay off the screen until the port is bound. It also records the shell, disk, and idle stack high-water marks for `ls`, `mkcpm M`, and `format yes`: `shell=54 disk=56 idle=28` bytes of the 128-byte task budget in the last measured run.
 
 `tests/shell/monitor/check.sh` does not run `flash`.
 `make flash-check` runs `tests/shell/flash/check.sh`, which adds an SST39SF040 model to the same shell image.

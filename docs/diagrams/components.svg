@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 820" width="1280" height="820" role="img" aria-labelledby="title desc">
   <title id="title">SC131 working image</title>
-  <desc id="desc">Common RAM holds the nucleus, the ASCI rings at 0xFB80, and the BIOS at 0xFF00. The shell bank is BBR 0xF0 and holds the ready lists at 0x0200, the disk thread, and mini-FAT. CP/M banks are BBR 0x80 through 0xE0. Each holds a TPA, the CCP at 0xE000, and the BDOS stub at 0xE900.</desc>
+  <desc id="desc">Common RAM holds the interrupt path, the ASCI rings at 0xFB80, and the BIOS at 0xFF00. Common code ends at 0xFB76. The shell bank is BBR 0xF0 and holds nu_decision, the ready lists at 0x0200, the disk thread, and mini-FAT. CP/M banks are BBR 0x80 through 0xE0. Each TPA runs from 0x0100 up to 0xE906. The CCP is at 0xE000 and the BDOS stub is at 0xE900.</desc>
   <rect width="1280" height="820" fill="#f6f3ee"/>
   <text x="28" y="36" font-family="sans-serif" font-size="22" font-weight="700" fill="#1c2833">Working image</text>
   <text x="28" y="60" font-family="sans-serif" font-size="15" fill="#34495e">CBAR = 0xF0. Common RAM is 0xF000–0xFFFF. BBR selects 0x0000–0xEFFF. The shell is BBR 0xF0.</text>
@@ -10,8 +10,8 @@
   <text x="40" y="106" font-family="sans-serif" font-size="16" font-weight="700" fill="#1f4e79">COMMON · 0xF000–0xFFFF · one copy at physical 0xFF000</text>
   <rect x="40" y="122" width="200" height="136" rx="8" fill="#1f4e79"/>
   <text x="54" y="148" font-family="sans-serif" font-size="16" font-weight="700" fill="#ffffff">Nucleus</text>
-  <text x="54" y="172" font-family="sans-serif" font-size="14" fill="#ffffff">0xF000 through 0xFAFF</text>
-  <text x="54" y="192" font-family="sans-serif" font-size="14" fill="#ffffff">ISR, syscall, decision</text>
+  <text x="54" y="172" font-family="sans-serif" font-size="14" fill="#ffffff">0xF000 through 0xFB76</text>
+  <text x="54" y="192" font-family="sans-serif" font-size="14" fill="#ffffff">ISR, syscall, serve</text>
   <text x="54" y="212" font-family="sans-serif" font-size="14" fill="#ffffff">both scheduler BBR writes</text>
   <text x="54" y="232" font-family="sans-serif" font-size="14" fill="#ffffff">code ends at or before 0xFB80</text>
   <rect x="256" y="122" width="220" height="136" rx="8" fill="#1f4e79"/>
@@ -43,8 +43,8 @@
   <text x="54" y="450" font-family="sans-serif" font-size="14" fill="#ffffff">queues through 0x02FE</text>
   <rect x="256" y="340" width="210" height="136" rx="8" fill="#0f6e56"/>
   <text x="270" y="366" font-family="sans-serif" font-size="16" font-weight="700" fill="#ffffff">Shell and disk</text>
-  <text x="270" y="390" font-family="sans-serif" font-size="14" fill="#ffffff">shell_main at 0x1000</text>
-  <text x="270" y="410" font-family="sans-serif" font-size="14" fill="#ffffff">bank code from 0x2000</text>
+  <text x="270" y="390" font-family="sans-serif" font-size="14" fill="#ffffff">nu_decision in this bank</text>
+  <text x="270" y="410" font-family="sans-serif" font-size="14" fill="#ffffff">shell_task from 0x2000</text>
   <text x="270" y="430" font-family="sans-serif" font-size="14" fill="#ffffff">disk thread, priority 2</text>
   <text x="270" y="450" font-family="sans-serif" font-size="14" fill="#ffffff">idle, priority 0</text>
   <rect x="482" y="340" width="200" height="136" rx="8" fill="#fffaf3" stroke="#0f6e56" stroke-width="2" stroke-dasharray="7 4"/>
@@ -69,7 +69,7 @@
   <text x="54" y="648" font-family="sans-serif" font-size="14" fill="#ffffff">0x0066 stays in the FCB</text>
   <rect x="256" y="558" width="220" height="116" rx="8" fill="#6c3483"/>
   <text x="270" y="584" font-family="sans-serif" font-size="16" font-weight="700" fill="#ffffff">TPA</text>
-  <text x="270" y="608" font-family="sans-serif" font-size="14" fill="#ffffff">0x0100 to 0xE900</text>
+  <text x="270" y="608" font-family="sans-serif" font-size="14" fill="#ffffff">0x0100 up to 0xE906</text>
   <text x="270" y="628" font-family="sans-serif" font-size="14" fill="#ffffff">CCP linked at 0xE000</text>
   <text x="270" y="648" font-family="sans-serif" font-size="14" fill="#ffffff">empty until cpm</text>
   <rect x="492" y="558" width="190" height="116" rx="8" fill="#fffaf3" stroke="#6c3483" stroke-width="2" stroke-dasharray="7 4"/>

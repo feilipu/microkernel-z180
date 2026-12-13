@@ -26,6 +26,7 @@ That code is the shell (`shell_task`), the disk thread, `install_bank`, `dma_spa
 | --- | --- | --- |
 | `data_asci0_rx` | `0xFB80` | 128 |
 | `data_asci0_tx` | `0xFC00` | 128 |
+| hole | `0xFC80` | `alv_gen`, `port_cache`, and the in-bank bodies, through `0xFCFF` |
 | `data_asci1_rx` | `0xFD00` | 256 |
 | `data_asci1_tx` | `0xFE00` | 128 |
 

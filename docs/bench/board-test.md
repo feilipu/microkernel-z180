@@ -88,7 +88,7 @@ Each file is rounded to whole 8 KB blocks: 87 blocks = 696K. `8192 - 696 = 7496`
 
 ### Seated image, CRC 0xF719
 
-`flash` printed `Retype yes to program the chip.` The sender received 1023 XMODEM-128 CRC blocks and the burner ACKed EOT. The chip programmed and cold-booted. CRC `0xF719`. The banner is `SC131 yash`, the machine line, the copyright line, and `Type help for commands.` The prompt returned. `cpm SYS 1` then Ctrl-] reached `A>`. `TE` stayed up through `hello world still here` and `second line of text`. Ctrl-[ returned to the shell. `banks` printed `1 warm /SYS`. This image skips the client canary and does not copy the CCP back on return. That is not the CP/M contract. The code list is `docs/handoff/cpm-tpa.md`.
+`flash` printed `Retype yes to program the chip.` The sender received 1023 XMODEM-128 CRC blocks and the burner ACKed EOT. The chip programmed and cold-booted. CRC `0xF719`. The banner is `SC131 yash`, the machine line, the copyright line, and `Type help for commands.` The prompt returned. `cpm SYS 1` then Ctrl-] reached `A>`. `TE` stayed up through `hello world still here` and `second line of text`. Ctrl-[ returned to the shell. `banks` printed `1 warm /SYS`. This image skips the client canary and does not copy the CCP back on return. That is not the CP/M contract. The contract is `docs/architecture/targets.md`.
 
 ### Seated image, CRC 0x920B
 
