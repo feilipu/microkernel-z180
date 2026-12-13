@@ -2,7 +2,7 @@
 
 The product is one preemptive kernel. Reset enters that kernel. The monitor is the highest priority task. Hardware interrupt service stays above it. Boot starts with the monitor ready. The cpm command creates a client task. The rmb command clears that task.
 
-ROM is 512 KB at physical 0. Fixed code runs from that ROM. Writable data for that code sits in common RAM. ROM holds the CCP, the BDOS, and the BIOS extensions until a cpm command builds a client bank. The BDOS base is pinned at `0xE900`. The standard entry is `0xE906`. The TPA is `0x0100` up to that entry, 59398 bytes. The stub ends at `0xF000`. The product BDOS stack is 128 bytes. `bdos_rec` is 128 bytes inside the stub. `secbuf` is 512 bytes in the shell bank; the seated map places it at `0xA7C7`.
+ROM is 512 KB at physical 0. Fixed code runs from that ROM. Writable data for that code sits in common RAM. ROM holds the CCP, the BDOS, and the BIOS extensions until a cpm command builds a client bank. The BDOS base is pinned at `0xE900`. The standard entry is `0xE906`. The TPA is `0x0100` up to that entry, 59398 bytes. The stub ends at `0xF000`. The product BDOS stack is 128 bytes. `bdos_rec` is 128 bytes inside the stub. `secbuf` is 512 bytes in the shell bank. Its address moves when the link moves. Read the `secbuf` symbol in `build/images/product/system.map`. The seated value is in `docs/architecture/targets.md`.
 
 The kernel has no RAM bank. The microkernel lives in common RAM. The shell is a task. A TRAP kills the current task. The disk thread and idle share the shell page zero, so a TRAP there kills that task. A TRAP in the shell kills the shell. There is no recovery task. `JP 0` while the shell is current reloads the shell stack and restarts the command loop. `JP 0` in the disk thread or idle kills that task.
 
@@ -12,17 +12,13 @@ CP/M clients use `BBR` `0x80`, `0x90`, `0xA0`, `0xB0`, `0xC0`, `0xD0`, and `0xE0
 
 Common RAM keeps the switch, the interrupt code, and the tick count. The ready lists and the TCBs sit in the shell bank at `0x0200`. A client bank cannot see them. The scheduler maps the shell bank before the walk. The product common tail, the disk thread, and `fat_mount` are symbols in `build/images/product/system.map`. Boot copies the disk thread and the shell into the shell bank.
 
-This nucleus has no detach primitive. Compute and disk work continue. A client with no serial port stays scheduled. Console output for a task with no port is held in a shared 256-byte pool, 128 bytes per detached task for two tasks; a third detached task's output is dropped while the task keeps running. Console input yields until a port is bound, then waits for a byte. `banks` names that client warm. A client that holds a port and is blocked on it stays parked until a byte arrives or the port moves. The shell with no port stays parked. On the product, `cpm` enters the client and the shell blocks in `FN_CONIN` with no port. A second client can run. The shell moves the port that received the key with `Ctrl-[` and `Ctrl-]`. A client receives those bytes as data and moves it with the `Ctrl-\` prefix on cooked console calls; BIOS CONIN, BIOS READER, and BDOS 3 are raw. The shell may be left with no port. There is no `con` command. `rmb` clears a client from that prompt. A port held by a cleared client returns to the shell when the shell holds neither port. A second `FN_SHELL` while one take is current returns `0xFF`. The product console path is `Ctrl-[` and `Ctrl-]` at the shell, or `Ctrl-\` then one of them from a client, not `FN_SHELL`.
+This nucleus has no detach primitive. Compute and disk work continue. A client with no serial port stays scheduled. Console output for a task with no port is held in a shared 256-byte pool, 128 bytes per detached task for two tasks; a third detached task's output is dropped while the task keeps running. Console input yields until a port is bound, then waits for a byte. `banks` names that client warm. A client that holds a port and is blocked on it stays parked until a byte arrives or the port moves. The shell with no port stays parked. On the product, `cpm` prints `Bank N`, starts the client, and gives it the shell's port through `FN_BIND`. The shell returns to the command loop and waits in `FN_CONIN` with no port. It does not print `>`. A second client can run. The shell moves the port that received the key with `Ctrl-[` and `Ctrl-]`. A client receives those bytes as data and moves it with the `Ctrl-\` prefix on cooked console calls; BIOS CONIN, BIOS READER, and BDOS 3 are raw. The shell may be left with no port. There is no `con` command. `rmb` clears a client from the shell prompt, after a port has returned. A port held by a cleared client returns to the shell when the shell holds neither port. A second `FN_SHELL` while one take is current returns `0xFF`. The product console path is `Ctrl-[` and `Ctrl-]` at the shell, or `Ctrl-\` then one of them from a client, not `FN_SHELL`.
 
-`make check` builds the host tests under `tests/`. Those tests are not the socket image. The product binds ASCI0 to the shell at boot and leaves ASCI1 unbound. `cpm` does not bind a port. The shell moves the port that received the key with `Ctrl-[` and `Ctrl-]`; a client uses the `Ctrl-\` prefix on cooked console calls, while BIOS CONIN, BIOS READER, and BDOS 3 are raw.
+`make check` builds the host tests under `tests/`. Those tests are not the socket image. The product binds ASCI0 to the shell at boot and leaves ASCI1 unbound. `cpm` gives the shell's port to the client. It does not bind a port the shell does not hold. The shell moves the port that received the key with `Ctrl-[` and `Ctrl-]`; a client uses the `Ctrl-\` prefix on cooked console calls, while BIOS CONIN, BIOS READER, and BDOS 3 are raw.
 
 The plan image is `build/images/plan/socket.bin`. The shell client uses `BBR` `0xF0`. `cpm` starts banks 1 to 7. Those banks are `BBR` `0x80` through `0xE0`. `cpm 0` is refused. `BBR` `0x80` is bank 1. There is no system bank.
 
-On 7 December 2026 the programmer wrote that file to the SST39SF040. The part ID was `0xBFB7`. The verify step reported OK. The board ran that image and cold boot repeated in the burner. The programmer then wrote the rebuilt file and the verify step reported OK. A valid cold reset continues at `0x1000` and `flash` enters `0x0003`.
-
-The board ran that file and it still restarted. `proof_main` enables interrupts. The payload did not select interrupt mode 2. The programmer wrote the mode 2 file and the verify step reported OK. The board ran that file. After the shell prompt, resume returned to address 0.
-
-The disk stack frame was built in flash. Those writes do not stick. The popped address was 0. The programmer wrote the rebuilt file and the verify step reported OK. The board has not run it.
+A valid cold reset continues at `0x1000`. `flash` enters `0x0003`. The disk thread runs in the shell bank. A frame built in flash does not stick. The seated image and the part id are in `docs/architecture/targets.md`. Read that file for the current CRC. Do not treat an older restart note as the image on the chip.
 
 The shell document is `docs/architecture/monitor.md`. The board file is `docs/architecture/targets.md`.
 
@@ -30,9 +26,13 @@ The shell document is `docs/architecture/monitor.md`. The board file is `docs/ar
 
 The assembler is `z88dk-z80asm`. It must be on `PATH`.
 
-The CCP source is a CPM-IDE checkout. Set `CPM_IDE` to that checkout. The boot link takes `Z88DK` for the z88dk tree.
+The CCP source is a CPM-IDE checkout. The boot link and the adapt scripts read a z88dk checkout. Set `CPM_IDE` and `Z88DK` to those directories before `make`, or pass them on the `make` command line. When either is unset, the build uses a default directory that is not in this repository. Set both on any other machine. `src/boot/Makefile` takes `Z88DK` with `?=`, so the environment and the command line both replace it.
 
-From the repository root, `make -C src/monitor` writes the shell file. `make monitor-check` assembles it again and runs the host check. That check is `tests/shell/monitor/check.sh` and `tests/models/shell-monitor.lua`. It is not part of `make check`.
+From the repository root, `make -C src/kernel plan` writes `build/images/plan/socket.bin`. That file is the operating image. `make check` runs the host tests. It does not write the socket image.
+
+`make -C src/monitor` writes `build/images/monitor/monitor.bin`, the standalone shell. `make monitor-check` assembles it again and runs the host check. That check is `tests/shell/monitor/check.sh` and `tests/models/shell-monitor.lua`. It is not part of `make check`. Do not burn `build/images/monitor/sc131-yash.bin` as the operating image.
+
+Set `TICKS` to the `z88dk-ticks` binary when that name is not on `PATH`. A binary that cannot run Z180 DMA0 fails the DMA probe.
 
 `z88dk-ticks` runs Z180 DMA0. The host model returns `-1` for a DMA register so ticks times the channel, and it mirrors the span into its own table because the CPU reads that table. `io_out` still returns `-1` for ports `0x38`, `0x39`, `0x3A`, and `0x3F`. The host check contract is the Host check section of the shell document. Do not add a CP/M program to that script to prove one board run.
 
@@ -40,7 +40,7 @@ Inside `src/monitor/ccpimage.asm`, `$` is the offset from `ORG 0xE000`. A pad us
 
 ## Capabilities
 
-The lines below describe the yash file. The product map is at the top of this file.
+The lines below describe the standalone shell, `build/images/monitor/monitor.bin`. They are not the operating image. The product map is at the top of this file. Do not use this bank map, the BIOS at `0xEF00`, the eight-slot lock table, the tail at `0xFF4C`, or `fl_reset` at `0x007A` on the product. The product BIOS is at `0xFF00` and `WBOOT` is at `0xFF03`. Product `fl_reset` is at `0x007B`. The product does not erase sector 0.
 
 The yash file keeps seven CP/M 2.2 banks. Bank 0 is `BBR` `0x00` and stays in flash. The shell refuses it. Banks 1 to 6 are `BBR` `0x90` through `0xE0`. Bank 7 is `BBR` `0x80`.
 
@@ -58,13 +58,13 @@ Function 27 returns the allocation vector. Function 31 returns the DPB. Both are
 
 ## Risks
 
-The lock table is eight slots. Do not add a slot without a new measurement of the tail at `0xFF4C`.
+The standalone lock table is eight slots. Do not add a slot without a new measurement of that file's tail at `0xFF4C`. That measurement is not the product common tail.
 
-Compare sector 0 with the seated image before a flash. A differing sector 0 prints `sector 0 kept` and stays in place. The command still programs the sectors above it. `fl_reset` is at `0x007A`.
+The standalone `flash` compares sector 0 with the seated image. A differing sector 0 prints `sector 0 kept` and stays in place. The command still programs the sectors above it. Its `fl_reset` is at `0x007A`. The product command takes no filename and jumps to ROM `0x0003`.
 
-MP/M II wants about 13 KB to 16 KB of common memory. This shell has 4096 bytes. Do not start that client on this common size.
+MP/M II wants about 13 KB to 16 KB of common memory. This common window is 4096 bytes. Do not start that client on this common size.
 
-The IDE driver is not in this image. Do not format the card in the board unless that was asked for. Do not send `halt`.
+The IDE driver is not in this image. Do not format the card unless that was asked for. Do not send `halt`. Do not socket-burn while the chip is in the board.
 
 ## Next
 
@@ -76,7 +76,7 @@ SC130 and SC126 keep this flash and RAM map. The planned main disk is PATA or ID
 
 ## Console
 
-Programmer and serial stay on the Mac. Use the existing `rc-screen` session. Do not open a second screen. Do not use `rc-screen --stuff` for raw bytes. Write host-to-board bytes to the PTY slave.
+Use one serial session. Do not open a second session on the same serial device. Do not use `rc-screen --stuff` for raw bytes. Write host-to-board bytes to the PTY slave.
 
 The console script in this tree is `tools/rc-screen`. Its screen config is `tools/screenrc-rc`. The programmer wrapper is `tools/rc-burn`.
 

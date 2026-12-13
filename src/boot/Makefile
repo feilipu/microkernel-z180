@@ -24,7 +24,7 @@
 # z88dk-z80asm only: the stock +scz180 preamble is not linked.
 
 Z80ASM := z88dk-z80asm
-Z88DK := /home/phillip/src/z88dk
+Z88DK ?= /home/phillip/src/z88dk
 Z88DK_LIB := $(Z88DK)/lib
 HERE := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 REPO := $(abspath $(HERE)/../..)

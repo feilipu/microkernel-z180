@@ -35,10 +35,11 @@ under the build directory:
   INCLUDE removed so the bytes land in Common Area 1 of this one module.
 """
 
+import os
 import pathlib
 import sys
 
-Z88DK = pathlib.Path("/home/phillip/src/z88dk")
+Z88DK = pathlib.Path(os.environ.get("Z88DK", "/home/phillip/src/z88dk"))
 PAGE0 = Z88DK / "lib/crt/newlib/crt_page_zero_z180.inc"
 ASCI = Z88DK / "libsrc/target/scz180/device/asci/z180"
 Z180 = Z88DK / "libsrc/arch/z180/z180"

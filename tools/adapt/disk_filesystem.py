@@ -39,11 +39,12 @@ linked by tools/z88dk_link.py and are not copied here.
 ASCI1 putc's local labels are prefixed so both ports can live in one module.
 """
 
+import os
 import pathlib
 import re
 import sys
 
-Z88DK = pathlib.Path("/home/phillip/src/z88dk")
+Z88DK = pathlib.Path(os.environ.get("Z88DK", "/home/phillip/src/z88dk"))
 ASCI = Z88DK / "libsrc/target/scz180/device/asci/z180"
 Z180 = Z88DK / "libsrc/arch/z180/z180"
 CONFIG = Z88DK / "libsrc/target/scz180/config_scz180_public.inc"

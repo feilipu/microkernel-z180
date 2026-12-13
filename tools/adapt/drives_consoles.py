@@ -32,11 +32,12 @@ port_grown_size applies the e2d17b2 grown-size publish and zero_gap fill
 when that file is still the older text.
 """
 
+import os
 import pathlib
 import re
 import sys
 
-Z88DK = pathlib.Path("/home/phillip/src/z88dk")
+Z88DK = pathlib.Path(os.environ.get("Z88DK", "/home/phillip/src/z88dk"))
 ASCI = Z88DK / "libsrc/target/scz180/device/asci/z180"
 Z180 = Z88DK / "libsrc/arch/z180/z180"
 CONFIG = Z88DK / "libsrc/target/scz180/config_scz180_public.inc"
@@ -426,7 +427,7 @@ def write_asci(build, config_text):
     print(f"wrote {build / 'asci.inc'} ({len(text.splitlines())} lines)")
 
 
-CPM_BDOS = pathlib.Path("/home/phillip/src/CPM-IDE/common/cpm22bdos.asm")
+CPM_BDOS = pathlib.Path(os.environ.get("CPM_IDE", "/home/phillip/src/CPM-IDE")) / "common/cpm22bdos.asm"
 
 # Inclusive line numbers. The character path and the editor stay in the
 # user bank. The disk ROM is the two ranges around ed_line, which the

@@ -42,6 +42,7 @@ That copy is the only stitch, and it does not choose an address.
 """
 
 import argparse
+import os
 import pathlib
 import re
 import subprocess
@@ -50,7 +51,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import section_image
 
-Z88DK_DEFAULT = pathlib.Path("/home/phillip/src/z88dk")
+Z88DK_DEFAULT = pathlib.Path(os.environ.get("Z88DK", "/home/phillip/src/z88dk"))
 
 PACKED = ("code_lib", "code_driver", "code_clib", "code_l", "bss_compiler")
 

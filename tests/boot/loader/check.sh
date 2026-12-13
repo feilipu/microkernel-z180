@@ -43,7 +43,8 @@ rm -f "$PROOF/model-banner.txt" "$PROOF/native-banner.txt" \
 
 python3 "$REPO/tools/adapt/bank_loader.py" "$BUILD"
 rm -f "$BUILD"/loader.bin "$BUILD"/loader_*.bin
-( cd "$ROOT" && z88dk-z80asm -mz180 -b -m -s -I. -I"$BUILD" -I/home/phillip/src/z88dk/lib -O"$BUILD" loader.asm ) 2>"$BUILD/asm.err"
+Z88DK="${Z88DK:-/home/phillip/src/z88dk}"
+( cd "$ROOT" && z88dk-z80asm -mz180 -b -m -s -I. -I"$BUILD" -I"$Z88DK/lib" -O"$BUILD" loader.asm ) 2>"$BUILD/asm.err"
 if [ -s "$BUILD/asm.err" ]; then
     echo "assembler warnings or errors:" >&2
     cat "$BUILD/asm.err" >&2
