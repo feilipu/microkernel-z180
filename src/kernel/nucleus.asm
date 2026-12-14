@@ -1055,23 +1055,21 @@ wf_loop:
         or e
         jr z, wf_no
         pop af
-        push hl
+        ; HL stays on the link word. BC is the TCB under test.
         push ix
-        pop hl
+        pop bc
         push af
-        ld a, l
+        ld a, c
         cp e
         jr nz, wf_diff
-        ld a, h
+        ld a, b
         cp d
         jr nz, wf_diff
         pop af
-        pop hl
         jr wf_yes
 
 wf_diff:
         pop af
-        pop hl
         dec a
         jr z, wf_absent
         ex de, hl
@@ -1956,15 +1954,14 @@ dec_lower:
         jr dec_walk
 
 ; dec_pick. Owner taken. Selects the next TCB and resumes it, or stops
-; in fail_spin when that TCB is blocked.
+; in fail_spin when that TCB is blocked. The state byte is read through
+; HL. Resume and the stop path take the TCB from pxCurrentTCB.
 dec_pick:
         call select_next
         ld (pxCurrentTCB), hl
-        push hl
         ld de, TCB_STATE
         add hl, de
         ld a, (hl)
-        pop hl
         or a
         jp nz, fail_spin
         jp task_resume
