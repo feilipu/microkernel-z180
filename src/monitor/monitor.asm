@@ -5290,10 +5290,11 @@ mv_todir:
 ; cp_many. The source leaf is a pattern. gl_kind is 0 rm, 1 cp, 2 mv.
 ; The destination for cp and mv is the directory in gl_dst.
 ; Each match runs the single-file body. gl_loop makes success return
-; to wscan so the scan can resume. A directory is skipped. . and .. are
-; directories. The pattern stops at the first refused entry. Earlier
-; entries stay done. Call. Path saved. Return. Through cp_ok or an
-; error line. Clobber. AF, BC, DE, HL.
+; to wscan so the scan can resume. A refusal clears gl_loop after the
+; name is printed, and wscan returns to the command loop. A directory
+; is skipped. . and .. are directories. The pattern stops at the first
+; refused entry. Earlier entries stay done. Call. Path saved. Return.
+; Through cp_ok or an error line. Clobber. AF, BC, DE, HL.
 cp_many:
         ld a, 1
         ld (gl_loop), a
@@ -5351,6 +5352,10 @@ wscan:
         ld a, 1
         ld (gl_any), a
         call wx_file
+        ; A refusal clears gl_loop. put_str returns here either way.
+        ld a, (gl_loop)
+        or a
+        ret z
         jp wscan
 
 wx_nx:
@@ -5375,7 +5380,8 @@ wx_io:
         jp cp_disk
 
 ; wx_file. Open the staged name and run the kind. Success returns
-; to wscan. An error prints the name and does not return.
+; to wscan with gl_loop still set. An error prints the name, clears
+; gl_loop, and returns so wscan leaves the walk.
 wx_file:
         ld hl, dir_clus
         ld de, gl_src
@@ -5982,6 +5988,8 @@ cp_miss:
         jr nz, cp_ok
         call gl_say
         call path_restore
+        xor a
+        ld (gl_loop), a
         ld hl, s_nofile
         jp put_str
 
@@ -5991,6 +5999,8 @@ cp_deny:
         ENDIF
         call gl_say
         call path_restore
+        xor a
+        ld (gl_loop), a
         ld hl, s_denied
         jp put_str
 
@@ -6000,6 +6010,8 @@ mv_exist:
         ENDIF
         call gl_say
         call path_restore
+        xor a
+        ld (gl_loop), a
         ld hl, s_exists
         jp put_str
 
@@ -6009,6 +6021,8 @@ cp_disk:
         ENDIF
         call gl_say
         call path_restore
+        xor a
+        ld (gl_loop), a
         ld hl, s_nodisk
         jp put_str
 
@@ -6914,7 +6928,8 @@ cp_sl:          defb 0
 ; gl_src and gl_dst are directory clusters. gl_i is the next directory
 ; index. gl_kind is 0 rm, 1 cp, or 2 mv. gl_mode is 1 when the
 ; destination keeps the raw source name. gl_loop is 1 while a pattern
-; scan is in progress. gl_any is 1 after one file matched.
+; scan should continue. A refusal clears it after the name is printed.
+; gl_any is 1 after one file matched.
 gl_pat:         defs 11
 gl_src:         defs 4
 gl_dst:         defs 4

@@ -565,11 +565,15 @@ def card(kind):
         root[64:96] = de(b"hello   com", 0x20, 3, 128)
         data = {3105: bytes([0xCC]) * 128 + bytes(S - 128)}
     elif kind == "ro":
+        # LAST.TXT follows the read-only file. A scan that continues
+        # deletes it. A scan that stops leaves the entry and the bytes.
         root[64:96] = de(b"OK      TXT", 0x20, 3, 128)
         root[96:128] = de(b"RO      TXT", 0x21, 4, 128)
+        root[128:160] = de(b"LAST    TXT", 0x20, 5, 128)
         data = {
             3105: bytes([0xAA]) * 128 + bytes(S - 128),
             3106: bytes([0xBB]) * 128 + bytes(S - 128),
+            3107: bytes([0xCC]) * 128 + bytes(S - 128),
         }
     secs = {0: m, 2048: v, 2080: f, 2081: f, 3104: root}
     secs.update(data)
@@ -590,7 +594,8 @@ run_crafted() {
         "$BUILD/monitor.bin" >"$PROOF/$tag.txt" 2>"$PROOF/$tag.err"
 }
 
-# ro covers both the batch stop and the read-only copy. The copy runs
+# ro covers both the batch stop and the read-only copy. LAST.TXT sits
+# after RO.TXT, so a scan that continues deletes it. The copy runs
 # on a fresh load of the same card, so rm has not already removed OK.TXT.
 run_crafted raw 'ls|cp * DEST|ls DEST/|halt'
 run_crafted low 'ls|cp * .|ls|mv * .|ls|halt'
@@ -654,12 +659,17 @@ need(b"RO.TXT\ndenied\n" in ro, "rm * did not name the read-only file")
 need(b"OK.TXT" in ro.split(b"rm *", 1)[0], "OK.TXT missing before rm *")
 after = ro.split(b"rm *", 1)[-1]
 need(b"OK.TXT" not in after, "OK.TXT survived rm *")
+need(b"LAST.TXT" in after, "LAST.TXT was removed after the refusal")
 need(b"-R--A" in after, "RO.TXT lost its attribute")
 ro_card = load_card(proof / "card-ro.bin")
 ro_root = names(ro_card.get(3104, b""))
 need(b"OK      TXT" not in ro_root, "OK.TXT entry still present")
 need(b"RO      TXT" in ro_root and ro_root[b"RO      TXT"][11] == 0x21,
      "RO.TXT attribute changed")
+need(b"LAST    TXT" in ro_root and ro_root[b"LAST    TXT"][11] == 0x20,
+     "LAST.TXT entry was removed or its attribute changed")
+need(ro_card.get(3107, b"")[:128] == bytes([0xCC]) * 128,
+     "LAST.TXT bytes were touched")
 
 # The copy case reuses the read-only load image.
 copy = text("copy.txt")
