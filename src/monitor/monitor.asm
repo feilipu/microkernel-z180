@@ -4974,8 +4974,10 @@ fm_2048:  defb 0, 8, 0, 0
 ; A relative destination uses the directory saved before the source walk.
 ; * and ? in the source leaf match every file in that directory. . is the
 ; working directory and .. is the parent. A directory destination keeps
-; each source name. A pattern that matches nothing prints no file.
-; Success prints nothing.
+; each raw 11-byte source name. A pattern that matches nothing prints
+; no file. The pattern stops at the first refused entry. Earlier
+; entries stay done, and the refused name is printed before the line.
+; cp refuses a read-only destination. Success prints nothing.
 ; Call. line holds the text. Return. Done, or a message.
 ; Clobber. AF, BC, DE, HL.
 
@@ -5076,15 +5078,24 @@ cp_body:
         ld hl, cwd_clus
         ld de, gl_dst
         call dw_copy
-        call cp_ownname
-        jr cp_wdst
+        call dir_use_cwd
+        call cp_keep
+        jr cp_held
 cp_sv2:
         call path_save
-cp_wdst:
         ld hl, (cp_dst)
         call cp_walk
         jp nc, cp_miss
         call cp_keep
+cp_held:
+        ld a, (gl_mode)
+        or a
+        jr z, cp_claim
+        ld hl, name11
+        ld de, mk_name
+        ld b, 11
+        call mk_namecp
+cp_claim:
         IF PRODUCT
         call claim_take
         jp nc, cp_deny
@@ -5164,15 +5175,24 @@ mv_body:
         ld hl, cwd_clus
         ld de, gl_dst
         call dw_copy
-        call cp_ownname
-        jr mv_wdst
+        call dir_use_cwd
+        call cp_keep
+        jr mv_held
 mv_sv2:
         call path_save
-mv_wdst:
         ld hl, (cp_dst)
         call cp_walk
         jp nc, cp_miss
         call cp_keep
+mv_held:
+        ld a, (gl_mode)
+        or a
+        jr z, mv_claim
+        ld hl, name11
+        ld de, mk_name
+        ld b, 11
+        call mk_namecp
+mv_claim:
         IF PRODUCT
         call claim_take
         jp nc, cp_deny
@@ -5198,8 +5218,12 @@ mv_new:
         call mk_namecp
         call dir_find
         jp nc, cp_disk
+        ld a, (gl_mode)
+        or a
+        jr nz, mv_store
         call cp_leafdst
         jp nc, cp_disk
+mv_store:
         ld hl, dirent
         ld de, name11
         ld b, 11
@@ -5212,8 +5236,18 @@ mv_xdir:
         ld hl, dir_clus
         ld de, mk_dotpar
         call dw_copy
+        ld a, (gl_mode)
+        or a
+        jr z, mvx_leaf
+        ld hl, name11
+        ld de, mk_name
+        ld b, 11
+        call mk_namecp
+        jr mvx_slot
+mvx_leaf:
         call cp_leafdst
         jp nc, cp_disk
+mvx_slot:
         call mv_slot
         jp nc, cp_disk
         ld hl, dir_clus
@@ -5257,8 +5291,9 @@ mv_todir:
 ; The destination for cp and mv is the directory in gl_dst.
 ; Each match runs the single-file body. gl_loop makes success return
 ; to wscan so the scan can resume. A directory is skipped. . and .. are
-; directories. Call. Path saved. Return. Through cp_ok or an error line.
-; Clobber. AF, BC, DE, HL.
+; directories. The pattern stops at the first refused entry. Earlier
+; entries stay done. Call. Path saved. Return. Through cp_ok or an
+; error line. Clobber. AF, BC, DE, HL.
 cp_many:
         ld a, 1
         ld (gl_loop), a
@@ -5281,7 +5316,11 @@ wscan:
         ld de, name11
         ld bc, 11
         ldir
+        ; 4096 entries is the end of the directory, not a card failure.
         ld hl, (gl_i)
+        ld a, h
+        cp 16
+        jp nc, wx_done
         ld (dir_i), hl
         call dir_load
         jp nc, wx_io
@@ -5336,7 +5375,7 @@ wx_io:
         jp cp_disk
 
 ; wx_file. Open the staged name and run the kind. Success returns
-; to wscan. An error prints and does not return.
+; to wscan. An error prints the name and does not return.
 wx_file:
         ld hl, dir_clus
         ld de, gl_src
@@ -5445,43 +5484,6 @@ cp_srcdir:
 
 csr_bad:
         xor a
-        ret
-
-; cp_ownname. Point cp_dst at the 8.3 text of mk_name.
-; The destination directory is already the working cluster.
-; Call. mk_name staged. Return. gl_tok holds the text.
-; Clobber. AF, BC, DE, HL.
-cp_ownname:
-        ld hl, gl_tok
-        ld de, mk_name
-        ld b, 8
-con_s:
-        ld a, (de)
-        cp 0x20
-        jr z, con_dot
-        ld (hl+), a
-        inc de
-        djnz con_s
-
-con_dot:
-        ld de, mk_name+8
-        ld a, (de)
-        cp 0x20
-        jr z, con_end
-        ld (hl+), '.'
-        ld b, 3
-con_e:
-        ld a, (de)
-        cp 0x20
-        jr z, con_end
-        ld (hl+), a
-        inc de
-        djnz con_e
-
-con_end:
-        ld (hl), 0
-        ld hl, gl_tok
-        ld (cp_dst), hl
         ret
 
 ; cp_open. Open the leaf of the token at HL. The working directory
@@ -5779,17 +5781,28 @@ cp_hint:
 
 ; cp_putent. Point the destination name at mk_dc. An existing file
 ; keeps its name, takes the new chain, and then loses the old chain.
-; A directory is refused after the copy, and the new chain is freed
-; by the caller. Call. Destination packed. Return. Carry set when the
-; entry is stored. Carry clear, A = 1 when the destination is a
-; directory, A = 0 when the card refuses.
-; Clobber. AF, BC, DE, HL.
+; A directory or a read-only file is refused after the copy, and the
+; new chain is freed by the caller. gl_mode already staged the raw
+; source name in mk_name. Call. name11 holds the destination name when
+; gl_mode is clear. Return. Carry set when the entry is stored. Carry
+; clear, A = 1 when the destination is refused, A = 0 when the card
+; refuses. Clobber. AF, BC, DE, HL.
 cp_putent:
         ld hl, dir_clus
         ld de, mk_dotpar
         call dw_copy
+        ld a, (gl_mode)
+        or a
+        jr z, cpp_leaf
+        ld hl, name11
+        ld de, mk_name
+        ld b, 11
+        call mk_namecp
+        jr cpp_find
+cpp_leaf:
         call cp_leafdst
         ret nc
+cpp_find:
         call dir_find
         jr nc, cp_slot
         ld a, (dirent+11)
@@ -5799,7 +5812,12 @@ cp_putent:
         or a
         ret
 
+; AM_RDO. A read-only destination is refused. A = 1 and carry clear,
+; which cp_drop prints as denied after it frees the new chain.
 cp_repl:
+        ld a, (dirent+11)
+        and 0x01
+        ret nz
         ld hl, mk_clu
         call ent_clus
         call cp_fill
@@ -5944,12 +5962,25 @@ cpd_a:
         jr nz, cp_deny
         jp cp_disk
 
+; gl_say. Print the pattern name when a scan is in progress.
+; Call. mk_name staged. Return. Printed, or skipped when gl_loop is
+; clear. Clobber. AF, BC, DE, HL.
+gl_say:
+        ld a, (gl_loop)
+        or a
+        ret z
+        ld hl, mk_name
+        call pw_name
+        ld a, 10
+        jp sh_putc
+
 cp_miss:
         IF PRODUCT
         call claim_all_drop
         ENDIF
         or a
         jr nz, cp_ok
+        call gl_say
         call path_restore
         ld hl, s_nofile
         jp put_str
@@ -5958,6 +5989,7 @@ cp_deny:
         IF PRODUCT
         call claim_all_drop
         ENDIF
+        call gl_say
         call path_restore
         ld hl, s_denied
         jp put_str
@@ -5966,6 +5998,7 @@ mv_exist:
         IF PRODUCT
         call claim_all_drop
         ENDIF
+        call gl_say
         call path_restore
         ld hl, s_exists
         jp put_str
@@ -5974,6 +6007,7 @@ cp_disk:
         IF PRODUCT
         call claim_all_drop
         ENDIF
+        call gl_say
         call path_restore
         ld hl, s_nodisk
         jp put_str
@@ -6877,13 +6911,11 @@ cp_src:         defw 0
 cp_dst:         defw 0
 cp_sl:          defb 0
 ; gl_pat survives one file operation. name11, dir_i, and xm_pkt do not.
-; gl_tok is the 8.3 text of one matched name. gl_src and gl_dst are
-; directory clusters. gl_i is the next directory index. gl_kind is
-; 0 rm, 1 cp, or 2 mv. gl_mode is 1 when the destination keeps the
-; source name. gl_loop is 1 while a pattern scan is in progress.
-; gl_any is 1 after one file matched.
+; gl_src and gl_dst are directory clusters. gl_i is the next directory
+; index. gl_kind is 0 rm, 1 cp, or 2 mv. gl_mode is 1 when the
+; destination keeps the raw source name. gl_loop is 1 while a pattern
+; scan is in progress. gl_any is 1 after one file matched.
 gl_pat:         defs 11
-gl_tok:         defs 13
 gl_src:         defs 4
 gl_dst:         defs 4
 gl_i:           defw 0

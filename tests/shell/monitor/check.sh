@@ -31,7 +31,7 @@ BUILD_ROOT="${BUILD_ROOT:-$REPO/build}"
 PROOF_ROOT="${PROOF_ROOT:-$BUILD_ROOT/proofs}"
 BUILD="$BUILD_ROOT/images/monitor"
 PROOF="$PROOF_ROOT/shell-monitor"
-TICKS=z88dk-ticks
+TICKS=$(sh "$REPO/tests/host/ticks.sh")
 # Reference checkout of CPM-IDE (CP/M 2.2 CCP source). Override for a
 # different layout: CPM_IDE=/path/to/CPM-IDE. Same pattern as Z88DK.
 CPM_IDE="${CPM_IDE:-/home/phillip/src/CPM-IDE}"
@@ -134,7 +134,7 @@ need("paths or files" in banner, "help paths")
 need(banner.count("----A 128  MD5B.COM") == 1, "cp file")
 need(banner.count("----A 128  MD5C.COM") == 1, "mv file")
 need(banner.count("----A 128  MD5D.COM") == 1, "cp across")
-need("> cp *.COM .\n\n> cp *.COM /SYS/B\n" in banner, "wild self")
+need("> cp *.COM .\n\n> cp *.COM /SYS/B\n\n> cp *.* /SYS/B\n" in banner, "wild self")
 need(banner.count("----A 128  HELLO.COM") >= 2, "wild hello")
 need(banner.count("----A 128  SPIN.COM") >= 2, "wild spin")
 need(banner.count("----A 128  RET.COM") >= 2, "wild ret")
@@ -479,4 +479,205 @@ if fail:
     sys.exit(1)
 print("PASS")
 print(f"sectors={len(card)} image={len(blob)}")
+PY
+
+# Crafted cards. The stock script cannot plant an 0x82 name, a lower-case
+# name, or a read-only attribute. Each run mounts one card and halts.
+python3 - "$PROOF" << 'PY'
+import struct, pathlib, sys
+proof = pathlib.Path(sys.argv[1])
+S = 512
+
+def sec(b=0):
+    return bytearray([b]) * S
+
+def de(name, attr, clus, size):
+    e = bytearray(32)
+    e[0:11] = name.ljust(11, b" ")[:11]
+    e[11] = attr
+    e[20] = (clus >> 16) & 255
+    e[21] = (clus >> 24) & 255
+    e[26] = clus & 255
+    e[27] = (clus >> 8) & 255
+    struct.pack_into("<I", e, 28, size)
+    return e
+
+def geometry():
+    m = sec()
+    m[450] = 0x0C
+    struct.pack_into("<I", m, 454, 2048)
+    struct.pack_into("<I", m, 458, 0x10000 - 2048)
+    m[510] = 0x55
+    m[511] = 0xAA
+    v = sec()
+    v[0:3] = b"\xEB\x3C\x90"
+    v[3:11] = b"MSWIN4.1"
+    struct.pack_into("<H", v, 11, 512)
+    v[13] = 1
+    struct.pack_into("<H", v, 14, 32)
+    v[16] = 2
+    v[21] = 0xF8
+    struct.pack_into("<H", v, 24, 63)
+    struct.pack_into("<H", v, 26, 255)
+    struct.pack_into("<I", v, 28, 2048)
+    struct.pack_into("<I", v, 32, 0x10000)
+    struct.pack_into("<I", v, 36, 512)
+    struct.pack_into("<I", v, 44, 2)
+    struct.pack_into("<H", v, 48, 1)
+    struct.pack_into("<H", v, 50, 6)
+    v[64] = 0x80
+    v[66] = 0x29
+    v[71:82] = b"NO NAME    "
+    v[82:90] = b"FAT32   "
+    v[510] = 0x55
+    v[511] = 0xAA
+    f = sec()
+    for i, val in enumerate((0x0FFFFFF8, 0x0FFFFFFF, 0x0FFFFFFF,
+                             0x0FFFFFFF, 0x0FFFFFFF, 0x0FFFFFFF)):
+        struct.pack_into("<I", f, i * 4, val)
+    root = sec()
+    root[0:32] = de(b".", 0x10, 2, 0)
+    root[32:64] = de(b"..", 0x10, 0, 0)
+    return m, v, f, root
+
+def dump(path, sectors):
+    out = bytearray()
+    for lba in sorted(sectors):
+        out += struct.pack("<I", lba) + bytes(sectors[lba])
+    path.write_bytes(out)
+
+def card(kind):
+    m, v, f, root = geometry()
+    dest = sec()
+    data = {}
+    if kind == "raw":
+        root[64:96] = de(b"HELLO   COM", 0x20, 3, 128)
+        root[96:128] = de(b"C\x82D     COM", 0x20, 4, 128)
+        root[128:160] = de(b"DEST       ", 0x10, 5, 0)
+        dest[0:32] = de(b".", 0x10, 5, 0)
+        dest[32:64] = de(b"..", 0x10, 2, 0)
+        data = {
+            3105: bytes([0xAA]) * 128 + bytes(S - 128),
+            3106: bytes([0xBB]) * 128 + bytes(S - 128),
+            3107: dest,
+        }
+    elif kind == "low":
+        root[64:96] = de(b"hello   com", 0x20, 3, 128)
+        data = {3105: bytes([0xCC]) * 128 + bytes(S - 128)}
+    elif kind == "ro":
+        root[64:96] = de(b"OK      TXT", 0x20, 3, 128)
+        root[96:128] = de(b"RO      TXT", 0x21, 4, 128)
+        data = {
+            3105: bytes([0xAA]) * 128 + bytes(S - 128),
+            3106: bytes([0xBB]) * 128 + bytes(S - 128),
+        }
+    secs = {0: m, 2048: v, 2080: f, 2081: f, 3104: root}
+    secs.update(data)
+    return secs
+
+for kind in ("raw", "low", "ro"):
+    dump(proof / f"card-{kind}.load", card(kind))
+PY
+
+run_crafted() {
+    tag=$1
+    script=$2
+    MK_MON_CARD="$PROOF/card-$tag.bin" \
+    MK_MON_CARD_LOAD="$PROOF/card-$tag.load" \
+    MK_MON_SCRIPT="$script" \
+    timeout 180 "$TICKS" -mz180 -x "$BUILD/monitor.map" -end mon_done -int 800 \
+        -lua "$REPO/tests/models/shell-monitor.lua" -no-cycles -counter 200000000 \
+        "$BUILD/monitor.bin" >"$PROOF/$tag.txt" 2>"$PROOF/$tag.err"
+}
+
+# ro covers both the batch stop and the read-only copy. The copy runs
+# on a fresh load of the same card, so rm has not already removed OK.TXT.
+run_crafted raw 'ls|cp * DEST|ls DEST/|halt'
+run_crafted low 'ls|cp * .|ls|mv * .|ls|halt'
+run_crafted ro 'ls|rm *|ls|halt'
+cp "$PROOF/card-ro.load" "$PROOF/card-copy.load"
+run_crafted copy 'ls|cp OK.TXT RO.TXT|ls|halt'
+
+python3 - "$PROOF" << 'PY'
+import pathlib, sys
+proof = pathlib.Path(sys.argv[1])
+fail = []
+
+def need(cond, msg):
+    if not cond:
+        fail.append(msg)
+
+def text(name):
+    return (proof / name).read_bytes()
+
+def load_card(path):
+    raw = path.read_bytes() if path.exists() else b""
+    out = {}
+    i = 0
+    while i + 516 <= len(raw):
+        lba = int.from_bytes(raw[i:i + 4], "little")
+        out[lba] = raw[i + 4:i + 516]
+        i += 516
+    return out
+
+def names(sec):
+    out = {}
+    for i in range(0, len(sec) - 31, 32):
+        e = sec[i:i + 32]
+        if e[0] in (0, 0xE5):
+            continue
+        out[bytes(e[:11])] = e
+    return out
+
+raw = text("raw.txt")
+need(b"no file" not in raw, "raw name round-trip printed no file")
+need(b"denied" not in raw, "raw name copy denied")
+need(raw.count(b"C\x82D.COM") >= 2, "0x82 name missing after cp *")
+need(b"HELLO.COM" in raw, "HELLO.COM missing from raw card")
+raw_card = load_card(proof / "card-raw.bin")
+dest = names(raw_card.get(3107, b""))
+need(b"HELLO   COM" in dest, "DEST missed HELLO.COM")
+need(b"C\x82D     COM" in dest, "DEST missed the 0x82 name")
+root = names(raw_card.get(3104, b""))
+need(b"HELLO   COM" in root and b"C\x82D     COM" in root, "root lost a source")
+
+low = text("low.txt")
+need(b"HELLO.COM" not in low, "lower-case cp * . duplicated HELLO.COM")
+need(low.count(b"hello.com") >= 2, "lower-case name missing")
+low_card = load_card(proof / "card-low.bin")
+low_root = names(low_card.get(3104, b""))
+need(b"hello   com" in low_root, "lower-case entry was rewritten")
+need(b"HELLO   COM" not in low_root, "lower-case entry gained an upper twin")
+
+ro = text("ro.txt")
+need(b"RO.TXT\ndenied\n" in ro, "rm * did not name the read-only file")
+need(b"OK.TXT" in ro.split(b"rm *", 1)[0], "OK.TXT missing before rm *")
+after = ro.split(b"rm *", 1)[-1]
+need(b"OK.TXT" not in after, "OK.TXT survived rm *")
+need(b"-R--A" in after, "RO.TXT lost its attribute")
+ro_card = load_card(proof / "card-ro.bin")
+ro_root = names(ro_card.get(3104, b""))
+need(b"OK      TXT" not in ro_root, "OK.TXT entry still present")
+need(b"RO      TXT" in ro_root and ro_root[b"RO      TXT"][11] == 0x21,
+     "RO.TXT attribute changed")
+
+# The copy case reuses the read-only load image.
+copy = text("copy.txt")
+need(b"> cp OK.TXT RO.TXT\ndenied\n" in copy, "cp onto a read-only file did not deny")
+need(b"> cp OK.TXT RO.TXT\nRO.TXT\n" not in copy, "single-file cp printed the pattern name")
+copy_card = load_card(proof / "card-copy.bin")
+body_ok = copy_card.get(3105, b"")
+body_ro = copy_card.get(3106, b"")
+need(body_ok[:128] == bytes([0xAA]) * 128, "OK.TXT bytes changed")
+need(body_ro[:128] == bytes([0xBB]) * 128, "RO.TXT bytes were replaced")
+copy_root = names(copy_card.get(3104, b""))
+need(b"RO      TXT" in copy_root and copy_root[b"RO      TXT"][11] == 0x21,
+     "cp cleared the read-only bit")
+
+if fail:
+    print("FAIL crafted")
+    for item in fail:
+        print(item)
+    sys.exit(1)
+print("PASS crafted")
 PY

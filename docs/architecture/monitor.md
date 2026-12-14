@@ -124,8 +124,8 @@ These rows are the standalone command set. The operating commands are the sectio
 | `cd [path]` | Set the working directory. No argument returns to the volume root. A slash separates components. A failed step leaves the directory unchanged. |
 | `pwd` | Print the working directory. The root prints `/`. A child prints `/NAME`. |
 | `ls [path]` | List a directory path. No token lists the working directory. A name with no slash is a pattern: `*` and `?` match in the working directory. Each line prints the attribute marks, the size, and the name. A dash replaces a clear mark. A match prints the file count, the byte total, the directory count, and the free bytes. No match prints `no file`. |
-| `rm path` | Delete a file, or every file a `*` or `?` pattern names. `path` is a path or a file. A directory or a read-only file is refused. A pattern skips directories. The entry is marked deleted and the cluster chain is freed. A pattern that matches nothing prints `no file`. |
-| `cp src dst` | Copy a file, or every matching file. `src` and `dst` are paths or files. A destination that is `.`, `..`, or an existing directory keeps each source name. The chain is copied first. An existing file takes the new chain and the old chain is freed. The same name in the same directory does nothing. A pattern in `dst`, or a pattern source whose destination is not a directory, is refused. |
+| `rm path` | Delete a file, or every file a `*` or `?` pattern names. `path` is a path or a file. A directory or a read-only file is refused. A pattern skips directories. The entry is marked deleted and the cluster chain is freed. A pattern that matches nothing prints `no file`. The pattern stops at the first refused entry. Earlier entries stay done, and the shell prints that name. |
+| `cp src dst` | Copy a file, or every matching file. `src` and `dst` are paths or files. A destination that is `.`, `..`, or an existing directory keeps each raw source name. The chain is copied first. An existing file that is not read-only takes the new chain and the old chain is freed. A read-only file is refused. The same name in the same directory does nothing. A pattern in `dst`, or a pattern source whose destination is not a directory, is refused. The pattern stops at the first refused entry. Earlier entries stay done. |
 | `mv src dst` | Rename or move a file, or every matching file. `src` and `dst` are paths or files. A destination that is `.`, `..`, or an existing directory keeps each source name. The chain is not copied. The same directory rewrites the name. Another directory writes a new entry and deletes the old name. An existing file is refused. |
 | `md n hex` | Print 16 bytes from the bank. |
 | `disk` | Show card sectors and bytes. Mount a FAT32 volume when the FAT size is not zero. |
@@ -184,9 +184,10 @@ A remaining size of 512 bytes stops after that sector.
 The copy does not allocate a cluster past the file size.
 The cluster length is `vol_csize` sectors from the mounted BPB.
 The new chain is complete before an old chain is freed.
+A read-only destination is refused and that new chain is freed.
 
 The same name in the same directory does nothing.
-A destination that is `.`, `..`, or another existing directory keeps the source name.
+A destination that is `.`, `..`, or another existing directory keeps the raw 11-byte source name.
 `cp` copies into that directory.
 `mv` moves into that directory and does not copy the chain.
 A `*` or `?` in the destination is refused.
@@ -197,6 +198,8 @@ A pattern skips a directory, a long name, and a volume label.
 A star with no dot fills the extension as well, so `*` and `*.*` match every file.
 `?` matches one byte.
 A pattern that matches nothing prints `no file`.
+The pattern stops at the first refused entry. Earlier entries stay done.
+The shell prints that name, then `denied`, `exists`, `no file`, or `no disk`.
 `mv` in the same directory rewrites the 11-byte name.
 That rename does not allocate a cluster and does not free the chain.
 A move to another directory writes a new entry with the old cluster, size, and attribute.
@@ -245,9 +248,9 @@ Product function 24 returns the login vector in this bank and does not enter the
 Product function 31 returns `bdos_dpb` in this bank.
 Disk functions enter the disk thread in the shell bank. They do not call `bd_gate`. That gate belongs to the standalone file, and it maps bank 0.
 Open (function 15) and read (function 20) do not take a claim. The product refuses both when another bank holds the name, and the caller sees `0xFF`.
-Functions 21, 22, and 34 take one write claim for that file. A second writer is refused.
+Functions 21, 22, 34, and 40 take one write claim for that file. A second writer is refused.
 A read does not take a claim, so a write can still start during a read.
-Function 23 moves the claim. Function 30 is refused while another bank holds the name.
+Function 23 moves the claim. Functions 28 and 30 are refused while another bank holds the name.
 Close releases this bank's claim on that name. Function 13 clears the login vector and the open-file cache. It does not drop write claims. A sequential read does not drop a claim. `rmb` records the bank so the disk thread drops its claims.
 The CCP treats `0xFF` as not found, so a name with no drive tries `A:` as well.
 
@@ -602,6 +605,9 @@ The SC130 and the SC126 use this flash and RAM map. The IDE driver is not in thi
 This is the contract of `make monitor-check`. `make flash-check` is the separate standalone flash contract. Neither is a record of one run.
 
 `tests/shell/monitor/check.sh` assembles the image, runs it under `z88dk-ticks` to `mon_done`, and checks the transcript and the card dump. The scripted card carries a protective MBR, so `format yes` runs the gate four times: an empty retype aborts, a mistyped retype aborts, a retyped `yes` formats, and the next plain run finds that MBR and formats without asking. The model dumps the card at the last refusal; that dump must still show the protective MBR at LBA 0, the `EFI PART` header at LBA 1, and none of the format's boot or FAT sectors written. The card then receives `HELLO.COM`, receives `SPIN.COM`, replaces `HELLO.COM`, and receives `RET.COM` (`C9`, return). `mkcpm SYS` builds the drive tree. The shell enters `SYS`, `P`, the parent, and `A`, and `pwd` prints those paths. It receives `MD5.COM` in `A`. `ls` prints `----A 128  MD5.COM`. `cd ../..` returns to `/`. `cd /SYS/B` enters `B`. `cd ../a` returns to `A`. From `/SYS`, `cpm . 1` prints `warm bank 1` after that bank already has drives.
+`cp *.* /SYS/B` copies every file in `A`.
+
+Three more runs load a crafted card. One card has `HELLO.COM` and a name whose second byte is `0x82`. `cp * DEST` copies both raw names and does not print `no file`. One card has a lower-case `hello.com`. `cp * .` does not create `HELLO.COM`. One card has `OK.TXT` and read-only `RO.TXT`. `rm *` deletes `OK.TXT`, prints `RO.TXT` and `denied`, and leaves `RO.TXT`. `cp OK.TXT RO.TXT` prints `denied` and leaves the read-only bytes in place.
 
 `cpm SYS 1` mounts drives `A` through `P` in bank 1 and enters the CCP.
 The CCP selects `B:` and runs `MD5`.

@@ -213,7 +213,7 @@ ticks_hit:
         ret
 
 ; DE = tick limit. Stores the start. Uses the word at tick_arm.
-; arm_ticks. Arm the bounded wait. Snapshots prt_ticks and the deadline.
+; arm_ticks. Arm the bounded wait. Snapshots tick_count and the deadline.
 ; Call. PRT running. Return. Armed. Clobber. AF, HL.
 arm_ticks:
         di

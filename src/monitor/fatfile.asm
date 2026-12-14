@@ -26,8 +26,8 @@
 
 ; DE = token. C packs name11.
 ; name_pack. Pack a user name into 11 FAT bytes. Uppercases, pads with
-; spaces, splits at the dot. Call. HL names the text. Return. 11 bytes
-; staged, carry set on a legal name. Clobber. AF, BC, HL.
+; spaces, splits at the dot. Call. DE names the text. Return. 11 bytes
+; staged, carry set on a legal name. Clobber. AF, BC, DE, HL.
 name_pack:
         ld hl, name11
         ld b, 11

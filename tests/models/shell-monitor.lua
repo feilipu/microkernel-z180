@@ -154,6 +154,7 @@ local script = {
     "ls RET.COM",
     "cp *.COM .",
     "cp *.COM /SYS/B",
+    "cp *.* /SYS/B",
     "cd /SYS/B",
     "ls",
     "cp /SYS/A/* .",
@@ -956,6 +957,24 @@ local function preload_fat32()
 end
 
 preload_fat32()
+
+local load_card = os.getenv("MK_MON_CARD_LOAD")
+if load_card and load_card ~= "" then
+    sectors = {}
+    local f = io.open(load_card, "rb")
+    if f then
+        while true do
+            local h = f:read(4)
+            if h == nil or #h < 4 then break end
+            local b1, b2, b3, b4 = string.byte(h, 1, 4)
+            local lba = b1 | (b2 << 8) | (b3 << 16) | (b4 << 24)
+            local d = f:read(512)
+            if d == nil or #d < 512 then break end
+            sectors[lba] = d
+        end
+        f:close()
+    end
+end
 
 local prev_out = io_out
 function io_out(port, value, cycles)
