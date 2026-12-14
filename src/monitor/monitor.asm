@@ -5390,23 +5390,16 @@ cdd_no:
 ; Clobber. AF, DE.
 cp_leafwild:
         push hl
-        ld d, h
-        ld e, l
+        ld de, hl
 clw_s:
-        ld a, (hl)
+        ld a, (hl+)
         or a
         jr z, clw_at
         cp ' '
         jr z, clw_at
         cp '/'
-        jr nz, clw_n
-        inc hl
-        ld d, h
-        ld e, l
-        jr clw_s
-
-clw_n:
-        inc hl
+        jr nz, clw_s
+        ld de, hl
         jr clw_s
 
 clw_at:
@@ -5596,31 +5589,23 @@ cp_keep:
         jp dw_copy
 
 ; cp_leaf. Pack the leaf of the token at HL into name11.
-; A slash selects the last component. Call. HL at the token.
-; Return. Carry set on a legal name. Clobber. AF, BC, DE, HL.
+; A slash selects the last component. (hl+) has passed that slash,
+; so DE takes HL and name_pack reads the leaf. Call. HL at the token.
+; Return. Carry set on a legal name. Clobber. AF, DE, HL.
 cp_leaf:
         ld de, hl
-        ld b, 0
 cfl_s:
-        ld a, (hl)
+        ld a, (hl+)
         or a
         jr z, cfl_d
         cp ' '
         jr z, cfl_d
         cp '/'
-        jr nz, cfl_n
+        jr nz, cfl_s
         ld de, hl
-        ld b, 1
-cfl_n:
-        inc hl
         jr cfl_s
 
 cfl_d:
-        ld a, b
-        or a
-        jr z, cfl_h
-        inc de
-cfl_h:
         jp name_pack
 
 ; cp_leafdst. Pack the destination token into name11.

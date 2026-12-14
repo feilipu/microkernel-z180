@@ -2915,8 +2915,9 @@ inc_word:
         ret
 
 ; load_word. 16-bit load under DI. Returns the word at HL in DE; both bytes
-; are read with interrupts off so the word is not torn.
-; Call. HL holds the word. Return. DE holds the value. Clobber. AF, DE, IFF.
+; are read with interrupts off so the word is not torn. HL is left on
+; the high byte. Call. HL holds the word. Return. DE holds the value.
+; Clobber. AF, DE, HL, IFF.
 load_word:
         di
         ld e, (hl+)
