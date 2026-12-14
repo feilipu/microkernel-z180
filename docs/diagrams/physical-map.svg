@@ -23,5 +23,5 @@
   <text x="962" y="294" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1c2833">CBR 0xF0</text>
 
   <text x="28" y="360" font-family="sans-serif" font-size="15" fill="#1c2833">Common Area 1 is one physical copy at SRAM 0xFF000–0xFFFFF. Every bank sees that same 4 KB.</text>
-  <text x="28" y="388" font-family="sans-serif" font-size="15" fill="#1c2833">Reset copies flash 0x0F000 into that SRAM page, then sets CBR to 0xF0.</text>
+  <text x="28" y="388" font-family="sans-serif" font-size="15" fill="#1c2833">planload sets CBR to 0xF0, then copies flash 0x0F000 into that SRAM page.</text>
 </svg>

@@ -16,7 +16,7 @@ This nucleus has no detach primitive. Compute and disk work continue. A client w
 
 `make check` builds the host tests under `tests/`. Those tests are not the socket image. The product binds ASCI0 to the shell at boot and leaves ASCI1 unbound. `cpm` gives the shell's port to the client. It does not bind a port the shell does not hold. The shell moves the port that received the key with `Ctrl-[` and `Ctrl-]`; a client uses the `Ctrl-\` prefix on cooked console calls, while BIOS CONIN, BIOS READER, and BDOS 3 are raw.
 
-The plan image is `build/images/plan/socket.bin`. The shell client uses `BBR` `0xF0`. `cpm` starts banks 1 to 7. Those banks are `BBR` `0x80` through `0xE0`. `cpm 0` is refused. `BBR` `0x80` is bank 1. There is no system bank.
+The plan image is `build/images/plan/socket.bin`. `make plan` also writes `product.ihx` in the repository root, the same 524288 bytes as Intel hex, and `build/images/plan/above-sector0.bin`, the 508 KB above sector 0. The shell client uses `BBR` `0xF0`. `cpm` starts banks 1 to 7. Those banks are `BBR` `0x80` through `0xE0`. `cpm 0` is refused. `BBR` `0x80` is bank 1. There is no system bank.
 
 A valid cold reset continues at `0x1000`. `flash` enters `0x0003`. The disk thread runs in the shell bank. A frame built in flash does not stick. The seated image and the part id are in `docs/architecture/targets.md`. Read that file for the current CRC. Do not treat an older restart note as the image on the chip.
 
@@ -28,7 +28,7 @@ The assembler is `z88dk-z80asm`. It must be on `PATH`.
 
 The CCP source is a CPM-IDE checkout. The boot link and the adapt scripts read a z88dk checkout. Set `CPM_IDE` and `Z88DK` to those directories before `make`, or pass them on the `make` command line. When either is unset, the build uses a default directory that is not in this repository. Set both on any other machine. `src/boot/Makefile` takes `Z88DK` with `?=`, so the environment and the command line both replace it.
 
-From the repository root, `make -C src/kernel plan` writes `build/images/plan/socket.bin`. That file is the operating image. `make check` runs the host tests. It does not write the socket image.
+From the repository root, `make -C src/kernel plan` writes `build/images/plan/socket.bin` and `product.ihx`. `socket.bin` is the operating image. `make check` runs the host tests. It does not write the socket image.
 
 `make -C src/monitor` writes `build/images/monitor/monitor.bin`, the standalone shell. `make monitor-check` assembles it again and runs the host check. That check is `tests/shell/monitor/check.sh` and `tests/models/shell-monitor.lua`. It is not part of `make check`. Do not burn `build/images/monitor/sc131-yash.bin` as the operating image.
 
@@ -82,4 +82,4 @@ The console script in this tree is `tools/rc-screen`. Its screen config is `tool
 
 CPM-IDE keeps the same names under `.agents/scripts`. ux_module keeps `tools/rc-screen.sh`. Those copies do not insert CR before a bare LF. `tools/rc-burn` matches the CPM-IDE script. The CPM-IDE directory is https://github.com/feilipu/CPM-IDE/tree/master/.agents/scripts. The ux_module script is https://github.com/feilipu/ux_module/blob/master/tools/rc-screen.sh.
 
-The part name for minipro 0.7.4 is `SST39SF040`. Read the identifier before a socket burn. `0xBFB7` is this flash. A socket file must be 524288 bytes. Do not socket-burn while the chip is in the board. The product `flash` jumps to ROM `0x0003` and programs the plan payload from chip `0x1000`. It does not erase sector 0. Send `flash` and a return while the window owns the port. When `Retype yes to program the chip.` appears, start the sender with `screen -X exec !!.`. When the log says `ready blocks=`, type `yes` at once. Do not use `lsx` or `rc-screen --send`. The send order is the Product flash section of `docs/architecture/monitor.md`. The yash file's `flash` writes the 64 KB shell. That file is not the product.
+The part name for minipro 0.7.4 is `SST39SF040`. Read the identifier before a socket burn. `0xBFB7` is this flash. A socket file must be 524288 bytes. The programmer file is `product.ihx` in the repository root. Do not socket-burn while the chip is in the board. The product `flash` jumps to ROM `0x0003` and programs the plan payload from chip `0x1000`. It does not erase sector 0. Send `flash` and a return while the window owns the port. When `Retype yes to program the chip.` appears, start the sender with `screen -X exec !!.`. When the log says `ready blocks=`, type `yes` at once. Do not use `lsx` or `rc-screen --send`. The send order is the Product flash section of `docs/architecture/monitor.md`. The yash file's `flash` writes the 64 KB shell. That file is not the product.

@@ -27,6 +27,10 @@ the shell page, then enters proof_main. ROM services occupy 0x2000.
 The kernel image is at 0x0F000. The shell page at 0x10000 is the
 linked image: the scheduler and the shell client live in that bank.
 The CP/M image is at 0x20000. The CRC covers that span.
+
+--ihx writes those same bytes as Intel hex. --partial writes the
+508 KB above sector 0. --from-bin reads a finished 512 KB image and
+writes only those two files.
 """
 
 import argparse
@@ -78,16 +82,112 @@ def place(image, addr, blob):
     image[addr:end] = blob
 
 
+def intel_hex(data, width=16):
+    """Intel hex for a 512 KB part. Type 04 selects each 64 KB block."""
+    lines = []
+
+    def rec(addr, typ, payload):
+        total = len(payload) + ((addr >> 8) & 0xFF) + (addr & 0xFF) + typ
+        total = (total + sum(payload)) & 0xFFFF
+        cc = (-total) & 0xFF
+        lines.append(
+            ":%02X%04X%02X%s%02X"
+            % (len(payload), addr & 0xFFFF, typ, payload.hex().upper(), cc)
+        )
+
+    upper = None
+    index = 0
+    while index < len(data):
+        block = index >> 16
+        if block != upper:
+            upper = block
+            rec(0, 4, bytes([(block >> 8) & 0xFF, block & 0xFF]))
+        take = min(width, len(data) - index, 0x10000 - (index & 0xFFFF))
+        rec(index & 0xFFFF, 0, data[index:index + take])
+        index += take
+    rec(0, 1, b"")
+    return "\n".join(lines) + "\n"
+
+
+def parse_intel_hex(text):
+    out = bytearray()
+    upper = 0
+    expect = 0
+    for line_no, line in enumerate(text.splitlines(), 1):
+        if line == "":
+            continue
+        need(line.startswith(":") and len(line) >= 11 and len(line) % 2 == 1,
+             f"ihx line {line_no} is not a record")
+        try:
+            raw = bytes.fromhex(line[1:])
+        except ValueError:
+            raise SystemExit(f"ihx line {line_no} is not hex")
+        length = raw[0]
+        need(len(raw) == length + 5, f"ihx line {line_no} length")
+        addr = (raw[1] << 8) | raw[2]
+        kind = raw[3]
+        payload = raw[4:4 + length]
+        checksum = raw[4 + length]
+        need((sum(raw[:4 + length]) + checksum) & 0xFF == 0,
+             f"ihx line {line_no} checksum")
+        if kind == 4:
+            need(length == 2 and addr == 0, f"ihx line {line_no} extended address")
+            upper = (payload[0] << 8) | payload[1]
+        elif kind == 0:
+            base = (upper << 16) + addr
+            need(base == expect, f"ihx gap at {base:#x}")
+            out += payload
+            expect = base + length
+        elif kind == 1:
+            need(length == 0, "ihx end record has a payload")
+            return bytes(out)
+        else:
+            raise SystemExit(f"ihx type {kind}")
+    raise SystemExit("ihx has no end record")
+
+
+def write_views(image, ihx_path, partial_path):
+    blob = bytes(image)
+    if ihx_path is not None:
+        text = intel_hex(blob)
+        need(parse_intel_hex(text) == blob, "ihx did not round-trip")
+        ihx_path.parent.mkdir(parents=True, exist_ok=True)
+        ihx_path.write_text(text)
+        print(f"ihx {ihx_path} bytes={len(blob)}")
+    if partial_path is not None:
+        part = blob[PAYLOAD:]
+        need(len(part) == SIZE - PAYLOAD, "partial length")
+        partial_path.parent.mkdir(parents=True, exist_ok=True)
+        partial_path.write_bytes(part)
+        print(f"partial {partial_path} bytes={len(part):#x}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--boot", required=True, type=pathlib.Path)
-    parser.add_argument("--payload", required=True, type=pathlib.Path)
-    parser.add_argument("--payload-map", required=True, type=pathlib.Path)
-    parser.add_argument("--product", required=True, type=pathlib.Path)
-    parser.add_argument("--product-map", required=True, type=pathlib.Path)
-    parser.add_argument("--cpm", required=True, type=pathlib.Path)
-    parser.add_argument("--out", required=True, type=pathlib.Path)
+    parser.add_argument("--boot", type=pathlib.Path)
+    parser.add_argument("--payload", type=pathlib.Path)
+    parser.add_argument("--payload-map", type=pathlib.Path)
+    parser.add_argument("--product", type=pathlib.Path)
+    parser.add_argument("--product-map", type=pathlib.Path)
+    parser.add_argument("--cpm", type=pathlib.Path)
+    parser.add_argument("--out", type=pathlib.Path)
+    parser.add_argument("--from-bin", type=pathlib.Path)
+    parser.add_argument("--ihx", type=pathlib.Path)
+    parser.add_argument("--partial", type=pathlib.Path)
     args = parser.parse_args()
+
+    if args.from_bin is not None:
+        image = args.from_bin.read_bytes()
+        need(len(image) == SIZE, f"image is {len(image)} bytes")
+        write_views(image, args.ihx, args.partial)
+        return 0
+
+    need(args.boot is not None and args.payload is not None
+         and args.payload_map is not None and args.product is not None
+         and args.product_map is not None and args.cpm is not None
+         and args.out is not None,
+         "pack needs --boot, --payload, --payload-map, --product, "
+         "--product-map, --cpm, and --out")
 
     boot = args.boot.read_bytes()
     payload = bytearray(args.payload.read_bytes())
@@ -160,6 +260,7 @@ def main():
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_bytes(image)
+    write_views(image, args.ihx, args.partial)
     print(f"plan {args.out} bytes={SIZE} length={length:#x} crc={crc:#06x}")
     print(f"proof_main={proof:#06x} shell={shell:#06x} shell_end={shell_end:#06x}")
     print(f"client={client:#06x} common={common:#06x} fat={fat:#06x}")

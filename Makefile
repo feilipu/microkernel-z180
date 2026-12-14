@@ -30,7 +30,7 @@
 #   make flash-check      build the shell and run the standalone flash proof
 #   make check-<case>     run one nucleus proof case
 #   make image-<case>     build one nucleus image without its proof
-#   make plan             pack build/images/plan/socket.bin
+#   make plan             pack socket.bin, product.ihx, and the 508 KB partial
 #   make verify           nucleus suite and shell check
 #   make list             print the ordered nucleus case manifest
 #   make clean            remove build/

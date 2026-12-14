@@ -1,2 +1,33 @@
 /build/
 __pycache__/
+*.pyc
+
+# Screen transcripts and host-proof counters. Checks write these under
+# build/proofs and sometimes in the working directory.
+hardcopy.*
+progress.txt
+proof.txt
+native-proof.txt
+native-banner.txt
+model-proof.txt
+model-banner.txt
+banner.txt
+ticks.err
+host-io.txt
+
+# Stale solution snapshot. The product diagrams are docs/diagrams/.
+/SOLUTION.md
+/solution-*.svg
+
+# Assembler output that landed outside /build/.
+/bank-loader/
+/src/boot/build/
+*.o
+*.obj
+*.sym
+*.map
+*.bin
+*.rel
+*.lst
+*.lis
+*.err

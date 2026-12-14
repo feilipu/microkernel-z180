@@ -73,7 +73,7 @@ $(MON):
 
 product: $(PRODUCT_DIR)/kern.bin
 
-plan: $(PLAN_DIR)/socket.bin
+plan: $(PLAN_DIR)/socket.bin $(REPO)/product.ihx $(PLAN_DIR)/above-sector0.bin
 
 $(BOOT_BIN): $(BOOT)/bootrom.asm $(BOOT)/payload.asm $(BOOT)/kernelstub.asm \
 		$(BOOT)/shellstub.asm $(BOOT)/z180.inc
@@ -117,7 +117,7 @@ $(PRODUCT_DIR)/system-raw.bin: $(HERE)system.asm $(HERE)nucleus.asm $(HERE)z180.
 	python3 $(REPO)/tools/cpm_path.py check $(MON:.bin=.map) $(PRODUCT_DIR)/system.map
 
 # kern.bin is the linked 64 KB image. It is not a socket and it is not
-# burned. The burn file is build/images/plan/socket.bin from `plan`.
+# burned. `plan` writes build/images/plan/socket.bin and product.ihx.
 $(PRODUCT_DIR)/kern.bin: $(PRODUCT_DIR)/system-raw.bin
 	cp $(PRODUCT_DIR)/system-raw.bin $(PRODUCT_DIR)/kern.bin
 
@@ -130,7 +130,18 @@ $(PLAN_DIR)/socket.bin: $(PRODUCT_DIR)/system-raw.bin $(BOOT_BIN) $(PLAN_PAYLOAD
 		--product $(PRODUCT_DIR)/system-raw.bin \
 		--product-map $(PRODUCT_DIR)/system.map \
 		--cpm $(PRODUCT_DIR)/system-raw.bin \
-		--out $(PLAN_DIR)/socket.bin
+		--out $(PLAN_DIR)/socket.bin \
+		--ihx $(REPO)/product.ihx \
+		--partial $(PLAN_DIR)/above-sector0.bin
+
+# socket.bin is the source. These two files are that image in other forms.
+# A current socket.bin still refreshes them when either file is missing.
+$(REPO)/product.ihx $(PLAN_DIR)/above-sector0.bin: $(PLAN_DIR)/socket.bin \
+		$(REPO)/tools/pack_plan.py
+	python3 $(REPO)/tools/pack_plan.py \
+		--from-bin $(PLAN_DIR)/socket.bin \
+		--ihx $(REPO)/product.ihx \
+		--partial $(PLAN_DIR)/above-sector0.bin
 
 clean:
 	rm -rf $(BUILD) $(PRODUCT_DIR) $(BOOT_DIR) $(PLAN_DIR)

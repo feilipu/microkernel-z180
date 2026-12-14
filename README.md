@@ -44,6 +44,12 @@ The prompt is `>`.
 - `xget name` receives one file name into the working directory by XMODEM-128 CRC. A slash is refused.
 - `flash` jumps to the ROM burner at `0x0003`. It takes no filename. Send `flash` and a return while the window owns the port. When `Retype yes to program the chip.` appears, start the sender with `screen -X exec !!.`. When the log says `ready blocks=`, type `yes` at once. Do not use `lsx`. The send order is the Product flash section of `docs/architecture/monitor.md`.
 
+## Getting started
+
+Burn `product.ihx` with a T48 or another programmer that accepts Intel hex. The file is the full 512 KB product, sector 0 included. For minipro 0.7.4 the part is `SST39SF040`. Read the identifier before the write. `0xBFB7` is this flash. Do not program the chip while it is in the board.
+
+`make plan` rewrites `product.ihx`. The same build writes `build/images/plan/above-sector0.bin`, the 508 KB image above sector 0, for a later partial program.
+
 ## How to build
 
 From the repository root, with `z88dk-z80asm` on `PATH`, `CPM_IDE` and `Z88DK` set:
@@ -53,7 +59,7 @@ make -C src/kernel plan
 make check
 ```
 
-The first command writes `build/images/plan/socket.bin`, the operating image. `make check` runs the kernel tests. `AGENTS.md` names the tools and the limits.
+The first command writes `build/images/plan/socket.bin`, the operating image, and `product.ihx`, the same bytes as Intel hex. It also writes `build/images/plan/above-sector0.bin`, the 508 KB above sector 0. `make check` runs the kernel tests. `AGENTS.md` names the tools and the limits.
 
 ## Hardware
 
