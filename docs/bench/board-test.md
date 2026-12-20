@@ -4,7 +4,7 @@ This file is the live test of the chip in the SC131. Continue from the first ste
 
 The console is the existing `rc-screen` session. Do not open a second session. Do not send `halt`. Do not send Ctrl-\.
 
-The chip is seated in the SC131. It was programmed in place on 14 December 2026 from HEAD `fe14942`. The file is `build/images/plan/socket.bin`, 524288 bytes, length `0x1FF7E`, CRC `0x3C91`, sha256 `811f1ca0c6c7989c05207f0228433a40f986abd0c95070b0923356d930a713db`. Sector 0 was not in the payload. The board cold-booted this file. The banner is `SC131 yash`, the machine line, the copyright line, and `Type help for commands.` `cp /TEST/O/* /TEST/C` copied `OK.TXT` 5248 bytes, `RO.TXT` 10368 bytes, and `LAST.TXT` 19200 bytes and printed nothing. With only `RO.TXT` already in `/TEST/C`, `mv /TEST/O/* /TEST/C` moved `OK.TXT`, printed `RO.TXT` and `exists`, and left `LAST.TXT` in `/TEST/O`. Free space returned to 15916859392 bytes. `banks` printed seven cold rows and `0 shell`. `pack_plan` reported `proof_main` `0xF84E`, `shell_task` `0x59B6`, `shell_end` `0xB81C`, client `0x4AA9`, common `0xFB76`, and `fat` `0xD198`. `secbuf` is `0xADCB`. The console was left at `>`. The previous payload was CRC `0x215B` from HEAD `4bfec06` on 14 December 2026; before it, `0xA6EE`, `0xD7A7`, `0xC57B`, `0xA1DC`, `0xDAE7`, `0xEA45`, `0x7DC1`, `0xD190`, and `0xB9FE`.
+The chip is seated in the SC131. It was programmed in place on 20 December 2026 from HEAD `f712d9b`. The file is `build/images/plan/socket.bin`, 524288 bytes, length `0x1FF7E`, CRC `0xE367`, sha256 `283b3010d6681439568f271bb5e56941c6fa54273c94437283802e4aaae3fb2d`. Sector 0 was not in the payload. The board cold-booted this file. The banner is `SC131 yash`, the machine line, the copyright line, and `Type help for commands.` `pack_plan` reported `proof_main` `0xF84E`, `shell_task` `0x59B6`, `shell_end` `0xB81C`, client `0x4AA9`, common `0xFB76`, and `fat` `0xD198`. `secbuf` is `0xADCB`. The console was left at `>`. The previous payload was CRC `0x3C91` from HEAD `fe14942` on 14 December 2026; before it, `0x215B`, `0xA6EE`, `0xD7A7`, `0xC57B`, `0xA1DC`, `0xDAE7`, `0xEA45`, `0x7DC1`, `0xD190`, and `0xB9FE`.
 
 The log below starts from the earlier seated file, CRC `0x8624`. Sector 0 stays in the chip on an in-situ program. The burner payload is the socket file from offset `0x1000` for `0x1FF7E` bytes. That is 130942 bytes, 1023 XMODEM-128 CRC blocks, and two `0x1A` pad bytes.
 
@@ -28,6 +28,10 @@ The flash robustness build was socket-programmed as CRC `0xBB15`, sha256 `b620e5
 Exercise each of these lengths, in bytes: 0, 1, 127, 128, 129, 255, 256, 511, 512, 513, 1024, 4095, 4096, 4097, 32768, 65536, and one file above 65536.
 
 ## Log
+
+### Seated image, CRC 0xE367
+
+`flash` printed `Retype yes to program the chip.` The sender read 1023 XMODEM-128 CRC blocks and the burner ACKed EOT. The chip programmed and cold-booted. The banner was `SC131 yash`, the machine line, the copyright line, and `Type help for commands.` The prompt returned at `>`. This is HEAD `f712d9b`. Sector 0 was not in the payload. The console was left at `>`.
 
 ### Seated image, CRC 0x3C91
 
