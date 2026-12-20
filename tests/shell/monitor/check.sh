@@ -32,9 +32,7 @@ PROOF_ROOT="${PROOF_ROOT:-$BUILD_ROOT/proofs}"
 BUILD="$BUILD_ROOT/images/monitor"
 PROOF="$PROOF_ROOT/shell-monitor"
 TICKS=$(sh "$REPO/tests/host/ticks.sh")
-# Reference checkout of CPM-IDE (CP/M 2.2 CCP source). Override for a
-# different layout: CPM_IDE=/path/to/CPM-IDE. Same pattern as Z88DK.
-CPM_IDE="${CPM_IDE:-/home/phillip/src/CPM-IDE}"
+: "${CPM_IDE:?Set CPM_IDE to a checkout of https://github.com/feilipu/CPM-IDE}"
 
 mkdir -p "$BUILD" "$PROOF"
 rm -f "$PROOF/banner.txt" "$PROOF/ticks.err" "$PROOF/card.bin" "$PROOF/card.bin.abort" "$BUILD/asm.err"

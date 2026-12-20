@@ -39,7 +39,12 @@ import os
 import pathlib
 import sys
 
-Z88DK = pathlib.Path(os.environ.get("Z88DK", "/home/phillip/src/z88dk"))
+_z88dk = os.environ.get("Z88DK", "")
+if not _z88dk:
+    raise SystemExit(
+        "Set Z88DK to a z88dk checkout. Example: Z88DK=$HOME/src/z88dk"
+    )
+Z88DK = pathlib.Path(_z88dk)
 PAGE0 = Z88DK / "lib/crt/newlib/crt_page_zero_z180.inc"
 ASCI = Z88DK / "libsrc/target/scz180/device/asci/z180"
 Z180 = Z88DK / "libsrc/arch/z180/z180"

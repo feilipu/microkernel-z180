@@ -29,10 +29,6 @@ if [ -n "${TICKS:-}" ]; then
     printf '%s\n' "$TICKS"
 elif [ -n "${Z88DK:-}" ] && [ -x "$Z88DK/src/ticks/z88dk-ticks" ]; then
     printf '%s\n' "$Z88DK/src/ticks/z88dk-ticks"
-elif [ -x /home/phillip/src/z88dk/src/ticks/z88dk-ticks ]; then
-    printf '%s\n' /home/phillip/src/z88dk/src/ticks/z88dk-ticks
-elif [ -x /data/z88dk/src/ticks/z88dk-ticks ]; then
-    printf '%s\n' /data/z88dk/src/ticks/z88dk-ticks
 else
     printf '%s\n' z88dk-ticks
 fi

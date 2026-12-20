@@ -55,7 +55,7 @@ Burn `product.ihx` with a T48 or another programmer that accepts Intel hex. The 
 From the repository root, with `z88dk-z80asm` on `PATH`, `CPM_IDE` and `Z88DK` set. The CCP is `common/cpm22ccp.asm` in a checkout of https://github.com/feilipu/CPM-IDE. That file is the z88dk conversion. It contains `Converted to z88dk z80asm`. A Digital Research listing that starts with `title` does not assemble: `title` is an invalid character constant, `equ not` is a syntax error, and `org 0d000h` redefines `ORG`. The assembler reads a file named `cpm22ccp.asm` in the working directory before the include path, so do not put that listing in this tree. The link also reads a checkout of https://github.com/z88dk/z88dk.
 
 ```
-make -C src/kernel plan CPM_IDE=/path/to/CPM-IDE Z88DK=/path/to/z88dk
+make -C src/kernel plan CPM_IDE=$HOME/src/CPM-IDE Z88DK=$HOME/src/z88dk
 make check
 ```
 

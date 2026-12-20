@@ -23,9 +23,9 @@
 # SC131 shell. z88dk-z80asm only. The stock +scz180 CRT is not linked.
 
 Z80ASM := z88dk-z80asm
-# Reference checkout of CPM-IDE (CP/M 2.2 CCP source). Override for a
-# different layout: make CPM_IDE=/path/to/CPM-IDE. Same pattern as Z88DK.
-CPM_IDE ?= /home/phillip/src/CPM-IDE
+# Reference checkout of CPM-IDE (CP/M 2.2 CCP source).
+# make CPM_IDE=$HOME/src/CPM-IDE
+CPM_IDE ?= $(error Set CPM_IDE to a checkout of https://github.com/feilipu/CPM-IDE)
 HERE := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 REPO := $(abspath $(HERE)/../..)
 BUILD_ROOT ?= $(REPO)/build

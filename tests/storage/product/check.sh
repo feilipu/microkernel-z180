@@ -1529,7 +1529,8 @@ PY
   z88dk-z80asm -b fn1.asm && z88dk-z80asm -b rawread.asm && \
   z88dk-z80asm -b rawrd2.asm && z88dk-z80asm -b punch.asm )
 
-CPMIDE=${CPM_IDE:-/home/phillip/src/CPM-IDE}
+: "${CPM_IDE:?Set CPM_IDE to a checkout of https://github.com/feilipu/CPM-IDE}"
+CPMIDE=$CPM_IDE
 FAULTFAT="$PROOF/fault-fat16.bin"
 rm -rf "$PROOF/fault-src"
 mkdir -p "$PROOF/fault-src/A" "$PROOF/fault-src/B" "$PROOF/fault-src/D"

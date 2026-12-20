@@ -37,7 +37,12 @@ import pathlib
 import re
 import sys
 
-Z88DK = pathlib.Path(os.environ.get("Z88DK", "/home/phillip/src/z88dk"))
+_z88dk = os.environ.get("Z88DK", "")
+if not _z88dk:
+    raise SystemExit(
+        "Set Z88DK to a z88dk checkout. Example: Z88DK=$HOME/src/z88dk"
+    )
+Z88DK = pathlib.Path(_z88dk)
 ASCI = Z88DK / "libsrc/target/scz180/device/asci/z180"
 Z180 = Z88DK / "libsrc/arch/z180/z180"
 CONFIG = Z88DK / "libsrc/target/scz180/config_scz180_public.inc"
@@ -427,7 +432,13 @@ def write_asci(build, config_text):
     print(f"wrote {build / 'asci.inc'} ({len(text.splitlines())} lines)")
 
 
-CPM_BDOS = pathlib.Path(os.environ.get("CPM_IDE", "/home/phillip/src/CPM-IDE")) / "common/cpm22bdos.asm"
+_cpm_ide = os.environ.get("CPM_IDE", "")
+if not _cpm_ide:
+    raise SystemExit(
+        "Set CPM_IDE to a CPM-IDE checkout. "
+        "Example: CPM_IDE=$HOME/src/CPM-IDE"
+    )
+CPM_BDOS = pathlib.Path(_cpm_ide) / "common/cpm22bdos.asm"
 
 # Inclusive line numbers. The character path and the editor stay in the
 # user bank. The disk ROM is the two ranges around ed_line, which the

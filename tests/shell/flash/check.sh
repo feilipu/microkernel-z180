@@ -33,7 +33,7 @@ BUILD="${BUILD_ROOT:-$REPO/build}/images/monitor"
 PROOF="${PROOF_ROOT:-$REPO/build/proofs}/shell-flash"
 TICKS=$(sh "$REPO/tests/host/ticks.sh")
 MODEL="$REPO/tests/models/shell-monitor.lua"
-CPM_IDE="${CPM_IDE:-/home/phillip/src/CPM-IDE}"
+: "${CPM_IDE:?Set CPM_IDE to a checkout of https://github.com/feilipu/CPM-IDE}"
 
 mkdir -p "$BUILD" "$PROOF"
 make -C "$REPO/src/monitor" >/dev/null

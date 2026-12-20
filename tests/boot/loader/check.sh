@@ -41,9 +41,9 @@ rm -f "$PROOF/model-banner.txt" "$PROOF/native-banner.txt" \
     "$PROOF/model-ticks.err" "$PROOF/native-ticks.err" \
     "$BUILD/asm.err" "$PROOF/syms.env"
 
+: "${Z88DK:?Set Z88DK to a checkout of https://github.com/z88dk/z88dk}"
 python3 "$REPO/tools/adapt/bank_loader.py" "$BUILD"
 rm -f "$BUILD"/loader.bin "$BUILD"/loader_*.bin
-Z88DK="${Z88DK:-/home/phillip/src/z88dk}"
 ( cd "$ROOT" && z88dk-z80asm -mz180 -b -m -s -I. -I"$BUILD" -I"$Z88DK/lib" -O"$BUILD" loader.asm ) 2>"$BUILD/asm.err"
 if [ -s "$BUILD/asm.err" ]; then
     echo "assembler warnings or errors:" >&2

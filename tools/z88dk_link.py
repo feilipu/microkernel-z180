@@ -51,8 +51,6 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import section_image
 
-Z88DK_DEFAULT = pathlib.Path(os.environ.get("Z88DK", "/home/phillip/src/z88dk"))
-
 PACKED = ("code_lib", "code_driver", "code_clib", "code_l", "bss_compiler")
 
 OURS = (
@@ -113,7 +111,7 @@ def parse_args():
     parser.add_argument("--set", required=True, choices=sorted(SETS))
     parser.add_argument("--here", required=True, type=pathlib.Path)
     parser.add_argument("--build", required=True, type=pathlib.Path)
-    parser.add_argument("--root", type=pathlib.Path, default=Z88DK_DEFAULT)
+    parser.add_argument("--root", type=pathlib.Path)
     parser.add_argument("--stem", default="proof")
     parser.add_argument("--ceiling", default=None)
     parser.add_argument("--ceiling-file", type=pathlib.Path)
@@ -130,7 +128,16 @@ def parse_args():
         default=[],
         type=pathlib.Path,
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.root is None:
+        value = os.environ.get("Z88DK", "")
+        if not value:
+            parser.error(
+                "Set Z88DK to a z88dk checkout, or pass --root. "
+                "Example: Z88DK=$HOME/src/z88dk"
+            )
+        args.root = pathlib.Path(value)
+    return args
 
 
 def parse_int(text):

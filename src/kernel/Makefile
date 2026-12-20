@@ -38,8 +38,8 @@ PLAN_PAYLOAD := $(PLAN_DIR)/planload_code_payload.bin
 CPM := $(REPO)/src/cpm
 DISK := $(REPO)/src/disk
 BOOT := $(REPO)/src/boot
-CPM_IDE ?= /home/phillip/src/CPM-IDE
-Z88DK ?= /home/phillip/src/z88dk
+CPM_IDE ?= $(error Set CPM_IDE to a checkout of https://github.com/feilipu/CPM-IDE)
+Z88DK ?= $(error Set Z88DK to a checkout of https://github.com/z88dk/z88dk)
 
 .PHONY: all clean check product plan
 
