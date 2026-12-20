@@ -38,6 +38,7 @@ CPM_IDE="${CPM_IDE:-/home/phillip/src/CPM-IDE}"
 
 mkdir -p "$BUILD" "$PROOF"
 rm -f "$PROOF/banner.txt" "$PROOF/ticks.err" "$PROOF/card.bin" "$PROOF/card.bin.abort" "$BUILD/asm.err"
+python3 "$REPO/tools/require_build.py" --cpm-ide "$CPM_IDE" --shadow "$ROOT/cpm22ccp.asm"
 
 rm -f "$BUILD"/monitor.bin "$BUILD"/monitor_*.bin
 ( cd "$ROOT" && z88dk-z80asm -mz180 -b -m -s -I. -I../boot -I"$CPM_IDE/common" -O"$BUILD" monitor.asm ) 2>"$BUILD/asm.err"

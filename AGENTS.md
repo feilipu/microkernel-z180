@@ -26,7 +26,7 @@ The shell document is `docs/architecture/monitor.md`. The board file is `docs/ar
 
 The assembler is `z88dk-z80asm`. It must be on `PATH`.
 
-The CCP source is a CPM-IDE checkout. The boot link and the adapt scripts read a z88dk checkout. Set `CPM_IDE` and `Z88DK` to those directories before `make`, or pass them on the `make` command line. When either is unset, the build uses a default directory that is not in this repository. Set both on any other machine. `src/boot/Makefile` takes `Z88DK` with `?=`, so the environment and the command line both replace it.
+The CCP source is a CPM-IDE checkout. The boot link and the adapt scripts read a z88dk checkout. Set `CPM_IDE` and `Z88DK` to those directories before `make`, or pass them on the `make` command line. When either is unset, the build uses `/home/phillip/src/CPM-IDE` and `/home/phillip/src/z88dk`. Set both on any other machine. `tools/require_build.py` runs before the assembler. `common/cpm22ccp.asm` must be the z88dk conversion from https://github.com/feilipu/CPM-IDE. A Digital Research listing (`title`, `equ not`, `org 0d000h`) is rejected. `z88dk-z80asm` reads `cpm22ccp.asm` in the working directory before `-I`, so a copy in `src/monitor` or `src/kernel` hides the checkout. `src/boot/Makefile` takes `Z88DK` with `?=`, so the environment and the command line both replace it.
 
 From the repository root, `make -C src/kernel plan` writes `build/images/plan/socket.bin` and `product.ihx`. `socket.bin` is the operating image. `make check` runs the host tests. It does not write the socket image.
 

@@ -37,9 +37,12 @@ all: $(BUILD)/monitor.bin
 
 $(BUILD)/monitor.bin: $(HERE)monitor.asm $(HERE)disk.asm $(HERE)fatfile.asm \
 		$(HERE)flash.asm $(HERE)ccpimage.asm $(HERE)bdosdisk.asm $(HERE)zcc_opt.def \
-		$(HERE)z180.inc $(REPO)/src/boot/z180.inc $(REPO)/tools/section_image.py
+		$(HERE)z180.inc $(REPO)/src/boot/z180.inc $(REPO)/tools/section_image.py \
+		$(REPO)/tools/require_build.py
 	mkdir -p $(BUILD)
 	rm -f $(BUILD)/monitor.bin $(BUILD)/monitor_*.bin
+	python3 $(REPO)/tools/require_build.py --cpm-ide $(CPM_IDE) \
+		--shadow $(HERE)cpm22ccp.asm
 	( cd $(HERE) && $(Z80ASM) -mz180 -b -m -s -I. -I../boot -I$(CPM_IDE)/common -O$(BUILD) monitor.asm )
 	python3 $(REPO)/tools/section_image.py --build $(BUILD) --stem monitor --length 65536 \
 		--at code_boot=0 --before code_boot=0x1000 \

@@ -21,7 +21,7 @@ The named rollback image is `rom-backups/known-good-romwbw.bin`.
 
 ## For an agent
 
-The agent file is `AGENTS.md`. The assembler is `z88dk-z80asm` on `PATH`. Set `CPM_IDE` to a CPM-IDE checkout. The boot link takes `Z88DK` for the z88dk tree.
+The agent file is `AGENTS.md`. The assembler is `z88dk-z80asm` on `PATH`. Set `CPM_IDE` to a checkout of https://github.com/feilipu/CPM-IDE. `common/cpm22ccp.asm` there is the z88dk conversion. A Digital Research listing that starts with `title` does not assemble. Do not leave a file named `cpm22ccp.asm` in `src/monitor`; the assembler reads that name before `-I`. The boot link takes `Z88DK` for the z88dk tree.
 
 `z88dk-ticks` runs Z180 DMA0. `tests/host/dma-probe` requires the 30-instruction rate loop to move 40 bytes in 360 ticks. The shell model returns `-1` for a DMA register and for the MMU ports `0x38`, `0x39`, `0x3A`, and `0x3F`. It mirrors the span into its table. The model is `tests/models/shell-monitor.lua`.
 

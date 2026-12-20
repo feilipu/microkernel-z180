@@ -52,8 +52,11 @@ $(BUILD)/system.bin: $(HERE)system.asm $(HERE)nucleus.asm $(HERE)z180.inc \
 		$(REPO)/tools/adapt/drives_consoles.py $(REPO)/tools/rx_order.py \
 		$(REPO)/tools/tx_nest.py \
 		$(REPO)/tests/fixtures/mkfat_system.py \
-		$(REPO)/tools/bank_org.py $(REPO)/tools/z88dk_link.py $(REPO)/tools/section_image.py
+		$(REPO)/tools/bank_org.py $(REPO)/tools/z88dk_link.py $(REPO)/tools/section_image.py \
+		$(REPO)/tools/require_build.py
 	mkdir -p $(BUILD)
+	python3 $(REPO)/tools/require_build.py --cpm-ide $(CPM_IDE) \
+		--z88dk $(Z88DK) --bdos --shadow $(HERE)cpm22ccp.asm
 	Z88DK=$(Z88DK) CPM_IDE=$(CPM_IDE) python3 $(REPO)/tools/adapt/drives_consoles.py $(BUILD)
 	python3 $(REPO)/tools/rx_order.py $(BUILD)
 	python3 $(REPO)/tools/tx_nest.py $(BUILD)
@@ -69,7 +72,9 @@ check: all
 	$(REPO)/tests/storage/system/check.sh
 
 $(MON):
-	$(MAKE) -C $(REPO)/src/monitor
+	python3 $(REPO)/tools/require_build.py --cpm-ide $(CPM_IDE) \
+		--z88dk $(Z88DK) --bdos --shadow $(HERE)cpm22ccp.asm
+	$(MAKE) -C $(REPO)/src/monitor CPM_IDE=$(CPM_IDE)
 
 product: $(PRODUCT_DIR)/kern.bin
 
@@ -96,9 +101,13 @@ $(PRODUCT_DIR)/system-raw.bin: $(HERE)system.asm $(HERE)nucleus.asm $(HERE)z180.
 		$(REPO)/tools/tx_drain.py \
 		$(REPO)/tests/fixtures/mkfat_system.py \
 		$(REPO)/tools/bank_org.py $(REPO)/tools/z88dk_link.py $(REPO)/tools/section_image.py \
+		$(REPO)/tools/require_build.py \
 		$(REPO)/tools/cpm_path.py $(REPO)/src/monitor/flash.asm \
 		$(REPO)/src/monitor/monitor.asm $(MON)
 	mkdir -p $(PRODUCT_DIR)
+	python3 $(REPO)/tools/require_build.py --cpm-ide $(CPM_IDE) \
+		--z88dk $(Z88DK) --bdos \
+		--shadow $(HERE)cpm22ccp.asm --shadow $(REPO)/src/monitor/cpm22ccp.asm
 	Z88DK=$(Z88DK) CPM_IDE=$(CPM_IDE) python3 $(REPO)/tools/adapt/drives_consoles.py $(PRODUCT_DIR)
 	python3 $(REPO)/tools/rx_order.py $(PRODUCT_DIR)
 	python3 $(REPO)/tools/tx_nest.py $(PRODUCT_DIR)
