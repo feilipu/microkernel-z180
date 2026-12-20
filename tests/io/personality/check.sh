@@ -72,8 +72,8 @@ python3 "$REPO/tools/section_image.py" --build "$BUILD" --stem proof --length 65
     --at data_asci0_tx=0xF100 --tail data_asci0_tx=0xF180 \
     --at data_asci1_rx=0xF200 --tail data_asci1_rx=0xF300 \
     --at data_asci1_tx=0xF300 --tail data_asci1_tx=0xF380 \
-    --at code_common=0xF380 --before code_common=0xFF5D \
-    --at data_canary=0xFF5D --tail data_canary=0xFF5E \
+    --at code_common=0xF380 --before code_common=0xFF5F \
+    --at data_canary=0xFF5F --tail data_canary=0xFF60 \
     --at code_vectors=0xFFE0 --tail code_vectors=0x10000
 
 BIN="$BUILD/proof.bin"
@@ -142,7 +142,7 @@ for name, addr in (
     ("__data_asci1_rx_head", 0xF200),
     ("__data_asci1_tx_head", 0xF300),
     ("__code_common_head", 0xF380),
-    ("__data_canary_head", 0xFF5D),
+    ("__data_canary_head", 0xFF5F),
     ("__code_vectors_head", 0xFFE0),
     ("__code_vectors_tail", 0x10000),
     ("__code_bdos_tail", 0xF000),
@@ -161,7 +161,7 @@ for name in ("startup_ei", "install_ei", "kmode_ei", "task_resume_ei", "resume_i
         need(blob[addr] == 0xFB, f"{name} is {blob[addr]:#04x}, not ei")
 
 for name, pat in (
-    ("task_bbr_system", bytes([0x3E, 0x80, 0xED, 0x39, 0xF9, 0x31, 0xDE, 0xFF])),
+    ("task_bbr_system", bytes([0x3E, 0x80, 0xED, 0x39, 0xF9, 0x31, 0xE0, 0xFF])),
     ("task_bbr_task", bytes([0xED, 0x09, 0xF9, 0xF9])),
 ):
     addr = at(name)
@@ -173,7 +173,7 @@ need(b"\xAF\xED\x39\xF1" in blob, "xor a / out0 (DMODE), a missing")
 need(b"\x3E\x02\xED\x39\xF1" not in blob, "burst DMODE immediate present")
 
 need(len(blob) == 65536, f"image {len(blob)} bytes")
-need(blob[0xFF5D] == 0x5A, f"kernel canary {blob[0xFF5D]:#04x}")
+need(blob[0xFF5F] == 0x5A, f"kernel canary {blob[0xFF5F]:#04x}")
 
 end = at("bdos_block_end")
 fcb = at("bdos_fcb")
@@ -185,7 +185,7 @@ if ccp is not None:
     need(blob[ccp] == 0xC3, f"ccp byte {blob[ccp]:#04x}")
 common = at("common_code_end")
 if common is not None:
-    need(common <= 0xFF5D, f"common_code_end {common:#06x} past the canary")
+    need(common <= 0xFF5F, f"common_code_end {common:#06x} past the canary")
 for name, addr_expect in (
     ("asci0RxBuffer", 0xF000),
     ("asci0TxBuffer", 0xF100),

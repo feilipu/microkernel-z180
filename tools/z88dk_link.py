@@ -274,7 +274,7 @@ def check_layout(sections, ceiling, ccp, common_head, ring_base, bank_origin):
                 f"data_perf is {perf['head']:#x}..{perf['tail']:#x}"
             )
     common = sections.get("code_common")
-    if common is None or common["head"] != common_head or common["tail"] > 0xFF5D:
+    if common is None or common["head"] != common_head or common["tail"] > 0xFF5F:
         raise SystemExit(f"code_common is {common}")
     if (
         ring_base is not None
@@ -286,18 +286,18 @@ def check_layout(sections, ceiling, ccp, common_head, ring_base, bank_origin):
             f"rings start at {ring_base:#x}"
         )
     canary = sections.get("data_canary")
-    if canary is None or canary["head"] != 0xFF5D or canary["size"] != 1:
+    if canary is None or canary["head"] != 0xFF5F or canary["size"] != 1:
         raise SystemExit(f"data_canary is {canary}")
     vectors = sections.get("code_vectors")
     if vectors is None or vectors["head"] != 0xFFE0 or vectors["tail"] != 0x10000:
         raise SystemExit(f"code_vectors is {vectors}")
     flash = sections.get("code_flash")
     if flash is not None and flash["size"] != 0:
-        if flash["head"] != 0xFB00 or flash["tail"] > 0xFF5D:
+        if flash["head"] != 0xFB00 or flash["tail"] > 0xFF5F:
             raise SystemExit(f"code_flash is {flash}")
     bios = sections.get("code_bios")
     if bios is not None and bios["size"] != 0:
-        if bios["head"] != 0xFF00 or bios["tail"] > 0xFF5D:
+        if bios["head"] != 0xFF00 or bios["tail"] > 0xFF5F:
             raise SystemExit(f"code_bios is {bios}")
     if ccp is not None:
         bdos = sections.get("code_bdos")
@@ -367,7 +367,7 @@ def main():
         ("code_bank0", bank_origin),
         *rings.items(),
         ("code_common", common_head),
-        ("data_canary", 0xFF5D),
+        ("data_canary", 0xFF5F),
         ("code_vectors", 0xFFE0),
     ]
     if second.get("data_perf", {}).get("size"):

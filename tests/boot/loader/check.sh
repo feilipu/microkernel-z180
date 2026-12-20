@@ -186,7 +186,7 @@ for name in ("loader_main", "bounce", "bbr_commit", "bbr_app", "bbr_back"):
     addr = syms.get(name)
     need(addr is not None and addr >= 0xF000, f"{name} {addr} below common")
 ca1_end = syms.get("ca1_end")
-need(ca1_end is not None and ca1_end <= 0xFFDE - 128, f"ca1_end {ca1_end}")
+need(ca1_end is not None and ca1_end <= 0xFFE0 - 128, f"ca1_end {ca1_end}")
 live = []
 for name, addr in syms.items():
     if name.startswith("__") and name.endswith("_size") and name != "__size" and addr:

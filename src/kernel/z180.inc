@@ -67,7 +67,8 @@ defc TICK_HZ            = 256
 
 defc CA1_ORIGIN         = 0xF000
 defc VEC_BASE           = 0xFFE0
-defc STACK_TOP          = 0xFFDE
+; Initial SP. push writes the two bytes below SP, so the vector table stays put.
+defc STACK_TOP          = VEC_BASE
 defc STACK_BYTES        = 128
 defc KERNEL_CANARY      = STACK_TOP - STACK_BYTES - 1
 defc CANARY_KERNEL      = 0x5A
@@ -250,7 +251,7 @@ defc FN_BIND            = 17
 defc FN_PWAIT           = 20
 
 ; One nested frame is the hardware PC plus FRAME_BYTES, 24 bytes.
-; Five frames are 120 bytes. SP is then 0xFF66, nine bytes above the
+; Five frames are 120 bytes. SP is then 0xFF68, nine bytes above the
 ; canary. The sixth frame writes through KERNEL_CANARY. Depth 5
 ; refuses another enable. The receive drain does not enable inside
 ; the FIFO, so one port is one entry. The transmit check does not

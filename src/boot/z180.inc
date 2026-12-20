@@ -91,7 +91,8 @@ defc LED_BIT            = 0x04
 
 defc CA1_ORIGIN         = 0xF000
 defc VEC_BASE           = 0xFFE0
-defc STACK_TOP          = 0xFFDE
+; Initial SP. push writes the two bytes below SP, so the vector table stays put.
+defc STACK_TOP          = VEC_BASE
 defc STACK_BYTES        = 128
 
 ; Host-model only. T-states of one pass of meas_loop under z88dk-ticks,

@@ -120,7 +120,7 @@ Hardware pushes PC (2 bytes). The stub pushes AF, a synthesized IFF word
 (`ld a,0x7F` / `inc a` sets P/V; `jp po` is taken when P/V is clear, which
 is "interrupts were off"), BC, DE, HL, AF', BC', DE', HL', IX, IY. That
 is 22 bytes on top of the return address. One frame is 24 bytes. The
-kernel stack is 128 bytes at `STACK_TOP` `0xFFDE`. The canary is the byte
+kernel stack is 128 bytes at `STACK_TOP` `0xFFE0`. The canary is the byte
 under it. Five frames are 120 bytes.
 
 The nucleus compares with `NEST_LIMIT` 5.

@@ -44,7 +44,7 @@ $(BUILD)/proof.bin: $(HERE)image/proof.asm $(HERE)image/switch.asm \
 		--at code_common=0xF000 --before code_common=0xFBFF \
 		--at code_vec_a=0xFC00 --tail code_vec_a=0xFC02 \
 		--at code_vec_b=0xFD00 --tail code_vec_b=0xFD02 \
-		--at data_canary=0xFF5D --tail data_canary=0xFF5E \
+		--at data_canary=0xFF5F --tail data_canary=0xFF60 \
 		--at code_vectors=0xFFE0 --tail code_vectors=0x10000
 
 check: all

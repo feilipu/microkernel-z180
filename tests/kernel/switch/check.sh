@@ -52,7 +52,7 @@ python3 "$REPO/tools/section_image.py" --build "$BUILD" --stem proof --length 65
     --at code_common=0xF000 --before code_common=0xFBFF \
     --at code_vec_a=0xFC00 --tail code_vec_a=0xFC02 \
     --at code_vec_b=0xFD00 --tail code_vec_b=0xFD02 \
-    --at data_canary=0xFF5D --tail data_canary=0xFF5E \
+    --at data_canary=0xFF5F --tail data_canary=0xFF60 \
     --at code_vectors=0xFFE0 --tail code_vectors=0x10000
 
 BIN="$BUILD/proof.bin"
@@ -106,7 +106,7 @@ for name, addr in (
     ("__code_common_head", 0xF000),
     ("__code_vec_a_head", 0xFC00),
     ("__code_vec_b_head", 0xFD00),
-    ("__data_canary_head", 0xFF5D),
+    ("__data_canary_head", 0xFF5F),
     ("__code_vectors_head", 0xFFE0),
     ("__code_vectors_tail", 0x10000),
 ):
@@ -152,7 +152,7 @@ if task_bbr is not None:
     need(blob[task_bbr:task_bbr + 4] == bytes([0xED, 0x09, 0xF9, 0xF9]),
          "task BBR site " + blob[task_bbr:task_bbr + 4].hex())
 if ksp is not None:
-    need(blob[ksp:ksp + 3] == bytes([0x31, 0xDE, 0xFF]),
+    need(blob[ksp:ksp + 3] == bytes([0x31, 0xE0, 0xFF]),
          "kernel sp " + blob[ksp:ksp + 3].hex())
 if flag is not None:
     need(blob[flag] == 0x32, f"flag store {blob[flag]:#04x}")
@@ -182,7 +182,7 @@ if goal is not None:
     raw = int.from_bytes(blob[goal:goal + 4], "little")
     need(raw == checks, f"goal_each {raw} != CHECKS_EACH {checks}")
 
-need(blob[0xFF5D] == 0x5A, f"kernel canary image {blob[0xFF5D]:#04x}")
+need(blob[0xFF5F] == 0x5A, f"kernel canary image {blob[0xFF5F]:#04x}")
 isr = at("kernel_mode_isr")
 if isr is not None:
     vec = isr.to_bytes(2, "little")

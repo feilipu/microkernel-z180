@@ -69,7 +69,7 @@ The index wraps when the next pointer is the end marker.
 That marker value is `0xFFFF`.
 A blocked task leaves its list, and a wake inserts it at the tail.
 
-The product ready lists and TCBs sit in the shell bank at `0x0200`. The shell bank is `BBR` `0xF0`. Offsets from `KDATA` are in `src/kernel/z180.inc`. Link addresses are in `build/images/product/system.map`. The canary is `0xFF5D`. Boot binds ASCI0 to the shell and leaves ASCI1 unbound. The shell moves a port with `Ctrl-[` and `Ctrl-]`. A client receives those bytes as data and moves a port with the `Ctrl-\` prefix on cooked console calls; BIOS CONIN, BIOS READER, and BDOS 3 are raw. `FN_BIND` readies a blocked task that gains the port, unless that task is the disk waiter or already on a console chain. The result byte is 0. A client with no port yields in BIOS `CONIN` and stays ready. `banks` names that client warm and prints the directory `cpm` mounted. A stopped or running row names that directory too. A cold row does not. The shell row is `0 shell` while the shell holds ASCI0. The shell with no port parks in the console gate. A console call that blocked in the gate returns once with A = 0. `cpm n` on a running client binds this port to that client. The shell's `Ctrl-[` and `Ctrl-]`, and `Ctrl-\` `Ctrl-[` or `Ctrl-\` `Ctrl-]` from a client, move a port the same way. A client that has not been started stays unbound until one of those actions.
+The product ready lists and TCBs sit in the shell bank at `0x0200`. The shell bank is `BBR` `0xF0`. Offsets from `KDATA` are in `src/kernel/z180.inc`. Link addresses are in `build/images/product/system.map`. The canary is `0xFF5F`. Boot binds ASCI0 to the shell and leaves ASCI1 unbound. The shell moves a port with `Ctrl-[` and `Ctrl-]`. A client receives those bytes as data and moves a port with the `Ctrl-\` prefix on cooked console calls; BIOS CONIN, BIOS READER, and BDOS 3 are raw. `FN_BIND` readies a blocked task that gains the port, unless that task is the disk waiter or already on a console chain. The result byte is 0. A client with no port yields in BIOS `CONIN` and stays ready. `banks` names that client warm and prints the directory `cpm` mounted. A stopped or running row names that directory too. A cold row does not. The shell row is `0 shell` while the shell holds ASCI0. The shell with no port parks in the console gate. A console call that blocked in the gate returns once with A = 0. `cpm n` on a running client binds this port to that client. The shell's `Ctrl-[` and `Ctrl-]`, and `Ctrl-\` `Ctrl-[` or `Ctrl-\` `Ctrl-]` from a client, move a port the same way. A client that has not been started stays unbound until one of those actions.
 
 The labels below are the working image. They are the `bss_bank0` block at `KDATA` in `src/kernel/system.asm`. That block is in the shell bank, `BBR` `0xF0`. A client bank does not hold these words. The link is `build/images/product/system.map`.
 
@@ -150,9 +150,9 @@ The pending transmit byte is that task's `TCB_RES`.
 
 ASCI0 receive is 128 bytes and ASCI0 transmit is 128 bytes. ASCI1 receive is 256 bytes and ASCI1 transmit is 128 bytes. The product ASCI0 receive ring is the documented shrink that funds the CCP reloader; the proof images keep 256 bytes. ASCI0 sets `/RTS` at count `0x60` and clears it at count `0x08`. ASCI1 has no `/RTS`, so its rings stay at 256 and 128. Those sizes are the constants in `tools/adapt/drives_consoles.py`.
 
-The kernel stack is 128 bytes and grows down from `0xFFDE`.
-`STACK_LIMIT` is `0xFF5E`.
-The kernel canary is `0x5A` at `0xFF5D`.
+The kernel stack is 128 bytes, `0xFF60` through `0xFFDF`. Initial SP is `0xFFE0`.
+`STACK_LIMIT` is `0xFF60`.
+The kernel canary is `0x5A` at `0xFF5F`.
 A task canary is `0xA5`. The shell, the disk thread, and idle check that byte under their own stacks in the shell bank. A client bank has no kernel canary. Every byte below `0xE906` in that bank is the program's TPA.
 
 `NEST_LIMIT` is 5.
@@ -219,8 +219,8 @@ A client bank does not hold the ready lists. A store at `0x0200` in a client is 
 | `0xFD00`–`0xFDFF` | ASCI1 receive. 256 bytes. |
 | `0xFE00`–`0xFE7F` | ASCI1 transmit. 128 bytes. |
 | `0xFF00`–`0xFF32` | The BIOS jump table. WBOOT is `0xFF03`. |
-| `0xFF5D` | The kernel canary, `0x5A`. |
-| `0xFF5E`–`0xFFDE` | The kernel stack. 128 bytes, growing down from `0xFFDE`. |
+| `0xFF5F` | The kernel canary, `0x5A`. |
+| `0xFF60`–`0xFFDF` | The kernel stack. 128 bytes. Initial SP is `0xFFE0`. |
 | `0xFFE0`–`0xFFFF` | The interrupt table. `I` is `0xFF` and `IL` is `0xE0`. PRT0 is `+0xE4`, ASCI0 is `+0xEE`, and ASCI1 is `+0xF0`. |
 
 There is no ring at `0xC000`. A store at `0xFB80` hits the live rings. Serve does not switch `BBR` to touch them. `tick_count` stays in common. The PRT stub increments it before the scheduler maps the shell bank.

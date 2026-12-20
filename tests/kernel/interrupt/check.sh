@@ -48,8 +48,8 @@ fi
 python3 "$REPO/tools/section_image.py" --build "$BUILD" --stem proof --length 65536 \
     --at code_reset=0 --before code_reset=0x200 \
     --at bss_bank0=0x200 --tail bss_bank0=0x204 \
-    --at code_common=0xF000 --before code_common=0xFF5C \
-    --at data_canary=0xFF5D --tail data_canary=0xFF5E \
+    --at code_common=0xF000 --before code_common=0xFF5E \
+    --at data_canary=0xFF5F --tail data_canary=0xFF60 \
     --at code_vectors=0xFFE0 --tail code_vectors=0x10000
 
 BIN="$BUILD/proof.bin"
@@ -142,14 +142,14 @@ for name, addr in (
     ("__bss_bank0_head", 0x200),
     ("__bss_bank0_tail", 0x204),
     ("__code_common_head", 0xF000),
-    ("__data_canary_head", 0xFF5D),
+    ("__data_canary_head", 0xFF5F),
     ("__code_vectors_head", 0xFFE0),
     ("__code_vectors_tail", 0x10000),
 ):
     got = syms.get(name)
     need(got == addr, f"{name} {got}")
 need(syms.get("__code_reset_tail", 0x10000) <= 0x200, "code_reset meets bss")
-need(syms.get("__code_common_tail", 0x10000) < 0xFF5D, "code_common meets the canary")
+need(syms.get("__code_common_tail", 0x10000) < 0xFF5F, "code_common meets the canary")
 
 order = ["task_entry_sp", "task_entry_flag", "tick_enable", "kmode_ei", "kmode_ei2",
          "task_resume_ei", "startup_ei"]
@@ -167,7 +167,7 @@ for name in ("tick_enable", "kmode_ei", "kmode_ei2", "task_resume_ei", "startup_
 sp = addrs.get("task_entry_sp")
 flag = addrs.get("task_entry_flag")
 if sp is not None:
-    need(blob[sp:sp + 3] == bytes([0x31, 0xDE, 0xFF]),
+    need(blob[sp:sp + 3] == bytes([0x31, 0xE0, 0xFF]),
          "kernel sp " + blob[sp:sp + 3].hex())
 if flag is not None:
     need(blob[flag] == 0x32, f"flag store {blob[flag]:#04x}")
@@ -221,9 +221,9 @@ done = at("proof_done")
 if tcb is not None:
     need(tcb >= 0xF000, f"pxCurrentTCB {tcb:#06x} outside common")
 if end is not None:
-    need(end < 0xFF5D, f"common_code_end {end:#06x} meets the canary")
+    need(end < 0xFF5F, f"common_code_end {end:#06x} meets the canary")
 need(len(blob) == 65536, f"image {len(blob)} bytes")
-need(blob[0xFF5D] == 0x5A, f"kernel canary {blob[0xFF5D]:#04x}")
+need(blob[0xFF5F] == 0x5A, f"kernel canary {blob[0xFF5F]:#04x}")
 need(bytes([0x3E, 0xF0, 0xED, 0x39, 0xFA]) in blob, "CBAR 0xF0 write missing")
 need(bytes([0x3E, 0xF0, 0xED, 0x39, 0xF8]) in blob, "CBR 0xF0 write missing")
 need(done is not None, "proof_done missing")

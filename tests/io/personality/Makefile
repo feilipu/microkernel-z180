@@ -57,8 +57,8 @@ $(BUILD)/proof.bin: $(HERE)image/proof.asm $(HERE)image/nucleus.asm $(HERE)image
 		--at data_asci0_tx=0xF100 --tail data_asci0_tx=0xF180 \
 		--at data_asci1_rx=0xF200 --tail data_asci1_rx=0xF300 \
 		--at data_asci1_tx=0xF300 --tail data_asci1_tx=0xF380 \
-		--at code_common=0xF380 --before code_common=0xFF5D \
-		--at data_canary=0xFF5D --tail data_canary=0xFF5E \
+		--at code_common=0xF380 --before code_common=0xFF5F \
+		--at data_canary=0xFF5F --tail data_canary=0xFF60 \
 		--at code_vectors=0xFFE0 --tail code_vectors=0x10000
 
 check: all

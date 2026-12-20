@@ -54,8 +54,8 @@ python3 "$REPO/tools/section_image.py" --build "$BUILD" --stem proof --length 65
     --at data_asci0_tx=0xF100 --tail data_asci0_tx=0xF180 \
     --at data_asci1_rx=0xF200 --tail data_asci1_rx=0xF300 \
     --at data_asci1_tx=0xF300 --tail data_asci1_tx=0xF380 \
-    --at code_common=0xF380 --before code_common=0xFF5D \
-    --at data_canary=0xFF5D --tail data_canary=0xFF5E \
+    --at code_common=0xF380 --before code_common=0xFF5F \
+    --at data_canary=0xFF5F --tail data_canary=0xFF60 \
     --at code_vectors=0xFFE0 --tail code_vectors=0x10000
 
 BIN="$BUILD/proof.bin"
@@ -118,13 +118,13 @@ for name, addr in (
     ("__data_asci1_rx_head", 0xF200),
     ("__data_asci1_tx_head", 0xF300),
     ("__code_common_head", 0xF380),
-    ("__data_canary_head", 0xFF5D),
+    ("__data_canary_head", 0xFF5F),
     ("__code_vectors_head", 0xFFE0),
     ("__code_vectors_tail", 0x10000),
 ):
     got = syms.get(name)
     need(got == addr, f"{name} {got}")
-need(syms.get("__code_common_tail", 0x10000) <= 0xFF5D, "code_common past the canary")
+need(syms.get("__code_common_tail", 0x10000) <= 0xFF5F, "code_common past the canary")
 
 for name in ("startup_ei", "kmode_ei", "task_resume_ei", "resume_iret_ei"):
     addr = at(name)
@@ -143,7 +143,7 @@ if addr is not None:
          f"task_resume_ei is not ei / ret ({blob[addr:addr + 2].hex()})")
 
 for name, pat in (
-    ("task_bbr_system", bytes([0x3E, 0x80, 0xED, 0x39, 0xF9, 0x31, 0xDE, 0xFF])),
+    ("task_bbr_system", bytes([0x3E, 0x80, 0xED, 0x39, 0xF9, 0x31, 0xE0, 0xFF])),
     ("task_bbr_task", bytes([0xED, 0x09, 0xF9, 0xF9])),
 ):
     addr = at(name)
@@ -169,13 +169,13 @@ if e_lo is not None and e_hi is not None and e_hi > e_lo:
          " ".join(f"{s:#06x}" for s in sites))
 
 need(len(blob) == 65536, f"image {len(blob)} bytes")
-need(blob[0xFF5D] == 0x5A, f"kernel canary {blob[0xFF5D]:#04x}")
+need(blob[0xFF5F] == 0x5A, f"kernel canary {blob[0xFF5F]:#04x}")
 need(bytes([0x3E, 0xF0, 0xED, 0x39, 0xFA]) in blob, "CBAR 0xF0 write missing")
 need(bytes([0x3E, 0xF0, 0xED, 0x39, 0xF8]) in blob, "CBR 0xF0 write missing")
 
 end = at("common_code_end")
 if end is not None:
-    need(end <= 0xFF5D, f"common_code_end {end:#06x} past the canary")
+    need(end <= 0xFF5F, f"common_code_end {end:#06x} past the canary")
 for name, addr_expect in (
     ("asci0RxBuffer", 0xF000),
     ("asci0TxBuffer", 0xF100),
@@ -188,7 +188,7 @@ for name, addr_expect in (
 for name in ("asci0_rx_wake", "asci1_rx_wake", "pxCurrentTCB", "in_kernel"):
     addr = at(name)
     if addr is not None:
-        need(0xF000 <= addr < 0xFF5D, f"{name} {addr:#06x} outside common")
+        need(0xF000 <= addr < 0xFF5F, f"{name} {addr:#06x} outside common")
 
 need("counter limit" not in err.lower(), "ticks hit the cycle counter")
 need("ticks_exit=0" in err, "ticks stderr:\n" + err)

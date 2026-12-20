@@ -40,7 +40,7 @@ defc CBAR               = 0xFA
 
 defc CA1_ORIGIN         = 0xF000
 defc VEC_BASE           = 0xFFE0
-defc STACK_TOP          = 0xFFDE
+defc STACK_TOP          = VEC_BASE
 defc STACK_BYTES        = 128
 
 ; Byte immediately below the 128-byte kernel stack. Error 0x40 if it moves.

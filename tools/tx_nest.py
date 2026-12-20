@@ -27,7 +27,7 @@ The generated driver enables at `asci0_tx_check` and `asci1_tx_check`
 before it sends the byte. TIE is still set, so a strike there re-enters
 the same service. Each re-entry pushes a kernel frame on top of the
 live `call serve` and the driver's `push af` / `push hl`. The fourth
-kernel entry then writes the canary at `0xFF5D`.
+kernel entry then writes the canary at `0xFF5F`.
 
 Drop those two enables. The nucleus enables after `serve` returns, with
 that frame already popped.

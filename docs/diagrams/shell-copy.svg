@@ -30,7 +30,7 @@
   <text x="470" y="286" font-family="sans-serif" font-size="14" fill="#1c2833">stay empty until cpm.</text>
   <text x="470" y="320" font-family="sans-serif" font-size="14" fill="#1c2833">Rings are 0xFB80, 0xFC00,</text>
   <text x="470" y="342" font-family="sans-serif" font-size="14" fill="#1c2833">0xFD00, and 0xFE00.</text>
-  <text x="470" y="376" font-family="sans-serif" font-size="14" fill="#1c2833">Stack top is 0xFFDE.</text>
+  <text x="470" y="376" font-family="sans-serif" font-size="14" fill="#1c2833">Stack top is 0xFFE0.</text>
   <text x="470" y="398" font-family="sans-serif" font-size="14" fill="#1c2833">Vectors sit at 0xFFE0.</text>
   <text x="470" y="432" font-family="sans-serif" font-size="14" fill="#1c2833">JP 0 in the shell restarts</text>
   <text x="470" y="454" font-family="sans-serif" font-size="14" fill="#1c2833">the command loop.</text>

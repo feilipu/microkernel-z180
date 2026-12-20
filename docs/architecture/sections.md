@@ -32,6 +32,6 @@ That code is the shell (`shell_task`), the disk thread, `install_bank`, `dma_spa
 
 `code_bios` starts at `0xFF00`. It is the BIOS jump table. `cpm_bios_wboot` is `0xFF03`. The call bodies are in `code_common`.
 
-`data_canary` is one byte at `0xFF5D`. The value is `0x5A`. The kernel stack runs from `0xFF5E` to `STACK_TOP` (`0xFFDE`).
+`data_canary` is one byte at `0xFF5F`. The value is `0x5A`. The kernel stack is `0xFF60` through `0xFFDF`. `STACK_TOP` is `0xFFE0`.
 
 `code_vectors` starts at `0xFFE0` and ends at `0x10000`. `I` is `0xFF`. `IL` is `0xE0`. PRT0 is at `0xFFE4`. ASCI0 is at `0xFFEE`. ASCI1 is at `0xFFF0`.

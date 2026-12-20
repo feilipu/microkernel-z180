@@ -41,8 +41,8 @@ $(BUILD)/proof.bin: $(HERE)image/proof.asm $(HERE)image/tick.asm \
 	python3 $(REPO)/tools/section_image.py --build $(BUILD) --stem proof --length 65536 \
 		--at code_reset=0 --before code_reset=0x300 \
 		--at bss_bank0=0x300 --tail bss_bank0=0x430 \
-		--at code_common=0xF000 --before code_common=0xFF5D \
-		--at data_canary=0xFF5D --tail data_canary=0xFF5E \
+		--at code_common=0xF000 --before code_common=0xFF5F \
+		--at data_canary=0xFF5F --tail data_canary=0xFF60 \
 		--at code_vectors=0xFFE0 --tail code_vectors=0x10000
 
 check: all

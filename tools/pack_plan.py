@@ -213,13 +213,13 @@ def main():
     fat = smap.get("_cpm_dir_sclust")
     main = smap.get("shell_main")
     go_at = pmap.get("plan_go_at")
-    need(proof is not None and 0xF000 <= proof < 0xFF5D, f"proof_main {proof}")
+    need(proof is not None and 0xF000 <= proof < 0xFF5F, f"proof_main {proof}")
     need(main == 0x1000, f"shell_main {main}")
     need(shell is not None and shell_end is not None and shell < shell_end, "shell range")
     need(shell_end < 0xE000, f"shell_end {shell_end:#x} overlaps the stack")
     need(client is not None and client_end is not None and client < client_end < 0xE000,
          "client range is outside the bank")
-    need(common is not None and common <= 0xFF5D, f"common_code_end {common}")
+    need(common is not None and common <= 0xFF5F, f"common_code_end {common}")
     need(fat is not None and fat >= shell_end,
          f"FAT BSS {fat:#x} overlaps the shell image")
     need(go_at is not None and PAYLOAD < go_at < 0x2000, f"plan_go_at {go_at}")

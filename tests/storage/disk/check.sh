@@ -129,7 +129,7 @@ for name, addr in (
     ("__data_asci1_rx_head", 0xF200),
     ("__data_asci1_tx_head", 0xF300),
     ("__code_common_head", 0xF380),
-    ("__data_canary_head", 0xFF5D),
+    ("__data_canary_head", 0xFF5F),
     ("__code_vectors_head", 0xFFE0),
     ("__code_vectors_tail", 0x10000),
 ):
@@ -142,7 +142,7 @@ for name in ("code_lib", "code_driver", "code_clib", "code_l", "bss_compiler"):
     need(head == cursor, f"{name} head {head} cursor {cursor}")
     cursor = tail
 need(cursor is not None and cursor <= 0xF000, f"packed library ends {cursor}")
-need(syms.get("__code_common_tail", 0x10000) <= 0xFF5D, "code_common past the canary")
+need(syms.get("__code_common_tail", 0x10000) <= 0xFF5F, "code_common past the canary")
 
 for name in ("install_ei", "kmode_ei", "task_resume_ei", "resume_iret_ei", "idle_ei"):
     addr = at(name)
@@ -150,7 +150,7 @@ for name in ("install_ei", "kmode_ei", "task_resume_ei", "resume_iret_ei", "idle
         need(blob[addr] == 0xFB, f"{name} is {blob[addr]:#04x}, not ei")
 
 for name, pat in (
-    ("task_bbr_system", bytes([0x3E, 0x80, 0xED, 0x39, 0xF9, 0x31, 0xDE, 0xFF])),
+    ("task_bbr_system", bytes([0x3E, 0x80, 0xED, 0x39, 0xF9, 0x31, 0xE0, 0xFF])),
     ("task_bbr_task", bytes([0xED, 0x09, 0xF9, 0xF9])),
 ):
     addr = at(name)
@@ -159,11 +159,11 @@ for name, pat in (
         need(got == pat, f"{name} {got.hex()}")
 
 need(len(blob) == 65536, f"image {len(blob)} bytes")
-need(blob[0xFF5D] == 0x5A, f"kernel canary {blob[0xFF5D]:#04x}")
+need(blob[0xFF5F] == 0x5A, f"kernel canary {blob[0xFF5F]:#04x}")
 
 common = at("common_code_end")
 if common is not None:
-    need(common <= 0xFF5D, f"common_code_end {common:#06x} past the canary")
+    need(common <= 0xFF5F, f"common_code_end {common:#06x} past the canary")
 for name in ("disk_thread", "client_task", "fat_mount", "wait_ready", "sector_buf"):
     addr = at(name)
     if addr is not None:

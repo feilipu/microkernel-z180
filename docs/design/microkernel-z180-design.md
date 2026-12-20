@@ -40,7 +40,7 @@ A preemption during kernel execution is a real bug class on that kernel. Revokin
 
 The Karlsruhe construction notes state the same machine in teaching form. L4 offers threads and address spaces, and two mechanisms, IPC and mapping. Priorities are fixed. Each priority has a ready list, and the scheduler takes the next thread on the highest non-empty list (round-robin inside the priority). A short call whose partner is already waiting does not enter the scheduler. The kernel switches straight to the receiver and donates the rest of the sender’s timeslice. That donation is the ancestor of the passive server.
 
-The same notes fix the kernel stack. One kernel stack for the whole CPU means kernel-mode code is not preempted onto that stack as if it were another thread. Preempting it needs a continuation, or a second stack, and a rule for which pointer is a task. The Z180 has no separate interrupt stack register. The nucleus has one kernel stack, at `0xFFDE`.
+The same notes fix the kernel stack. One kernel stack for the whole CPU means kernel-mode code is not preempted onto that stack as if it were another thread. Preempting it needs a continuation, or a second stack, and a rule for which pointer is a task. The Z180 has no separate interrupt stack register. The nucleus has one kernel stack, at `0xFFE0`.
 
 ### The essence to build here
 
@@ -218,7 +218,7 @@ The common area is already packed, and the pack is the budget for the nucleus:
 - `0xF000` upward: aligned buffers. ASCI0 receive is 256 bytes, ASCI0 transmit 128, ASCI1 the same shape. The product image applies the sanctioned ASCI0 receive shrink to 128 bytes (96-byte `/RTS` threshold) to fund the CCP reloader; the proof images keep 256 bytes. Am9511A buffers are not reserved. ASCI0 already throttles the sender with `/RTS`: `CNTLA0` bit 4 at 0 drives the pin low, and at 1 drives it high (UM0050). The receive ISR sets the bit at `__ASCI0_RX_FULLISH` (`0xF0`) and `asm_asci0_getc` clears it at `__ASCI0_RX_EMPTYISH` (`0x08`). If a later count shows Common Area 1 short of bytes, the ASCI0 receive ring is the buffer to shrink, to a smaller power of two the driver already accepts (8, 16, 32, 64, 128). The transmit ring is this machine’s own output queue and moves only if the receive shrink is not enough. ASCI1 has no `/RTS` pin, so its rings stay at 256 and 128.
 - Driver code follows those buffers.
 - The IM2 vector table is at `0xFFE0` so it never moves. Z180 internal vectors occupy `0xFFE0` through `0xFFF1`. With `I = 0xFF` and `IL = 0xE0`, PRT0 is `0xFFE4` and PRT1 is `0xFFE6`.
-- The system stack starts at `0xFFDE` and grows down. A canary at the end of common code is checked once per second from the system tick. Error `0x40` means the stack met the code.
+- The system stack starts at `0xFFE0` and grows down. A canary at the end of common code is checked once per second from the system tick. Error `0x40` means the stack met the code.
 - Two wake bytes, `asci0_rx_wake` and `asci1_rx_wake`, and one `in_kernel` byte, join this area. They are the whole of the new common-area state the ISR and the decision share.
 
 Page zero is a template (`rodata_page0`, `0x003B` bytes in the notes) copied into each bank at init and again when a bank is reloaded. RST slots are assigned. RST `0x28` is reserved for the user. RST `0x30` is reserved for FUZIX. TRAP is enabled so RST 0 can tell a warm boot from an illegal opcode.
@@ -448,7 +448,7 @@ Common Area 1 (`0xF000`–`0xFFFF`), one physical copy, mapped in every bank:
 - `asci0_rx_wake`, `asci1_rx_wake`, and `in_kernel`.
 - the switch: FreeRTOS register image, the two `out0 (BBR)` sequences, the kernel-mode entry, the PRT0 prologue
 - `pxCurrentTCB`, the pointer. The TCB bodies stay in `BANK_0`
-- the kernel stack, growing down from `0xFFDE`, with the existing canary
+- the kernel stack, growing down from `0xFFE0`, with the existing canary
 
 The seated shell bank on the SC131 is `BBR` `0xF0`, mapped when the scheduler is entered. The session-0 name `BANK_0` is not that bank:
 
@@ -457,7 +457,7 @@ The seated shell bank on the SC131 is `BBR` `0xF0`, mapped when the scheduler is
 - the disk server. On the SC131 the sector call is `diskio_sd.c`. On the SC130 and the SC126 it is the PATA driver, not linked yet
 - later, FatFs, and the APU and I2C servers
 
-The shell program, the ready lists, the TCBs, the disk queue, and the serial waiter words sit in the shell bank at `0x0200`. A client bank does not hold those words. A store at `0x0200` in a client is that program. Common memory holds the switch, the ASCI driver, serve, the resume epilogue, `tick_count`, and `pxCurrentTCB`. `nu_decision` runs in the shell bank. The rings are common RAM at `0xFB80`, `0xFC00`, `0xFD00`, and `0xFE00`. There is no ring at `0xC000`. Common code ends at or before `0xFB80`. The symbol `common_code_end` is in `build/images/product/system.map`. The canary stays at `0xFF5D`. This CPU has no memory protection. A store in common memory can stop every task, so the common region stays small.
+The shell program, the ready lists, the TCBs, the disk queue, and the serial waiter words sit in the shell bank at `0x0200`. A client bank does not hold those words. A store at `0x0200` in a client is that program. Common memory holds the switch, the ASCI driver, serve, the resume epilogue, `tick_count`, and `pxCurrentTCB`. `nu_decision` runs in the shell bank. The rings are common RAM at `0xFB80`, `0xFC00`, `0xFD00`, and `0xFE00`. There is no ring at `0xC000`. Common code ends at or before `0xFB80`. The symbol `common_code_end` is in `build/images/product/system.map`. The canary stays at `0xFF5F`. This CPU has no memory protection. A store in common memory can stop every task, so the common region stays small.
 
 Each user bank, SC131 `BBR` from the table:
 

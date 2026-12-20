@@ -70,7 +70,7 @@ defc TICK_T             = (PRT_RELOAD + 1) * 20
 
 defc CA1_ORIGIN         = 0xF000
 defc VEC_BASE           = 0xFFE0
-defc STACK_TOP          = 0xFFDE
+defc STACK_TOP          = VEC_BASE
 defc STACK_BYTES        = 128
 defc KERNEL_CANARY      = STACK_TOP - STACK_BYTES - 1
 defc CANARY_KERNEL      = 0x5A
