@@ -291,9 +291,9 @@ The BIOS jump table is at `0xFF00`.
 `cpm` stores the bank number in `cpm_bank` and the `BBR` value in `cpm_bbr`.
 On this image `ccp_warm` starts that client and gives it the shell's port. The command loop then waits with no port and does not print `>`.
 `plant_page0` writes `JP` at `0x0000` to `0xFF03` and `JP` at `0x0005` to `0xE906`.
-A return from the program, BDOS function 0, and BIOS WBOOT copy the CCP back from the flash window at `BBR` 0, then enter it. A TRAP kills the client.
+A return from the program, BDOS function 0, and BIOS WBOOT take one path. It releases this bank's write claims, clears the login vector, the read-only vector, and the open file, keeps the user and drive at `0004`, logs that drive in, and does not call function 13. A TRAP kills the client.
 `exit` returns to the shell prompt.
-The built image copies the CCP back from the flash window at `BBR` 0 through `ccp_reload` on a program return, function 0, and warm boot, in one 2304-byte DMA, then enters it.
+The built image copies the CCP back from the flash window at `BBR` 0 through `ccp_reload` on a program return, function 0, and warm boot, in one 2304-byte DMA, then enters `CMMND1`. The prompt is printed before any later disk call.
 
 The shell steps the port with `Ctrl-[` (`0x1B`) and `Ctrl-]` (`0x1D`).
 The shell is in that ring. The shell may hold neither port.

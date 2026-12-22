@@ -34,6 +34,7 @@
 ;   0xF000-0xFFFF   nucleus, kernel stack, vectors. Counts stay here.
 ;   0xFB80-0xFE7F   product ASCI rings. Common, so a client bank stays mapped.
 ;   0xFF00-0xFF32   product BIOS jump table. WBOOT is 0xFF03.
+;   0xFF33-0xFF5E   product warm-boot tail. The canary is 0xFF5F.
 
         INCLUDE "host.inc"
         INCLUDE "z180.inc"
@@ -607,6 +608,30 @@ install_bank:
         ld (dma_len), hl
         jp dma_span
 
+        IF PRODUCT
+; ccp_warm_shell. Drop this bank's write claims and the shared cluster
+; cache, then copy the CCP. The copy lives in this bank. SP is the
+; kernel stack, so interrupts stay off through the poll. C is the
+; client BBR and stays. Call. JP from ccp_reload. Return. Never;
+; jumps to ccp_warm_client. Clobber. AF, B, DE, HL.
+ccp_warm_shell:
+        ld a, c
+        call reap_add
+        push bc
+        ld hl, clst_cache_sclust
+        xor a
+        ld (hl), a
+        inc hl
+        ld (hl), a
+        inc hl
+        ld (hl), a
+        inc hl
+        ld (hl), a
+        call dma_burst_arm
+        pop bc
+        jp ccp_warm_client
+        ENDIF
+
         SECTION code_common
 
 ; A = bank. Proof RST slots return through rst_land. Product RST slots
@@ -849,10 +874,9 @@ dma_span_end:
 
         IF PRODUCT
 ; dma_span_burst. Product burst copy. Programs channel 0 from the same
-; dma_* variables as dma_span and selects memory-to-memory burst. The
-; Z180 holds the CPU until the burst ends, so no completion poll runs.
-; The di window covers only the register programming; the transfer runs
-; with the CPU held and interrupts are enabled again before the return.
+; dma_* variables as dma_span and selects memory-to-memory burst.
+; dma_burst_arm polls DSTAT before it returns and leaves interrupts off.
+; A count of 0 returns at once and does not change the interrupt flag.
 ; Call. dma_src/dst/len programmed. Return. Copied, or nothing when the
 ; count is 0. Clobber. AF, BC, HL. DE and the caller's BBR are kept.
 dma_span_burst:
@@ -860,6 +884,13 @@ dma_span_burst:
         ld a, h
         or l
         ret z
+        call dma_burst_arm
+        ei
+        ret
+; dma_burst_arm. Same copy, without the final enable. Warm boot calls
+; this while SP is the kernel stack. Call. Length is not 0. Return.
+; Copied. Clobber. AF, BC, HL. DE and the caller's BBR are kept.
+dma_burst_arm:
         di
         ld a, (dma_src_bbr)
         ld c, a
@@ -884,8 +915,7 @@ dma_span_burst:
         out0 (DMODE), a
         ld a, DSTAT_DE0
         out0 (DSTAT), a
-        ei
-        ret
+        jp dma_wait
 dma_span_burst_end:
         ENDIF
 
@@ -1204,60 +1234,71 @@ cbpk_none:
         ret
         ENDIF
 
-; ccp_reload. Reload the CCP on a program return, function 0, and warm
-; boot. The routine is register-only: it does not CALL, RET, PUSH, or
-; POP. It parks SP on the per-bank BDOS stack first, so a hardware
-; interrupt frame lands in the 160-byte scratch below bdos_stack, never
-; inside the 0xE000-0xE8FF copy. One DMA0 burst moves all 2304 bytes.
-; The bank bytes are written inside that di window. The status patch
-; at CCP_RET is re-applied after the copy; the copy fetched JP CMMND1
-; from bank 0. C = (user << 4) | drive enters the CCP.
+; ccp_reload. One warm boot for a program return, BDOS function 0, and
+; JP 0. Interrupts are off before SP moves. The shell map records this
+; bank's claims, drops the shared cluster cache, and copies the CCP.
+; Login, the read-only vector, and the open file are cleared. DMA is
+; 0080h. The user and drive already stored at 0004 become current, and
+; that drive's login bit is set. Address 0004 is not written. Function
+; 13 does not run: that walk must not run before the prompt exists.
+; ccp_warm_enter replants page zero and jumps to the CMMND1 address the
+; fresh image held at CCP_RET. A TRAP does not come here.
+; Call. JP from cpm_bios_wboot_body. Return. Never.
 defc CCP_RET = _cpm_ccp_head + 0x75A
 
 ccp_reload:
-        ld sp, bdos_stack
-        in0 a, (BBR)
-        rrca
-        rrca
-        rrca
-        rrca
-        and 0x0F
-        ld c, a
-        ld hl, _cpm_ccp_head
         di
+        ld sp, STACK_TOP
+        in0 c, (BBR)
         xor a
-        out0 (SAR0B), a
-        out0 (SAR0L), a
-        out0 (DAR0L), a
-        out0 (BCR0L), a
-        ld a, h
-        out0 (SAR0H), a
-        out0 (DAR0H), a
-        ld a, 0x09
-        out0 (BCR0H), a
+        ld (dma_src_bbr), a
         ld a, c
-        out0 (DAR0B), a
-        ld a, DMODE_MMOD
-        out0 (DMODE), a
-        ld a, DSTAT_DE0
-        out0 (DSTAT), a
+        ld (dma_dst_bbr), a
+        ld hl, _cpm_ccp_head
+        ld (dma_src), hl
+        ld (dma_dst), hl
+        ld hl, 0x0900
+        ld (dma_len), hl
+        ld a, BBR_SHELL
+        out0 (BBR), a
+        jp ccp_warm_shell
+
+; ccp_warm_client. Client bank again. The CCP copy has finished.
+; SP is bdos_stack before interrupts are enabled. and 0x0F sets Z
+; when the drive is 0; the two loads leave that flag.
+; Call. JP from ccp_warm_shell. Return. Never.
+ccp_warm_client:
+        ld a, c
+        out0 (BBR), a
+        ld sp, bdos_stack
+        xor a
+        ld h, a
+        ld l, a
+        ld (bdos_ro), hl
+        ld (open_ok), a
+        ld l, 0x80
+        ld (bdos_dma), hl
+        ld a, (0x0004)
+        ld c, a
+        and 0x0F
+        ld (bdos_drive), a
+        ld hl, 1
+        jr z, ccp_warm_bit
+ccp_warm_sh:
+        add hl, hl
+        dec a
+        jr nz, ccp_warm_sh
+ccp_warm_bit:
+        ld (bdos_login), hl
+        ld a, c
+        rrca
+        rrca
+        rrca
+        rrca
+        and 0x0F
+        ld (bdos_user), a
         ei
-        ld a, 0xC3
-        ld (CCP_RET), a
-        ld hl, ccp_reload
-        ld (CCP_RET+1), hl
-        ld a, (bdos_user)
-        and 0x0F
-        rlca
-        rlca
-        rlca
-        rlca
-        ld c, a
-        ld a, (bdos_drive)
-        and 0x0F
-        or c
-        ld c, a
-        jp _cpm_ccp_head
+        jp ccp_warm_enter
 ccp_reload_end:
         ENDIF
 
@@ -1325,6 +1366,34 @@ cpm_bios_listst:
 
 cpm_bios_sectran:
         jp cpm_bios_err
+
+; ccp_warm_enter. The copy has finished. Replant JP 0 and JP 5, then
+; take the CMMND1 address out of the fresh image and point that slot
+; back at ccp_reload. C is the user and drive already stored at 0004.
+; The image BATCH byte is 0, so CMMND1 prints the prompt and reads the
+; keyboard. Do not insert bytes above cpm_bios_wboot; this tail sits
+; after the jump table.
+; Call. JP from ccp_warm_client. Return. Never. Clobber. AF, BC, DE, HL.
+ccp_warm_enter:
+        ld a, 0xC3
+        ld (0x0000), a
+        ld (0x0005), a
+        ld hl, cpm_bios_wboot
+        ld (0x0001), hl
+        ld hl, _cpm_bdos_fbase
+        ld (0x0006), hl
+        ld hl, (CCP_RET+1)
+        ld a, 0xC3
+        ld (CCP_RET), a
+        ld de, ccp_reload
+        ld (CCP_RET+1), de
+        ld a, (0x0004)
+        ld c, a
+        jp (hl)
+ccp_warm_enter_end:
+        IF ccp_warm_enter_end > KERNEL_CANARY
+        ERROR "warm boot overlaps the kernel canary"
+        ENDIF
         ENDIF
 
         SECTION data_canary

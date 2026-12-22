@@ -20,7 +20,7 @@ That code is the shell (`shell_task`), the disk thread, `install_bank`, `dma_spa
 
 ## Common RAM
 
-`code_common` starts at `0xF000`. It holds the ASCI driver, interrupt entry, `serve`, `task_resume`, `proof_main`, `flash_enter`, `__Exit`, `tick_count`, and the BIOS call bodies. `common_code_end` must stay at or before `0xFB80`. The link rejects a build when the label is above that address. In the current map the label is `0xFB76`, so 10 bytes remain before the rings. The hole at `0xFC80` holds `alv_gen`, the eight-byte `port_cache`, and the in-bank bodies that must run with the client bank mapped.
+`code_common` starts at `0xF000`. It holds the ASCI driver, interrupt entry, `serve`, `task_resume`, `proof_main`, `flash_enter`, `__Exit`, `tick_count`, and the BIOS call bodies. `common_code_end` must stay at or before `0xFB80`. The link rejects a build when the label is above that address. In the current map the label is `0xFB7C`, so 4 bytes remain before the rings. The hole at `0xFC80` holds `alv_gen`, the eight-byte `port_cache`, and the in-bank bodies that must run with the client bank mapped.
 
 | Section | Origin | Bytes |
 | --- | --- | --- |
@@ -30,7 +30,7 @@ That code is the shell (`shell_task`), the disk thread, `install_bank`, `dma_spa
 | `data_asci1_rx` | `0xFD00` | 256 |
 | `data_asci1_tx` | `0xFE00` | 128 |
 
-`code_bios` starts at `0xFF00`. It is the BIOS jump table. `cpm_bios_wboot` is `0xFF03`. The call bodies are in `code_common`.
+`code_bios` starts at `0xFF00`. The jump table runs through `0xFF32`. `cpm_bios_wboot` is `0xFF03`. The warm-boot tail follows the table and stops before the canary at `0xFF5F`. The call bodies are in `code_common`.
 
 `data_canary` is one byte at `0xFF5F`. The value is `0x5A`. The kernel stack is `0xFF60` through `0xFFDF`. `STACK_TOP` is `0xFFE0`.
 

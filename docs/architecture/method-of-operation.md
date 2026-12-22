@@ -212,13 +212,13 @@ A client bank does not hold the ready lists. A store at `0x0200` in a client is 
 
 | Logical range | Resident |
 | --- | --- |
-| `0xF000`–`0xFB7F` | The ASCI driver, interrupt entry, `serve`, `task_resume`, `proof_main`, `flash_enter`, `ccp_reload`, and `dma_rec`. `nu_decision` is in the shell bank. Common code ends at or before `0xFB80`. In the current map `common_code_end` is `0xFB76`, so 10 bytes remain. |
+| `0xF000`–`0xFB7F` | The ASCI driver, interrupt entry, `serve`, `task_resume`, `proof_main`, `flash_enter`, `ccp_reload`, and `dma_rec`. `nu_decision` is in the shell bank. Common code ends at or before `0xFB80`. In the current map `common_code_end` is `0xFB7C`, so 4 bytes remain. |
 | `0xFB80`–`0xFBFF` | ASCI0 receive. 128 bytes. |
 | `0xFC00`–`0xFC7F` | ASCI0 transmit. 128 bytes. |
 | `0xFC80`–`0xFCFF` | Common hole. `alv_gen` is 16 bytes. `port_cache` is 8: `0xFF` is a miss, `2` is unbound, and `0` or `1` is the port. `port_turn` still moves the port, and a `PORT_TASK` change clears the cache. The transmit budgets and `led_mode_c` follow. The in-bank reader body and the allocation-cache helpers use the rest of the hole. |
 | `0xFD00`–`0xFDFF` | ASCI1 receive. 256 bytes. |
 | `0xFE00`–`0xFE7F` | ASCI1 transmit. 128 bytes. |
-| `0xFF00`–`0xFF32` | The BIOS jump table. WBOOT is `0xFF03`. |
+| `0xFF00`–`0xFF32` | The BIOS jump table. WBOOT is `0xFF03`. The warm-boot tail follows, through the byte before the canary. |
 | `0xFF5F` | The kernel canary, `0x5A`. |
 | `0xFF60`–`0xFFDF` | The kernel stack. 128 bytes. Initial SP is `0xFFE0`. |
 | `0xFFE0`–`0xFFFF` | The interrupt table. `I` is `0xFF` and `IL` is `0xE0`. PRT0 is `+0xE4`, ASCI0 is `+0xEE`, and ASCI1 is `+0xF0`. |
@@ -267,7 +267,7 @@ The seated boot is sector 0, then the plan payload at physical `0x1000`.
 6. Initialise the four ready lists. Frame the disk thread and idle in the shell bank. Insert the disk thread at priority 2 and idle at priority 0. `shell_bind` frames the shell ready at priority 3 and binds ASCI0 to it. Banks `0x80` through `0xE0` stay empty until `cpm`.
 7. `jp nu_decision` runs the first thread. That decision is the end of boot.
 
-`JP 0` and BIOS WBOOT enter `cpm_bios_wboot` at `0xFF03`. The body reads ITC bit 7. A TRAP kills the current task. Otherwise it rebuilds C from the client user and drive and enters the CCP.
+`JP 0`, BIOS WBOOT, and BDOS function 0 enter `cpm_bios_wboot` at `0xFF03`. The body reads ITC bit 7. A TRAP kills the current task. Otherwise `ccp_reload` releases this bank's write claims, clears the login vector, the read-only vector, and the open file, sets the DMA address to `0080h`, keeps the user and drive at `0004`, and logs that drive in. It does not call function 13. It copies the CCP, replants page zero, and enters `CMMND1` with C holding the user and drive from `0004`. The prompt is printed before any later disk call.
 
 ## 3. Task life cycle
 
@@ -290,7 +290,7 @@ A yield from that task does not run the disk thread.
 
 `build_frame` (`src/kernel/system.asm`) maps the thread's bank, plants the task canary, and builds a FreeRTOS Z180 register image once: PC, AF, a synthesised IFF word, then the remaining registers. It copies the 22-byte image into the TCB frame slot and writes the return PC at `frame_top - 2`, so `TCB_SP` points at that PC. The IFF word is `ld a, 0x7F` / `inc a`, which sets the overflow flag. The restore treats overflow as "interrupts were enabled". The list item is inserted at the tail of that priority's ready list.
 
-`cpm` is a placement into an existing TCB. `client_load` DMA-copies the CCP from the flash window at `BBR` 0 into the asked bank. `plant_page0` plants page zero and writes `JP ccp_reload` at the return site. `cpm 0` is refused. `JP 0` at the end of a program enters `cpm_bios_wboot` at `0xFF03`. A program return, a warm boot, and BDOS function 0 enter `ccp_reload`, which copies `0xE000`–`0xE8FF` back from the flash window at `BBR` 0 in one 2304-byte DMA burst, re-applies the return-site patch, and enters `_cpm_ccp_head` with C = (user << 4) | drive. The reloader is register-only and parks SP on `bdos_stack` at entry, so an interrupt frame cannot land in the copy. The live stub at `0xE900`–`0xEFFF` is not copied. The allocation cache sits past `0xE8FF`, so a program exit does not clear it.
+`cpm` is a placement into an existing TCB. `client_load` DMA-copies the CCP from the flash window at `BBR` 0 into the asked bank. `plant_page0` plants page zero and writes `JP ccp_reload` at the return site. `cpm 0` is refused. `JP 0` at the end of a program enters `cpm_bios_wboot` at `0xFF03`. A program return, a warm boot, and BDOS function 0 enter `ccp_reload`. That path copies `0xE000`–`0xE8FF` back from the flash window at `BBR` 0 in one 2304-byte DMA burst, polls until the copy finishes, replants page zero, and enters `CMMND1`. It does not call function 13. The fresh image has `BATCH` clear, so the prompt reads the keyboard. `$$$.SUB` is a normal open after that prompt, not part of the call that has to finish before `A>` exists. The reloader parks SP on `bdos_stack` except while it maps the shell to record write claims; interrupts are off for that map, so a frame cannot land in the copy. The live stub at `0xE900`–`0xEFFF` is not copied. The allocation cache sits past `0xE8FF`, so a program exit does not clear it.
 
 ### 3.2 Run
 
@@ -335,7 +335,7 @@ BDOS entry shape matches CPM-IDE 3.0 (and classic BDOS): 6 serial bytes at +0 (`
 
 | BDOS function | Where it runs |
 | --- | --- |
-| 0 warm boot | `cpm_bios_wboot` at `0xFF03`. A TRAP kills the task. Otherwise `ccp_reload` copies the CCP back from the flash window at `BBR` 0 and restarts it. |
+| 0 warm boot | `cpm_bios_wboot` at `0xFF03`. A TRAP kills the task. Otherwise the same `ccp_reload` path as `JP 0`: claims released, no function 13, CCP copied, `CMMND1` entered. |
 | 1, 2, 11 console | Product function 2 is `cpm_bios_conout_body` in common. The port lookup hits `port_cache`, and the byte still enters `FN_CONOUT`. Product function 11 is `fn11`: the status check stays in this bank, and an empty console yields once, then returns 0. Function 1 waits in `cpm_bios_conin_body`. The proof image calls `FN_CONST`, `FN_CONIN`, and `FN_CONOUT`. |
 | 10 line editor | `go_line` calls the CPM-IDE `ed_line` in this bank (`src/cpm/bdos.asm:88–109`). |
 | 13–23 and 33–35 | `disk_go`. The disk thread runs the ROM. Function 13 still pulls and pushes the whole context. |

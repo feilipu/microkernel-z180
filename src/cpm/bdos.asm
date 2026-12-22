@@ -125,22 +125,20 @@ functns:
         defw getuser, disk_go, disk_go, disk_go, disk_go, not_ready, rtn, rtn
         defw disk_go
 
-; wboot. Warm boot. Exits a running COM via FN_KILL. With no COM,
-; the product client re-enters the CCP. The other images stop with 'W'.
-; Call. CALL 0 from a user program. Return. Never returns.
+; wboot. BDOS function 0. The product path is the same warm boot as
+; JP 0 and BIOS WBOOT. A TRAP still kills the bank; this entry does not.
+; The other images exit a running COM via FN_KILL, and stop with 'W'
+; when no COM is running. Call. CALL 5 with C = 0. Return. Never.
 wboot:
+        IF PRODUCT
+        jp cpm_bios_wboot
+        ELSE
         ld a, (com_mode)
         or a
         jr z, wboot_stop
         ld c, FN_KILL
         jp syscall
-
-; wboot_stop. No COM running. Function 0 goes through the common BIOS
-; entry, which keeps the TRAP split and reaches the CCP reloader.
 wboot_stop:
-        IF PRODUCT
-        jp cpm_bios_wboot
-        ELSE
         ld e, 'W'
         jp nu_fail
         ENDIF

@@ -31,7 +31,7 @@
 # there. A client steps the port with Ctrl-\ then Ctrl-[ or Ctrl-].
 # A byte on port 1 is not echoed.
 # kern.bin is the linked image. It is not a burn file.
-# 0x1ff7e and 0xe367 in targets.md are the built socket.
+# 0x1ff7e is the payload length. 0xe367 stays in targets.md as the previous seat.
 set -eu
 
 HERE=$(dirname "$(readlink -f "$0")")
@@ -169,8 +169,7 @@ RUNTIME = [repo / "src/kernel/system.asm",
            repo / "src/disk/disk.asm",
            repo / "src/monitor/monitor.asm",
            repo / "src/monitor/dma.asm"]
-BURST = {"ccp_reload": "ccp_reload_end",
-         "dma_rec": "dma_rec_end",
+BURST = {"dma_rec": "dma_rec_end",
          "dma_span_burst": "dma_span_burst_end"}
 HELPER = {"dma_span": "dma_span_end", "dma_run": "dma_run_end"}
 SPANS = dict(BURST)
