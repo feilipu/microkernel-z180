@@ -29,7 +29,8 @@ asci-isr-return, and asci-buffer-org in docs/z88dk-additions.md.
 mini-FAT is linked from the z88dk tree by tools/z88dk_link.py. This
 script does not copy it. The disk ROM is CPM-IDE common/cpm22bdos.asm.
 port_grown_size applies the e2d17b2 grown-size publish and zero_gap fill
-when that file is still the older text.
+when that file is still the older text. port_stat_al rewrites the
+2 KB allocation map for the product 8 KB block size.
 """
 
 import os
@@ -446,7 +447,7 @@ CPM_BDOS = pathlib.Path(_cpm_ide) / "common/cpm22bdos.asm"
 BDOS_RANGES = (
     ("bdos_fbase.inc", 170, 217, "_cpm_bdos_head", "jp      (hl)"),
     ("bdos_char.inc", 411, 597, "getchar:", "goback:"),
-    ("bdos_edit.inc", 2278, 2459, "ed_line:", "jp      outchar"),
+    ("bdos_edit.inc", 2299, 2480, "ed_line:", "jp      outchar"),
 )
 
 
@@ -551,6 +552,8 @@ xr_z128:
     ldir                            ;fill the record
 """
 READ_PAD_MARK = "    ld      (hl),0x1A               ;first pad byte is the CP/M EOF"
+READ_PAD_SRC = "    ld      (hl),$1A                ;first pad byte is Ctrl-Z"
+ZERO_REC_SRC = "    ld      (hl),$1A                ;Ctrl-Z fills a record past EOF"
 
 
 def port_grown_size(disk):
@@ -581,7 +584,7 @@ def port_read_pad(disk):
     printed as an empty tail up to the next record. The write gap stays
     0: only the read fill changes.
     """
-    if READ_PAD_MARK in disk:
+    if READ_PAD_MARK in disk or (READ_PAD_SRC in disk and ZERO_REC_SRC in disk):
         return disk
     if disk.count(READ_PAD_OLD) != 1 or disk.count(ZERO_REC_OLD) != 1:
         raise SystemExit("bdos read pad anchors missing or not unique")
@@ -589,6 +592,77 @@ def port_read_pad(disk):
     disk = disk.replace(ZERO_REC_OLD, ZERO_REC_NEW, 1)
     if disk.count(READ_PAD_MARK) != 1 or disk.count(";CP/M EOF record") != 1:
         raise SystemExit("bdos read pad did not land")
+    return disk
+
+
+# Product DPB is BSH 6, so STAT counts each nonzero word as 8 KB.
+# The copied map is one word per 2 KB. A full extent would print 64k.
+STAT_2K = """\
+    ld      a,e                     ;RC
+    or      a                       ;no records: the map stays zero
+    jr      z,sy_mv                 ;STAT skips a zero word
+    add     a,15                    ;ceil(RC/16)
+    rrca
+    rrca
+    rrca
+    rrca
+    and     $0F                     ;1..8 words in this extent
+    ld      hl,bc                   ;extent number
+    add     hl,hl                   ;*2
+    add     hl,hl                   ;*4
+    add     hl,hl                   ;*8
+    inc     hl                      ;1 + extent*8, never 0
+    ld      b,a                     ;word count
+    ld      de,ent_buf+16           ;allocation map
+sy_al:
+    ld      a,l                     ;block number, low
+    ld      (de+),a                 ;little-endian word
+    ld      a,h                     ;block number, high
+    ld      (de+),a
+    inc     hl                      ;next block number
+    djnz    sy_al                   ;one 2 KB block per word
+"""
+STAT_8K = """\
+    ld      a,e                     ;RC
+    or      a                       ;no records: the map stays zero
+    jr      z,sy_mv                 ;STAT skips a zero word
+    add     a,63                    ;ceil(RC/64)
+    rrca
+    rrca
+    rrca
+    rrca
+    rrca
+    rrca
+    and     $03                     ;1 or 2 words in this extent
+    ld      hl,bc                   ;extent number
+    add     hl,hl                   ;*2
+    inc     hl                      ;1 + extent*2, never 0
+    ld      b,a                     ;word count
+    ld      de,ent_buf+16           ;allocation map
+sy_al:
+    ld      a,l                     ;block number, low
+    ld      (de+),a                 ;little-endian word
+    ld      a,h                     ;block number, high
+    ld      (de+),a
+    inc     hl                      ;next block number
+    djnz    sy_al                   ;one 8 KB block per word
+"""
+STAT_8K_MARK = "    djnz    sy_al                   ;one 8 KB block per word"
+
+
+def port_stat_al(disk):
+    """Store one nonzero word per 8 KB of the extent.
+
+    RC 0 leaves the map zero. RC 1..64 is one word. RC 65..128 is two.
+    The first word is 1 + extent*2, so STAT does not skip it.
+    """
+    if STAT_8K_MARK in disk:
+        return disk
+    if disk.count(STAT_2K) != 1:
+        raise SystemExit("bdos STAT map anchor missing or not unique")
+    disk = disk.replace(STAT_2K, STAT_8K, 1)
+    if disk.count(STAT_8K_MARK) != 1:
+        raise SystemExit("bdos STAT map did not land")
     return disk
 
 
@@ -689,8 +763,8 @@ def extract_bdos(build):
         (build / name).write_text(header + body)
         print(f"wrote {build / name} ({end - start + 1} lines)")
 
-    disk_head = extract_range(lines, 731, 2271, "romfns:", 'defm    "Select$"', "bdos_disk.inc")
-    disk_tail = extract_range(lines, 2461, 4029, "ed_mesg:", "bit7:", "bdos_disk.inc")
+    disk_head = extract_range(lines, 731, 2292, "romfns:", 'defm    "Select$"', "bdos_disk.inc")
+    disk_tail = extract_range(lines, 2482, 4050, "ed_mesg:", "bit7:", "bdos_disk.inc")
     if "defb    $80,$40,$20,$10,$08,$04,$02,$01" not in disk_tail:
         raise SystemExit("bdos disk tail is missing the bit7 mask table")
     externs = (
@@ -720,11 +794,12 @@ def extract_bdos(build):
         "EXTERN _fat_getfree\n"
     )
     disk = (
-        "; Copied from CPM-IDE common/cpm22bdos.asm lines 731-2271 and 2461-4029.\n"
+        "; Copied from CPM-IDE common/cpm22bdos.asm lines 731-2292 and 2482-4050.\n"
         "; Do not edit. ed_line is the stub's copy, not a second one.\n"
         "; port_grown_size applies CPM-IDE e2d17b2 when this copy is older:\n"
         "; a grown size is published before the write returns, and the\n"
         "; zero_gap fill stores 0 without using A.\n"
+        "; port_stat_al stores one word per 8 KB on the product DPB.\n"
         + externs
         + disk_head
         + "\n"
@@ -733,6 +808,7 @@ def extract_bdos(build):
     disk = port_grown_size(disk)
     if build.name == "product":
         disk = port_read_pad(disk)
+        disk = port_stat_al(disk)
     if "\nfn_reset:" not in disk or "\nfn_size:" not in disk or "\nromfns:" not in disk:
         raise SystemExit("disk ROM fragment is missing romfns, fn_reset, or fn_size")
     if "\ned_line:" in disk:

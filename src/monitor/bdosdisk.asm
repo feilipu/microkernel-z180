@@ -1832,10 +1832,12 @@ bo_s2:
         srl a
         srl a
         ld b, a
+        ; First block is 1 + extent*8. STAT skips a zero word.
         ld hl, (bd_bpc)
         add hl, hl
         add hl, hl
         add hl, hl
+        inc hl
         ld de, bd_rec+16
 bo_al:
         ld a, l
