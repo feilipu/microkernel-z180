@@ -2,11 +2,21 @@
 
 This is a preemptive kernel for the Z180. It runs several CP/M 2.2 programs at the same time. Each program has its own bank, its own page zero, and its own transient program area. The shell is a task beside them. A 256 Hz tick preempts. The disk thread and the shell outrank a client, so a long program does not own the machine.
 
-Start a program with `cpm`. The shell prints `Bank N`, starts that client, and gives it this port. The console shows the CP/M prompt. The shell waits with no port and does not print `>`. A client left with no port stays scheduled. Console output for a task with no port is held in a shared 256-byte pool: 128 bytes for one detached task, or 128 bytes each for two; a third detached task's output is dropped. Console input yields until a port is bound, then waits for a byte. `banks` names that client warm and prints the directory it was mounted from. A stopped or running row names that directory too. The shell row is `0 shell` while the shell holds ASCI0. Move a port with `Ctrl-[` or `Ctrl-]`. A step back onto the shell prints `Returned` and the prompt. The shell can hold neither port. The board has two ASCI ports and seven client banks, so several programs run while two of them can talk.
+Start a program with `cpm`. The shell prints `Bank N`, starts that client, and gives it this port. The console shows the CP/M prompt. The shell waits with no port and does not print `>`. A client left with no port stays scheduled.
 
-The machine is a Small Computer Workshop board. The prototype is the SC131: 512 KB of flash, 512 KB of SRAM, and an SD card, at 36.864 MHz. Drives `A` through `P` are directories on one FAT32 volume. One disk thread serves every client. A file that another bank already holds is refused for open and for read. `flash` programs a new image in place and leaves sector 0 on the chip.
+Console output for a task with no port is held in a shared 256-byte pool. One detached task gets 128 bytes. Two detached tasks get 128 bytes each. A third detached task loses its output. Console input waits for a bound port, then waits for a byte.
 
-The shell bank is `BBR` `0xF0`. Client banks 1 to 7 are `BBR` `0x80` through `0xE0`. Common RAM is 4 KB, logical `0xF000` to `0xFFFF`. The program area in each client runs from `0x0100` up to the BDOS entry at `0xE906`, which is 59398 bytes. Six serial bytes at `0xE900` sit in that area. The kernel keeps no stack and no storage there. The CCP is linked at `0xE000` and is copied back when the program returns. `CALL 5` enters at `0xE906`. The BIOS warm start is at `0xFF03`.
+`banks` names that client warm and prints the directory it was mounted from. A stopped or running row names that directory too. The shell row is `0 shell` while the shell holds ASCI0.
+
+At the shell, `Ctrl-[` or `Ctrl-]` moves the port that received the key. A step back onto the shell prints `Returned` and the prompt. The shell can hold neither port. The board has two ASCI ports and seven client banks. Several programs run while two of them can talk.
+
+The machine is a Small Computer Workshop board. The prototype is the SC131: 512 KB of flash, 512 KB of SRAM, and an SD card, at 36.864 MHz. Drives `A` through `P` are directories on one FAT32 volume. One disk thread serves every client.
+
+A file that another bank already holds is refused for open and for read. A read does not take the claim, so a write can still start during that read. STAT counts one 8 KB block for each allocation word. One to 64 records in an extent are 8 KB. Records 65 to 128 are 16 KB. `flash` programs a new image in place and leaves sector 0 on the chip.
+
+The shell bank is `BBR` `0xF0`. Client banks 1 to 7 are `BBR` `0x80` through `0xE0`. Common RAM is 4 KB, logical `0xF000` to `0xFFFF`. The program area in each client runs from `0x0100` up to the BDOS entry at `0xE906`, which is 59398 bytes. Six CP/M serial-number bytes at `0xE900` sit below the entry at `0xE906`.
+
+The kernel keeps no stack and no storage there. The CCP is linked at `0xE000` and is copied back when the program returns. `CALL 5` enters at `0xE906`. The BIOS warm start is at `0xFF03`.
 
 ## RomWBW
 
@@ -31,7 +41,8 @@ The prompt is `>`.
 - `cpm` mounts `A` through `P` of the working directory on the lowest free bank, prints `Bank N`, and enters CP/M on this port. The shell waits with no port.
 - `cpm n` prints `Bank N` and enters bank `n` on this port. A running client takes the port. A bank that has never been mounted still starts. The product does not print `no drives`. The shell waits with no port.
 - `cpm path n` mounts that directory on bank `n` when that bank has no client. A live client prints `warm bank N` and keeps its drives. Exit leaves the bank cold, so the same command starts it again.
-- At the shell, `Ctrl-[` moves the port that received the key to the next lower started client. `Ctrl-]` moves it to the next higher one. The shell is in that ring. A client owner receives `0x1B` and `0x1D` as data; from a client, `Ctrl-\` then `Ctrl-[` or `Ctrl-]` moves the port. A lone prefix is consumed and the next byte is delivered.
+- At the shell, `Ctrl-[` moves the port that received the key to the next lower started client. `Ctrl-]` moves it to the next higher one. The shell is in that ring.
+- A client receives `0x1B` and `0x1D` as data. In a client, `Ctrl-\` then `Ctrl-[` or `Ctrl-]` moves the port. A lone `Ctrl-\` waits and is not delivered. The next byte steps the port when it is `Ctrl-[` or `Ctrl-]`. Any other next byte is delivered. BIOS `CONIN`, BIOS `READER`, and BDOS function 3 skip the prefix.
 - `Ctrl-P` and `Ctrl-N` replay the previous and the next command. The ring holds eight lines, and a line is 70 characters. `Ctrl-C` abandons the line. `Ctrl-U` or `Ctrl-X` erases it. `DEL` cold-restarts the shell.
 - `rm path` deletes a file, or every file a `*` or `?` pattern names. `path` is a path or a file. A directory or a read-only file is refused. A pattern skips directories. The pattern stops at the first refused entry. Earlier entries stay done, and the shell prints that name.
 - `cp src dst` copies a file, or every file a `*` or `?` pattern names. `src` and `dst` are paths or files. A destination that is `.`, `..`, or an existing directory keeps each raw source name. The same name in the same directory does nothing. A read-only destination is refused. A pattern in `dst` is refused. The pattern stops at the first refused entry. Earlier entries stay done, and the shell prints that name.
@@ -48,7 +59,9 @@ The prompt is `>`.
 
 Burn `product.ihx` with a T48 or another programmer that accepts Intel hex. The file is the full 512 KB product, sector 0 included. For minipro 0.7.4 the part is `SST39SF040`. Read the identifier before the write. `0xBFB7` is this flash. Do not program the chip while it is in the board.
 
-`make plan` rewrites `product.ihx`. The same build writes `build/images/plan/above-sector0.bin`, the 508 KB image above sector 0, for a later partial program.
+`flash` on the board sends `socket.bin` from offset `0x1000` for the header length. It leaves sector 0. It does not send `above-sector0.bin`.
+
+`make plan` rewrites `product.ihx`. The same build writes `build/images/plan/above-sector0.bin`. That file is every byte above sector 0. It is 508 KB. Use it when a programmer must keep the sector already in the chip.
 
 ## How to build
 
@@ -59,7 +72,7 @@ make -C src/kernel plan CPM_IDE=$HOME/src/CPM-IDE Z88DK=$HOME/src/z88dk
 make check
 ```
 
-The first command writes `build/images/plan/socket.bin`, the operating image, and `product.ihx`, the same bytes as Intel hex. It also writes `build/images/plan/above-sector0.bin`, the 508 KB above sector 0. `make check` runs the kernel tests. `AGENTS.md` names the tools and the limits.
+The first command writes `build/images/plan/socket.bin`, the operating image, and `product.ihx`, the same bytes as Intel hex. It also writes `build/images/plan/above-sector0.bin`, every byte above sector 0. `flash` does not send that file. `make check` runs the kernel tests. `AGENTS.md` names the tools and the limits.
 
 ## Hardware
 
@@ -75,4 +88,4 @@ The first command writes `build/images/plan/socket.bin`, the operating image, an
 - `docs/architecture/targets.md` — the Workshop boards.
 - `docs/architecture/method-of-operation.md` — the scheduler, the banks, and the disk thread.
 - `docs/README.md` — the document index.
-- [Wiki](https://github.com/feilipu/microkernel-z180/wiki) — the same material, with links back to these documents.
+- [Wiki](https://github.com/feilipu/microkernel-z180/wiki) — a linked copy of this map. When the two differ, these files are the source.

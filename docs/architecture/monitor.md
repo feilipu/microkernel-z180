@@ -35,7 +35,7 @@ The part name for minipro 0.7.4 is `SST39SF040`. `SST39SF040@DIP32` is not in th
 
 The product map is in `docs/architecture/targets.md` and in `src/kernel/z180.inc`. The kernel has no RAM bank. The shell uses `BBR` `0xF0`. Seven CP/M clients use `BBR` `0x80` through `0xE0`. Bank 7 is `BBR` `0xE0`.
 
-The product shell does not write `BBR` from the command loop. `md` and the guest disk gate stay in the standalone shell. `cpm` prints `Bank N` and gives the shell's port to the client. The shell waits with no port and does not print `>`. `rmb` clears one from the shell prompt. The shell steps the port with `Ctrl-[` (`0x1B`) and `Ctrl-]` (`0x1D`). A client receives those two bytes as application data; `ESC` reaches a CP/M program. From a client, `Ctrl-\` (`0x1C`) is the step prefix: `Ctrl-\ Ctrl-[` steps down and `Ctrl-\ Ctrl-]` steps up. A lone prefix is consumed and the next byte is delivered. The shell may be left with no port. A step back onto the shell prints `Returned`. There is no `con` command. A bank copy goes through `dma_span`. An address at or above `0xF000` is common. A zero length copies nothing.
+The product shell does not write `BBR` from the command loop. `md` and the guest disk gate stay in the standalone shell. `cpm` prints `Bank N` and gives the shell's port to the client. The shell waits with no port and does not print `>`. `rmb` clears one from the shell prompt. The shell steps the port with `Ctrl-[` (`0x1B`) and `Ctrl-]` (`0x1D`). A client receives those two bytes as application data; `ESC` reaches a CP/M program. From a client, `Ctrl-\` (`0x1C`) is the step prefix: `Ctrl-\ Ctrl-[` steps down and `Ctrl-\ Ctrl-]` steps up. A lone prefix waits and is not delivered. The next byte steps the port when it is one of those keys. Any other next byte is delivered. The shell may be left with no port. A step back onto the shell prints `Returned`. There is no `con` command. A bank copy goes through `dma_span`. An address at or above `0xF000` is common. A zero length copies nothing.
 
 The microkernel switch lives in common RAM. The shell bank holds the shell, the disk task, idle, and `nu_decision`. The ASCI rings are in common RAM at `0xFB80`–`0xFE7F`. Boot copies the ROM window into the shell bank. A TRAP in the shell kills that task. `JP 0` in the shell restarts the command loop.
 
@@ -300,7 +300,9 @@ The shell is in that ring. The shell may hold neither port.
 A client owner receives `0x1B` and `0x1D` as data, so `ESC` reaches a CP/M program.
 From a client, `Ctrl-\` (`0x1C`) is the step prefix.
 `Ctrl-\ Ctrl-[` steps down and `Ctrl-\ Ctrl-]` steps up.
-A lone prefix is consumed and the byte after it is delivered.
+A lone prefix waits and is not delivered.
+The next byte steps the port when it is `Ctrl-[` or `Ctrl-]`.
+Any other next byte is delivered.
 `xget` still stores `0x1B` and `0x1D` as file data.
 A step back onto the shell prints `Returned`.
 

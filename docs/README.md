@@ -2,7 +2,7 @@
 
 The product is one preemptive kernel. The monitor is a task at priority 3. Boot starts with the monitor ready. Client banks are further tasks. Start with `../AGENTS.md` and `design/microkernel-z180-design.md`.
 
-The wiki is the same product map: https://github.com/feilipu/microkernel-z180/wiki
+The wiki repeats this map: https://github.com/feilipu/microkernel-z180/wiki When the two differ, the files in this tree are the source.
 
 ## Shell file and board map
 

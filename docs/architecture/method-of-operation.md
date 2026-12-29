@@ -87,10 +87,12 @@ A list item is 10 bytes.
 Value is +0, next is +2, previous is +4, owner is +6, and list is +8.
 Each of those fields is 2 bytes.
 
-A TCB is `TCB_BYTES` 18.
+A TCB is 40 bytes.
+The header is 18 bytes.
 SP is 2 bytes.
 `BBR`, `I`, priority, state, the syscall flag, and the result are one byte each.
-The list item occupies the last 10 bytes.
+The list item occupies the last 10 bytes of that header.
+A 22-byte register image follows the header.
 Ready state is 0.
 Blocked state is 1.
 
@@ -99,36 +101,36 @@ Every TCB sits in the shell bank. The bank column is the bank that task runs in.
 | TCB | Address | Runs in |
 | --- | --- | --- |
 | Disk | `0x0228` | Shell, `BBR` `0xF0`. Priority 2. |
-| A | `0x023A` | Bank 1, `BBR` `0x80`. |
-| B | `0x024C` | Bank 2, `BBR` `0x90`. |
-| C | `0x025E` | Bank 3, `BBR` `0xA0`. |
-| D | `0x0270` | Bank 4, `BBR` `0xB0`. |
-| E | `0x0282` | Bank 5, `BBR` `0xC0`. |
-| F | `0x0294` | Bank 6, `BBR` `0xD0`. |
-| G | `0x02A6` | Bank 7, `BBR` `0xE0`. |
-| Idle | `0x02B8` | Shell, `BBR` `0xF0`. Priority 0. |
-| Shell | `0x02CA` | Shell, `BBR` `0xF0`. Priority 3. |
+| A | `0x0250` | Bank 1, `BBR` `0x80`. |
+| B | `0x0278` | Bank 2, `BBR` `0x90`. |
+| C | `0x02A0` | Bank 3, `BBR` `0xA0`. |
+| D | `0x02C8` | Bank 4, `BBR` `0xB0`. |
+| E | `0x02F0` | Bank 5, `BBR` `0xC0`. |
+| F | `0x0318` | Bank 6, `BBR` `0xD0`. |
+| G | `0x0340` | Bank 7, `BBR` `0xE0`. |
+| Idle | `0x0368` | Shell, `BBR` `0xF0`. Priority 0. |
+| Shell | `0x0390` | Shell, `BBR` `0xF0`. Priority 3. |
 
-`PORT_TASK0` is `0x02DC`. `PORT_TASK1` is `0x02DE`.
+`PORT_TASK0` is `0x03B8`. `PORT_TASK1` is `0x03BA`.
 
 The disk queue and the console chains follow the shell TCB in the same bank.
 
 | Word | Address | Bytes |
 | --- | --- | --- |
-| `SHELL_FROM` | `0x02E0` | 2 |
-| `SHELL_RAN` | `0x02E2` | 1 |
-| `q_count` | `0x02E3` | 1 |
-| `q_head` | `0x02E4` | 1 |
-| `q_tail` | `0x02E5` | 1 |
-| `q_waiters` | `0x02E6` | 4 |
-| `disk_waiter` | `0x02EA` | 2 |
-| `cq0_head` | `0x02EC` | 2 |
-| `cq1_head` | `0x02EE` | 2 |
-| `conin_port` | `0x02F0` | 1 |
-| `wait_tx0` | `0x02F1` | 2 |
-| `wait_tx1` | `0x02F3` | 2 |
-| `SHELL_WAIT` | `0x02F5` | 1 |
-| `CLIENT_HAVE` | `0x02F6` | 7 |
+| `SHELL_FROM` | `0x03BC` | 2 |
+| `SHELL_RAN` | `0x03BE` | 1 |
+| `q_count` | `0x03BF` | 1 |
+| `q_head` | `0x03C0` | 1 |
+| `q_tail` | `0x03C1` | 1 |
+| `q_waiters` | `0x03C2` | 4 |
+| `disk_waiter` | `0x03C6` | 2 |
+| `cq0_head` | `0x03C8` | 2 |
+| `cq1_head` | `0x03CA` | 2 |
+| `conin_port` | `0x03CC` | 1 |
+| `wait_tx0` | `0x03CD` | 2 |
+| `wait_tx1` | `0x03CF` | 2 |
+| `SHELL_WAIT` | `0x03D1` | 1 |
+| `CLIENT_HAVE` | `0x03D2` | 7 |
 
 `Q_SLOTS` is 2, so two callers can wait.
 `disk_waiter` is the request in service.
@@ -143,7 +145,7 @@ There is no copied message queue.
 The ISR does not walk this queue.
 
 `CODE_ORIGIN` is `0x0400`.
-The bytes from `0x02FF` through `0x03FF` are the pad up to that origin.
+The bytes from `0x03D9` through `0x03FF` are the pad up to that origin.
 
 A blocked task links through `TCB_LINK`.
 The pending transmit byte is that task's `TCB_RES`.
@@ -194,7 +196,7 @@ Boot copies this bank. The ready lists live here. A client store at the same log
 | `0x1000`–`0x1FFF` | `planload`, copied into the bank by `install_bank`. The linked `shell_main` is not what runs here. |
 | `0x2000`–`0xDFFF` | The shell, the disk thread, mini-FAT, and `nu_decision`. In the seated map `shell_end` is `0xB835` and `secbuf` is `0xADE4`. |
 | `0xE000`–`0xE8FF` | The CCP image held in the shell bank. `cpm` copies from the flash window at `BBR` 0, not from here. The disk stack is `0xE100`. The idle stack is `0xE500`. |
-| `0xE900`–`0xEFFF` | The BDOS stub. The base is `0xE900`. The standard entry is `0xE906`. The stub is `0x700` bytes and ends at `0xF000`. The shell stack is `0xE900`. |
+| `0xE900`–`0xEFFF` | The linked BDOS image. The base is `0xE900`. The standard entry is `0xE906`. The image is `0x700` bytes and ends at `0xF000`. The shell stack starts at `0xE900` and grows down. `cpm` copies the client stub from flash, not from this stack. |
 
 ### CP/M bank
 
